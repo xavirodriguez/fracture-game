@@ -1,0 +1,44 @@
+# FRACTURE — Matriz de Trazabilidad Bidireccional
+
+- **Identificador:** `SPEC-TRACE-001`
+- **Versión:** `1.0.0`
+- **Estado:** Fase 0 — línea base inicial (sin implementación todavía)
+- **Propósito:** Mantener trazabilidad estricta en **dos sentidos**: desde requisitos hacia tests (**directa**) y desde necesidades de FRACTURE hacia mejoras y regresiones del motor (**inversa**).
+
+## 1. Trazabilidad directa
+
+`Requisito → Especificación → Paquete → API verificada → Implementación prevista → Test → Estado`
+
+| Requisito | Especificación | Paquete(s) | API(s) verificada(s) | Implementación prevista | Test | Estado |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `FR-001` | `product/game-design.md`, `architecture/game-architecture.md` | `@tiny-aster/core`, `@tiny-aster/games` | `BaseGame`, `GameDefinition`, `GameDefinitionRegistry`, `SceneManager` | `packages/games/src/fracture/FractureGame.ts` + `FractureGameDefinition.ts` | `TEST-001`, `TEST-021` | Especificado (F1) |
+| `FR-002` | `product/game-design.md` (`GDR-002`) | `@tiny-aster/core` | `VehicleSteeringComponent`, `VehicleSteeringSystem`, `MovementSystem`, `FrictionSystem` | Sistema de conducción en `FractureGame` (+ `ECE-003`) | `TEST-002` | Especificado (F2) |
+| `FR-003` | `product/game-design.md` | `@tiny-aster/core` | `Camera2D`, `ScreenShakeSystem`, `extractCameraState` | `FractureGameClient` + `Camera2DSystem` | `TEST-003` | Especificado (F2) |
+| `FR-004` | `product/game-design.md` | `@tiny-aster/core` | `BoundarySystem`, `BroadPhase`, `CollisionSystems`, `satUtils` | Física de sector en `FractureGame` | `TEST-004` | Especificado (F2) |
+| `FR-005` | `product/game-design.md` (`GDR-003`, `GDR-004`) | `@tiny-aster/core`, `@tiny-aster/gameplay-kit` | `CompactInputFrame` (`ECE-002`), `ProjectilePool`, `CombatSystem` | `FractureTurretSystem` + 3 armas en `FractureGame` | `TEST-005`, `TEST-016` | Especificado (F3) |
+| `FR-006` | `product/game-design.md` (`GDR-006`) | `@tiny-aster/core`, `@tiny-aster/gameplay-kit` | `SteeringSystem`, `GridPathfinding`, `EnemySensorSystem`, `StateMachineSystem`, `CombatSystem` | Arquetipos enemigos en `FractureGame` | `TEST-006` | Especificado (F3) |
+| `FR-007` | `product/game-design.md` (`GDR-001`, `NFR-003`) | `@tiny-aster/gameplay-kit`, `@tiny-aster/renderer-canvas`, `@tiny-aster/arcade-sound-kit`, `@tiny-aster/core` | `HitStopSystem`, `JuiceSpawner` (`ECE-005`), `TrailSystem`, `CanvasTrailDrawer`, `racingPack`, `WebAudioPlayer` | `FractureGameClient` + recetas de audio + VFX | `TEST-007`, `TEST-017`, `TEST-019` | Especificado (F3) |
+| `FR-008` | `product/game-design.md` (`GDR-005`, `NFR-002`) | `@tiny-aster/core`, `@tiny-aster/gameplay-kit` | `SegmentGenerator`, `RandomService`, `SpawnDirectorSystem`, `computeChainDetonations` | Generador de sectores en `FractureGame` | `TEST-008` | Especificado (F4) |
+| `FR-009` | `product/game-design.md` (`NFR-002`) | `@tiny-aster/core` | `DeterministicReplayRecorder`, `DeterministicReplayPlayer`, `DivergenceDetector`, `SnapshotHash` | Módulo de replays y avatar fantasma | `TEST-009` | Especificado (F5) |
+| `FR-010` | `product/game-design.md` | `@tiny-aster/gameplay-kit`, `@tiny-aster/core` | `MutatorRegistry`, `LootSystem`, `WorldSnapshot`, `SnapshotSerializer` (+ `ECE-006`) | Garaje, módulos y adaptador de persistencia | `TEST-010` | Especificado (F5) |
+| `FR-011` | `product/game-design.md` (`GDR-007`) | `@tiny-aster/core`, `@tiny-aster/gameplay-kit` | `StateMachineSystem`, `HierarchySystem`, `DifficultyDirectorSystem`, `ExplosionProfiles` | *Núcleo Dragador Mk-III* en `FractureGame` | `TEST-011` | Especificado (F4–F5) |
+| `FR-012` | `product/game-design.md` (`NFR-005`) | `@tiny-aster/renderer-skia`, `@tiny-aster/react-native` | `SkiaRenderer`, `SkiaShapeDrawers`, `SkiaSpriteDrawer` (+ `ECE-004`), `useGameLoop`, `ExpoAudioPlayer` | Adaptador móvil y host Expo de FRACTURE | `TEST-012` | Especificado (F6) |
+| `FR-013` | `product/game-design.md` | `@tiny-aster/network`, `@tiny-aster/network-colyseus`, `@tiny-aster/core`, `server/` | `ColyseusTransport`, `InputRingBuffer`, `PredictionBuffer`, `InterpolationSystem`, `LocalPredictionSystem`, `RemoteInterpolationSystem`, `BaseRoom` | `src/games/fracture/netcode/` + `server/src/FractureRoom.ts` | `TEST-013` | Especificado (F7) |
+| `ARC-001` | `architecture/game-architecture.md` | `@tiny-aster/games`, `@tiny-aster/core` | `./simulation`, `Simulation`, `BaseGame` | `packages/games/src/fracture/` | `TEST-014` | Especificado (F1) |
+| `ARC-005` | `architecture/ownership-boundaries.md` | `@tiny-aster/core` | `WorldCommandBuffer`, `Query`, `Schedule` | Todos los sistemas de `FractureGame` | `TEST-015` | Especificado (F1+) |
+| `ARC-006` | `architecture/ownership-boundaries.md` | `@tiny-aster/gameplay-kit` | `HitStopSystem`, `JUICE_HIT_STOP_POLICY_RESOURCE` | Registro de Juice en `FractureGameClient` | `TEST-017` | Especificado (F3) |
+| `ARC-008` | `architecture/game-architecture.md` | `@tiny-aster/games` | Exports con prefijo `Fracture*` | `packages/games/src/fracture/index.ts` | `TEST-018` | Especificado (F1) |
+| `NFR-001` | `product/game-design.md` | `@tiny-aster/core`, `@tiny-aster/gameplay-kit` | `ProjectilePool`, `ParticlePool`, `FrameTimeMeter` | Pools preasignados en `FractureGame` | `TEST-020`, `TEST-021` | Especificado (F2–F3) |
+
+## 2. Trazabilidad inversa (Evolución del motor)
+
+`Necesidad de FRACTURE → API del motor → Consumidores existentes → Cambio propuesto → PR independiente → Pruebas de regresión`
+
+| ID | Necesidad de FRACTURE | API del motor auditada | Consumidores existentes | Cambio propuesto | PR independiente | Pruebas de regresión | Estado |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `ECE-001` | Registrar `"fracture"` con tipado estricto en el registro de juegos (`FR-001`, `ARC-003`). | `GameId` en `packages/core/src/runtime/GameDefinition.ts` | 10 juegos actuales (`asteroids`, `echorunner`, `space-invaders`, `flappybird`, `pong`, `geometrywars`, `platformer`, `frogger`, `racing`, `vertical-shmup`) y host app | Añadir `"fracture"` a `GameId` (o hacer el tipo extensible sin romper contratos). | Pendiente (Fase 1) | `typecheck:app`, `check:game-patterns`, `test:games:ci` | Detectado |
+| `ECE-002` | Soportar conducción (2 ejes) y puntería twin-stick (2 ejes) simultáneamente en replay y red (`FR-005`, `FR-009`, `FR-013`). | `CompactInputFrame.a?: [number, number]` en `packages/core/src/input/InputFrame.ts` | `Simulation`, `DeterministicReplay*`, `InputSerializer`, `InputValidator`, `geometrywars`, `asteroids`, `space-invaders`, salas en `server/` | Extensión retrocompatible de ejes analógicos opcionales en `CompactInputFrame` y serializador. | Pendiente (Fase 1 diseño / F5–F7) | `test:replays`, `test:snapshots`, `test:rollback`, `check:input-contract`, `server/` | Detectado |
+| `ECE-003` | Derrape táctil con giro dependiente de velocidad, freno longitudinal, reversa más lenta, turbo y telemetría de derrape (`FR-002`, `GDR-002`). | `VehicleSteeringComponent` / `VehicleSteeringSystem` en `packages/core/src/physics/vehicles/` | `src/games/racing/RacingGame.ts` (y `VehicleAISystem`, `RacingSurfaceSystem`, `RacingWallSystem`) | Parámetros **opcionales** retrocompatibles (valores por defecto idénticos al comportamiento actual) + estado de derrape observable. | Pendiente (Fase 2) | Tests de `racing`, tests unitarios de vehículos en `core`, `check:core-simulation-boundary` | Detectado |
+| `ECE-004` | Estelas de derrape y proyectiles idénticas en Web Canvas y Skia (`FR-007`, `FR-012`). | `CanvasTrailDrawer` (`renderer-canvas`) vs entrypoint de `packages/renderer-skia/src/index.ts` | Juegos con `TrailComponent` / `TrailSystem` en Canvas y futuro destino Skia | Añadir `SkiaTrailDrawer` compatible con `TrailComponent` y opciones de `drawTrailRibbon`. | Pendiente (Fase 6) | Tests de `renderer-skia` y `renderer-canvas`, `check:canvas-slot-contract` | Detectado |
+| `ECE-005` | Perfil visual solarizado (óxido, ocre, cian máquina) en VFX/Juice sin reutilizar `arcade-neon` ni `sumi-e` (`FR-007`, `ARC-009`). | `VFXVisualProfileId` en `packages/gameplay-kit/src/juice/JuiceSpawner.ts` | `hitandrun` (`sumi-e`), `geometrywars` (`arcade-neon`), `asteroids` | Registro extensible basado en datos (`VisualTheme` / tokens), conservando perfiles actuales. | Pendiente (Fase 3) | `gameplay-kit test`, `hitandrun`, `geometrywars`, `check:color-literals` | Detectado |
+| `ECE-006` | Persistir desbloqueos de garaje, mejores marcas y replays fantasma entre sesiones (`FR-010`). | Ausente en `packages/` (solo `WorldSnapshot`/`SnapshotSerializer` en `core` y `DailyLeaderboardStore` en `server/`) | Futuros juegos con meta-progresión o fantasmas locales (`racing`, `asteroids`, `tower-defense`) | Evaluar contrato mínimo `StorageAdapter` versionado + validación Zod + hash. | Pendiente (Fase 5) | Tests unitarios de serialización/rechazo de esquema inválido | En análisis |

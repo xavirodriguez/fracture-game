@@ -1,0 +1,6 @@
+{
+  "name": "FRACTURE — Tiny Aster Pilot (SDD)",
+  "description": "Spec-Driven Development suite and architecture blueprint for FRACTURE, a top-down roguelite driving-combat game built to validate and evolve Tiny Aster (xavirodriguez/ArcadeGames).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

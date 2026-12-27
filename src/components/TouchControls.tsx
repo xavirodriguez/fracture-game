@@ -1,0 +1,275 @@
+import { useCallback, useRef, useState } from 'react';
+import type { PointerEvent as ReactPointerEvent } from 'react';
+
+interface TouchControlsProps {
+  onMoveStick: (steer: number, throttle: number, active: boolean) => void;
+  onAimStick: (aimDx: number, aimDy: number, firing: boolean, active: boolean) => void;
+  onDriftChange: (active: boolean) => void;
+  onTurboChange: (active: boolean) => void;
+}
+
+const STICK_RADIUS = 46;
+const AIM_FIRE_THRESHOLD = 0.22;
+
+function clampVector(dx: number, dy: number, maxLen: number): { dx: number; dy: number; nx: number; ny: number } {
+  const len = Math.hypot(dx, dy);
+  if (len <= 0.0001) return { dx: 0, dy: 0, nx: 0, ny: 0 };
+  const clampedLen = Math.min(len, maxLen);
+  const scale = clampedLen / len;
+  const cdx = dx * scale;
+  const cdy = dy * scale;
+  return { dx: cdx, dy: cdy, nx: cdx / maxLen, ny: cdy / maxLen };
+}
+
+export function TouchControls({
+  onMoveStick,
+  onAimStick,
+  onDriftChange,
+  onTurboChange,
+}: TouchControlsProps) {
+  const movePointerRef = useRef<number | null>(null);
+  const aimPointerRef = useRef<number | null>(null);
+  const driftPointerRef = useRef<number | null>(null);
+  const turboPointerRef = useRef<number | null>(null);
+  const moveCenterRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const aimCenterRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+
+  const [moveKnob, setMoveKnob] = useState<{ x: number; y: number; active: boolean }>({ x: 0, y: 0, active: false });
+  const [aimKnob, setAimKnob] = useState<{ x: number; y: number; active: boolean; firing: boolean }>({
+    x: 0,
+    y: 0,
+    active: false,
+    firing: false,
+  });
+  const [driftHeld, setDriftHeld] = useState(false);
+  const [turboHeld, setTurboHeld] = useState(false);
+
+  const handleMoveDown = useCallback(
+    (e: ReactPointerEvent<HTMLDivElement>) => {
+      if (movePointerRef.current !== null) return;
+      e.preventDefault();
+      e.stopPropagation();
+      movePointerRef.current = e.pointerId;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      const rect = e.currentTarget.getBoundingClientRect();
+      moveCenterRef.current = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+      const v = clampVector(e.clientX - moveCenterRef.current.x, e.clientY - moveCenterRef.current.y, STICK_RADIUS);
+      setMoveKnob({ x: v.dx, y: v.dy, active: true });
+      onMoveStick(v.nx, -v.ny, true);
+    },
+    [onMoveStick],
+  );
+
+  const handleMoveMove = useCallback(
+    (e: ReactPointerEvent<HTMLDivElement>) => {
+      if (movePointerRef.current !== e.pointerId) return;
+      e.preventDefault();
+      const v = clampVector(e.clientX - moveCenterRef.current.x, e.clientY - moveCenterRef.current.y, STICK_RADIUS);
+      setMoveKnob({ x: v.dx, y: v.dy, active: true });
+      onMoveStick(v.nx, -v.ny, true);
+    },
+    [onMoveStick],
+  );
+
+  const handleMoveUp = useCallback(
+    (e: ReactPointerEvent<HTMLDivElement>) => {
+      if (movePointerRef.current !== e.pointerId) return;
+      e.preventDefault();
+      movePointerRef.current = null;
+      setMoveKnob({ x: 0, y: 0, active: false });
+      onMoveStick(0, 0, false);
+    },
+    [onMoveStick],
+  );
+
+  const handleAimDown = useCallback(
+    (e: ReactPointerEvent<HTMLDivElement>) => {
+      if (aimPointerRef.current !== null) return;
+      e.preventDefault();
+      e.stopPropagation();
+      aimPointerRef.current = e.pointerId;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      const rect = e.currentTarget.getBoundingClientRect();
+      aimCenterRef.current = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+      const v = clampVector(e.clientX - aimCenterRef.current.x, e.clientY - aimCenterRef.current.y, STICK_RADIUS);
+      const firing = Math.hypot(v.nx, v.ny) > AIM_FIRE_THRESHOLD;
+      setAimKnob({ x: v.dx, y: v.dy, active: true, firing });
+      onAimStick(v.nx, v.ny, firing, true);
+    },
+    [onAimStick],
+  );
+
+  const handleAimMove = useCallback(
+    (e: ReactPointerEvent<HTMLDivElement>) => {
+      if (aimPointerRef.current !== e.pointerId) return;
+      e.preventDefault();
+      const v = clampVector(e.clientX - aimCenterRef.current.x, e.clientY - aimCenterRef.current.y, STICK_RADIUS);
+      const firing = Math.hypot(v.nx, v.ny) > AIM_FIRE_THRESHOLD;
+      setAimKnob({ x: v.dx, y: v.dy, active: true, firing });
+      onAimStick(v.nx, v.ny, firing, true);
+    },
+    [onAimStick],
+  );
+
+  const handleAimUp = useCallback(
+    (e: ReactPointerEvent<HTMLDivElement>) => {
+      if (aimPointerRef.current !== e.pointerId) return;
+      e.preventDefault();
+      aimPointerRef.current = null;
+      setAimKnob({ x: 0, y: 0, active: false, firing: false });
+      onAimStick(0, 0, false, false);
+    },
+    [onAimStick],
+  );
+
+  const handleDriftDown = useCallback(
+    (e: ReactPointerEvent<HTMLButtonElement>) => {
+      if (driftPointerRef.current !== null) return;
+      e.preventDefault();
+      e.stopPropagation();
+      driftPointerRef.current = e.pointerId;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      setDriftHeld(true);
+      onDriftChange(true);
+    },
+    [onDriftChange],
+  );
+
+  const handleDriftUp = useCallback(
+    (e: ReactPointerEvent<HTMLButtonElement>) => {
+      if (driftPointerRef.current !== e.pointerId) return;
+      e.preventDefault();
+      driftPointerRef.current = null;
+      setDriftHeld(false);
+      onDriftChange(false);
+    },
+    [onDriftChange],
+  );
+
+  const handleTurboDown = useCallback(
+    (e: ReactPointerEvent<HTMLButtonElement>) => {
+      if (turboPointerRef.current !== null) return;
+      e.preventDefault();
+      e.stopPropagation();
+      turboPointerRef.current = e.pointerId;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      setTurboHeld(true);
+      onTurboChange(true);
+    },
+    [onTurboChange],
+  );
+
+  const handleTurboUp = useCallback(
+    (e: ReactPointerEvent<HTMLButtonElement>) => {
+      if (turboPointerRef.current !== e.pointerId) return;
+      e.preventDefault();
+      turboPointerRef.current = null;
+      setTurboHeld(false);
+      onTurboChange(false);
+    },
+    [onTurboChange],
+  );
+
+  return (
+    <div
+      className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between px-4 sm:px-6 pb-[max(3.5rem,env(safe-area-inset-bottom))] select-none touch-none"
+      aria-label="Controles táctiles twin-stick"
+    >
+      {/* Stick izquierdo: conducción */}
+      <div className="pointer-events-auto flex flex-col items-center gap-2 touch-none">
+        <div
+          onPointerDown={handleMoveDown}
+          onPointerMove={handleMoveMove}
+          onPointerUp={handleMoveUp}
+          onPointerCancel={handleMoveUp}
+          role="application"
+          aria-label="Control de dirección y aceleración"
+          className={`relative w-[118px] h-[118px] rounded-full border bg-[#141619]/58 touch-none flex items-center justify-center ${
+            moveKnob.active ? 'border-[#eaecef]' : 'border-[#2e333c]'
+          }`}
+        >
+          <span aria-hidden="true" className="absolute inset-x-4 top-1/2 h-px bg-[#2e333c]/70" />
+          <span aria-hidden="true" className="absolute inset-y-4 left-1/2 w-px bg-[#2e333c]/70" />
+          <div
+            className={`w-11 h-11 rounded-full border ${
+              moveKnob.active
+                ? 'bg-[#eaecef]/25 border-[#eaecef]'
+                : 'bg-[#1c1f24]/85 border-[#7f8896]'
+            }`}
+            style={{ transform: `translate(${moveKnob.x}px, ${moveKnob.y}px)` }}
+          />
+        </div>
+        <span className="font-mono-tabular text-[10px] tracking-wider uppercase text-[#a7b0bd]">
+          Conducir
+        </span>
+      </div>
+
+      {/* Botones táctiles centrales y stick derecho de torreta */}
+      <div className="pointer-events-auto flex items-end gap-3 sm:gap-4 touch-none">
+        <div className="flex flex-col gap-2.5 pb-5">
+          <button
+            type="button"
+            onPointerDown={handleTurboDown}
+            onPointerUp={handleTurboUp}
+            onPointerCancel={handleTurboUp}
+            className={`w-20 h-11 border text-[11px] font-mono-tabular font-semibold tracking-wider touch-none transition-colors ${
+              turboHeld
+                ? 'border-[#22d3ee] bg-[#22d3ee]/24 text-[#22d3ee]'
+                : 'border-[#2e333c] bg-[#141619]/66 text-[#eaecef]'
+            }`}
+          >
+            TURBO
+          </button>
+          <button
+            type="button"
+            onPointerDown={handleDriftDown}
+            onPointerUp={handleDriftUp}
+            onPointerCancel={handleDriftUp}
+            className={`w-20 h-11 border text-[11px] font-mono-tabular font-semibold tracking-wider touch-none transition-colors ${
+              driftHeld
+                ? 'border-[#f59e0b] bg-[#f59e0b]/24 text-[#f59e0b]'
+                : 'border-[#2e333c] bg-[#141619]/66 text-[#eaecef]'
+            }`}
+          >
+            DERRAPE
+          </button>
+        </div>
+
+        {/* Stick derecho: torreta con auto-fuego */}
+        <div className="flex flex-col items-center gap-2 touch-none">
+          <div
+            onPointerDown={handleAimDown}
+            onPointerMove={handleAimMove}
+            onPointerUp={handleAimUp}
+            onPointerCancel={handleAimUp}
+            role="application"
+            aria-label="Control de apuntado y disparo"
+            className={`relative w-[118px] h-[118px] rounded-full border bg-[#141619]/58 touch-none flex items-center justify-center ${
+              aimKnob.firing
+                ? 'border-[#22d3ee]'
+                : aimKnob.active
+                  ? 'border-[#eaecef]'
+                  : 'border-[#2e333c]'
+            }`}
+          >
+            <span aria-hidden="true" className="absolute inset-x-4 top-1/2 h-px bg-[#2e333c]/70" />
+            <span aria-hidden="true" className="absolute inset-y-4 left-1/2 w-px bg-[#2e333c]/70" />
+            <div
+              className={`w-11 h-11 rounded-full border ${
+                aimKnob.firing
+                  ? 'bg-[#22d3ee]/30 border-[#22d3ee]'
+                  : aimKnob.active
+                    ? 'bg-[#eaecef]/25 border-[#eaecef]'
+                    : 'bg-[#1c1f24]/85 border-[#7f8896]'
+              }`}
+              style={{ transform: `translate(${aimKnob.x}px, ${aimKnob.y}px)` }}
+            />
+          </div>
+          <span className="font-mono-tabular text-[10px] tracking-wider uppercase text-[#a7b0bd]">
+            Torreta
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}

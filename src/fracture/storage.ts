@@ -1,0 +1,82 @@
+import { sanitizeMutatorIds } from './mutators';
+import { ChassisId, FractureStoredProgress, TouchControlsMode, WeaponId } from './types';
+
+const STORAGE_KEY = 'fracture_arcadekernel_progress_v1';
+
+const VALID_CHASSIS: ReadonlySet<ChassisId> = new Set(['interceptor', 'siege', 'harpoon']);
+const VALID_WEAPONS: ReadonlySet<WeaponId> = new Set(['cannon', 'rail', 'mortar']);
+const VALID_TOUCH_MODES: ReadonlySet<TouchControlsMode> = new Set(['auto', 'on', 'off']);
+
+function systemPrefersReducedMotion(): boolean {
+  return typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+}
+
+export const DEFAULT_PROGRESS: FractureStoredProgress = {
+  bestScore: 0,
+  bestTimeSec: 0,
+  bestWave: 0,
+  totalScrap: 0,
+  runsCompleted: 0,
+  bossesDefeated: 0,
+  maxChainSeen: 0,
+  verifiedReplaysCount: 0,
+  selectedChassis: 'interceptor',
+  selectedWeapon: 'cannon',
+  activeMutators: [],
+  activeGhostId: null,
+  lastSeed: 'FR-4026',
+  muted: false,
+  touchMode: 'auto',
+  reducedMotion: false,
+};
+
+export function sanitizeSeed(raw: string): string {
+  const cleaned = raw.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 12);
+  return cleaned.length > 0 ? cleaned : DEFAULT_PROGRESS.lastSeed;
+}
+
+export function hashSeedToUint32(seed: string): number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < seed.length; i++) {
+    h ^= seed.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h === 0 ? 1 : h;
+}
+
+export function loadProgress(): FractureStoredProgress {
+  const defaultReduced = systemPrefersReducedMotion();
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_PROGRESS, reducedMotion: defaultReduced };
+    const parsed = JSON.parse(raw) as Partial<FractureStoredProgress>;
+    return {
+      bestScore: typeof parsed.bestScore === 'number' && Number.isFinite(parsed.bestScore) ? Math.max(0, Math.floor(parsed.bestScore)) : 0,
+      bestTimeSec: typeof parsed.bestTimeSec === 'number' && Number.isFinite(parsed.bestTimeSec) ? Math.max(0, parsed.bestTimeSec) : 0,
+      bestWave: typeof parsed.bestWave === 'number' && Number.isFinite(parsed.bestWave) ? Math.max(0, Math.floor(parsed.bestWave)) : 0,
+      totalScrap: typeof parsed.totalScrap === 'number' && Number.isFinite(parsed.totalScrap) ? Math.max(0, Math.floor(parsed.totalScrap)) : 0,
+      runsCompleted: typeof parsed.runsCompleted === 'number' && Number.isFinite(parsed.runsCompleted) ? Math.max(0, Math.floor(parsed.runsCompleted)) : 0,
+      bossesDefeated: typeof parsed.bossesDefeated === 'number' && Number.isFinite(parsed.bossesDefeated) ? Math.max(0, Math.floor(parsed.bossesDefeated)) : 0,
+      maxChainSeen: typeof parsed.maxChainSeen === 'number' && Number.isFinite(parsed.maxChainSeen) ? Math.max(0, Math.floor(parsed.maxChainSeen)) : 0,
+      verifiedReplaysCount: typeof parsed.verifiedReplaysCount === 'number' && Number.isFinite(parsed.verifiedReplaysCount) ? Math.max(0, Math.floor(parsed.verifiedReplaysCount)) : 0,
+      selectedChassis: parsed.selectedChassis && VALID_CHASSIS.has(parsed.selectedChassis) ? parsed.selectedChassis : 'interceptor',
+      selectedWeapon: parsed.selectedWeapon && VALID_WEAPONS.has(parsed.selectedWeapon) ? parsed.selectedWeapon : 'cannon',
+      activeMutators: sanitizeMutatorIds(parsed.activeMutators),
+      activeGhostId: typeof parsed.activeGhostId === 'string' && parsed.activeGhostId.length > 0 ? parsed.activeGhostId : null,
+      lastSeed: typeof parsed.lastSeed === 'string' ? sanitizeSeed(parsed.lastSeed) : DEFAULT_PROGRESS.lastSeed,
+      muted: Boolean(parsed.muted),
+      touchMode: parsed.touchMode && VALID_TOUCH_MODES.has(parsed.touchMode) ? parsed.touchMode : 'auto',
+      reducedMotion: typeof parsed.reducedMotion === 'boolean' ? parsed.reducedMotion : defaultReduced,
+    };
+  } catch {
+    return { ...DEFAULT_PROGRESS, reducedMotion: defaultReduced };
+  }
+}
+
+export function saveProgress(next: FractureStoredProgress): void {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Almacenamiento lleno o bloqueado por el navegador; continuar sin interrumpir el juego.
+  }
+}
