@@ -98,9 +98,8 @@ export function createWebLocalStorageAdapter(): SyncKeyValueStorage {
           window.localStorage.setItem(key, value);
           return;
         }
-      } catch {
-        // Propagar error de cuota si procede, o respaldar en memoria
-        throw new Error('STORAGE_WRITE_FAILED');
+      } catch (err) {
+        throw err;
       }
       fallback.setItem(key, value);
     },

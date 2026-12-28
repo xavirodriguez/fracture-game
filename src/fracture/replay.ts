@@ -17,22 +17,26 @@ import {
 } from './platform';
 import { hashSeedToUint32 } from './seed';
 import { FractureSimulation, type FractureSimulationOptions } from './simulation';
+import { classifyStorageWriteError } from './storage';
 import type {
   ChassisId,
   ExpeditionMode,
   FractureInput,
   GhostSample,
   ReplayVerificationResult,
+  SaveReplayOutcome,
   SavedReplayEntry,
+  StorageWriteError,
   WeaponId,
 } from './types';
 
 export const REPLAY_STORAGE_KEY = 'fracture_arcadekernel_replays_v1';
+export const REPLAY_FORMAT_VERSION = 4 as const;
 const MAX_SAVED_REPLAYS = 5;
 const GHOST_SAMPLE_INTERVAL = 3;
 const REPLAY_DT = 1 / 60;
 const MAX_REPLAY_CODE_LENGTH = 120_000;
-const REPLAY_CODE_PREFIX = 'FR3';
+const REPLAY_CODE_PREFIX = 'FR4';
 
 let defaultReplayStorage: SyncKeyValueStorage | null = null;
 function getDefaultReplayStorage(): SyncKeyValueStorage {
@@ -51,34 +55,130 @@ const BTN_DRIFT = 1 << 4;
 const BTN_TURBO = 1 << 5;
 const BTN_FIRE = 1 << 6;
 
-const PORTABLE_REPLAY_SCHEMA = z.object({
-  v: z.literal(3),
-  seed: z.string().min(1).max(12).regex(/^[A-Z0-9-]+$/),
-  chassisId: z.enum(['interceptor', 'siege', 'harpoon']),
-  weaponId: z.enum(['cannon', 'rail', 'mortar', 'scatter', 'tesla']),
-  expeditionMode: z.enum(['campaign', 'endless']).default('campaign'),
-  activeMutators: z.array(z.string().min(1).max(40)).max(4).default([]),
+const SEED_SCHEMA = z.string().min(1).max(12).regex(/^[A-Z0-9-]+$/);
+const CHASSIS_SCHEMA = z.enum(['interceptor', 'siege', 'harpoon']);
+const WEAPON_SCHEMA = z.enum(['cannon', 'rail', 'mortar', 'scatter', 'tesla']);
+const EXPEDITION_MODE_SCHEMA = z.enum(['campaign', 'endless']).default('campaign');
+const MUTATORS_SCHEMA = z.array(z.string().min(1).max(40)).max(4).default([]);
+const FINAL_HASH_SCHEMA = z.string().min(1).max(32).regex(/^[a-zA-Z0-9_-]+$/);
+const ROUTE_CHOICES_SCHEMA = z.record(z.string().regex(/^\d+$/), z.number().int().min(0).max(4));
+const MAX_REPLAY_INPUT_FRAMES = 36_000;
+
+const COMPACT_INPUT_FRAME_SCHEMA = z.object({
+  t: z.number().int().min(0).max(200_000),
+  b: z.number().int().min(0).max(127),
+  a: z.tuple([z.number().int().min(-2000).max(6000), z.number().int().min(-2000).max(6000)]).optional(),
+});
+
+const GHOST_SAMPLE_SCHEMA = z.object({
+  t: z.number().int().min(0).max(200_000),
+  x: z.number().finite().min(-5000).max(10_000),
+  y: z.number().finite().min(-5000).max(10_000),
+  angle: z.number().finite(),
+  turretAngle: z.number().finite(),
+  isDrifting: z.boolean(),
+  isTurbo: z.boolean(),
+  chassisId: CHASSIS_SCHEMA.optional(),
+  weaponId: WEAPON_SCHEMA.optional(),
+});
+
+/**
+ * F-09 / F-13: Contrato compartido para el payload portable FR4 (v4) y registros locales v4.
+ * Semántica explícita de `totalTicks`: número exacto de frames de input grabados (`inputs.length`).
+ */
+const REPLAY_CORE_FIELDS = {
+  seed: SEED_SCHEMA,
+  chassisId: CHASSIS_SCHEMA,
+  weaponId: WEAPON_SCHEMA,
+  expeditionMode: EXPEDITION_MODE_SCHEMA,
+  activeMutators: MUTATORS_SCHEMA,
   score: z.number().int().min(0).max(100_000_000),
   sector: z.number().int().min(1).max(999),
-  durationSec: z.number().min(0).max(36_000),
-  totalTicks: z.number().int().min(1).max(200_000),
-  finalHash: z.string().min(1).max(32).regex(/^[a-zA-Z0-9_-]+$/),
-  routeChoicesByTick: z.record(z.string().regex(/^\d+$/), z.number().int().min(0).max(4)),
-  inputs: z
-    .array(
-      z.object({
-        t: z.number().int().min(0).max(200_000),
-        b: z.number().int().min(0).max(127),
-        a: z.tuple([z.number().int().min(-2000).max(6000), z.number().int().min(-2000).max(6000)]).optional(),
-      }),
-    )
-    .min(1)
-    .max(36_000),
+  durationSec: z.number().finite().min(0).max(36_000),
+  totalTicks: z.number().int().min(1).max(MAX_REPLAY_INPUT_FRAMES),
+  finalHash: FINAL_HASH_SCHEMA,
+  routeChoicesByTick: ROUTE_CHOICES_SCHEMA,
+  inputs: z.array(COMPACT_INPUT_FRAME_SCHEMA).min(1).max(MAX_REPLAY_INPUT_FRAMES),
+};
+
+function validateReplayInvariants(
+  data: { totalTicks: number; inputs: Array<{ t: number }> },
+  ctx: z.RefinementCtx,
+): void {
+  if (data.totalTicks !== data.inputs.length) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['totalTicks'],
+      message: `totalTicks (${data.totalTicks}) must equal inputs.length (${data.inputs.length}).`,
+    });
+  }
+  let prevTick = -1;
+  for (let i = 0; i < data.inputs.length; i++) {
+    const tick = data.inputs[i].t;
+    if (tick <= prevTick) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['inputs', i, 't'],
+        message: `Input frame ticks must be strictly increasing (got ${tick} after ${prevTick}).`,
+      });
+      break;
+    }
+    prevTick = tick;
+  }
+}
+
+const PORTABLE_REPLAY_SCHEMA_V4 = z
+  .object({
+    v: z.literal(REPLAY_FORMAT_VERSION),
+    ...REPLAY_CORE_FIELDS,
+  })
+  .superRefine(validateReplayInvariants);
+
+const SAVED_REPLAY_ENTRY_SCHEMA_V4 = z
+  .object({
+    id: z.string().min(1).max(160),
+    version: z.literal(REPLAY_FORMAT_VERSION),
+    createdAt: z.string().min(1).max(64),
+    divergenceTick: z.number().int().min(-1).max(MAX_REPLAY_INPUT_FRAMES),
+    ghost: z.array(GHOST_SAMPLE_SCHEMA).max(12_000),
+    ...REPLAY_CORE_FIELDS,
+  })
+  .superRefine(validateReplayInvariants);
+
+/**
+ * Esquema restringido únicamente para mostrar entradas históricas v1/v2/v3
+ * como legado incompatible (solo fantasma y eliminación; reproducción/exportación bloqueadas).
+ */
+const LEGACY_REPLAY_ENTRY_SCHEMA = z.object({
+  id: z.string().min(1).max(160),
+  version: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
+  createdAt: z.string().min(1).max(64).default('1970-01-01T00:00:00.000Z'),
+  seed: z.string().min(1).max(32),
+  chassisId: CHASSIS_SCHEMA.default('interceptor'),
+  weaponId: WEAPON_SCHEMA.default('cannon'),
+  expeditionMode: EXPEDITION_MODE_SCHEMA.optional(),
+  activeMutators: z.array(z.string()).max(16).default([]),
+  score: z.number().finite().min(0).default(0),
+  sector: z.number().int().min(1).default(1),
+  durationSec: z.number().finite().min(0).default(0),
+  totalTicks: z.number().int().min(0).default(0),
+  finalHash: z.string().min(1).max(64).default('legacy'),
+  divergenceTick: z.number().int().min(-1).default(-1),
+  routeChoicesByTick: z.record(z.string(), z.number().int()).default({}),
+  inputs: z.array(z.object({ t: z.number().int().min(0), b: z.number().int().min(0) })).default([]),
+  ghost: z.array(GHOST_SAMPLE_SCHEMA).max(12_000),
 });
 
 export type ImportReplayResult =
   | { ok: true; entry: SavedReplayEntry; verified: boolean; divergenceTick: number }
   | { ok: false; error: string };
+
+export interface SaveReplayResult {
+  outcome: SaveReplayOutcome;
+  entries: SavedReplayEntry[];
+  error?: StorageWriteError;
+  detail?: string;
+}
 
 function fnv1aHex(str: string): string {
   let h = 2166136261;
@@ -143,7 +243,7 @@ export function decodeCompactInput(frame: CompactInputFrame): FractureInput {
   };
 }
 
-interface InitialSnapshotMetadata {
+export interface BootstrapSnapshotMetadata {
   seed: string;
   chassisId: ChassisId;
   weaponId: WeaponId;
@@ -152,11 +252,21 @@ interface InitialSnapshotMetadata {
   routeChoicesByTick: Record<string, number>;
 }
 
+/**
+ * F-02: Adaptador de replay de FRACTURE.
+ *
+ * CONTRATO EXPLÍCITO DE SNAPSHOT:
+ * `snapshot()` / `createBootstrapSnapshot()` emite únicamente configuración inicial de
+ * arranque (semilla, chasis, arma, modo, mutadores y mapa de decisiones de ruta) con
+ * `entities: []`. NO es un snapshot restaurable de estado intermedio de gameplay:
+ * `restore()` siempre reinicia la simulación desde tick 0 mediante `resetRun()`.
+ * No admite seek aleatorio ni rollback desde checkpoints intermedios.
+ */
 export class FractureReplayAdapter implements Simulation {
   public readonly sim: FractureSimulation;
-  private meta: InitialSnapshotMetadata;
+  private meta: BootstrapSnapshotMetadata;
 
-  constructor(sim: FractureSimulation, meta: InitialSnapshotMetadata) {
+  constructor(sim: FractureSimulation, meta: BootstrapSnapshotMetadata) {
     this.sim = sim;
     this.meta = {
       ...meta,
@@ -167,7 +277,7 @@ export class FractureReplayAdapter implements Simulation {
   }
 
   public get tick(): number {
-    return this.sim.simTick;
+    return this.sim.simulationTick;
   }
 
   public get state(): unknown {
@@ -177,7 +287,7 @@ export class FractureReplayAdapter implements Simulation {
   public step(frame: CompactInputFrame): void {
     // Aplicar decisión de ruta determinista si el tick coincide con una encrucijada guardada
     if (this.sim.phase === 'CHOICE') {
-      const idx = this.meta.routeChoicesByTick[String(this.sim.simTick)];
+      const idx = this.meta.routeChoicesByTick[String(this.sim.simulationTick)];
       const choice = this.sim.routeChoices[typeof idx === 'number' ? idx : 0];
       if (choice) this.sim.selectRoute(choice.id);
     }
@@ -186,20 +296,35 @@ export class FractureReplayAdapter implements Simulation {
     this.sim.step(REPLAY_DT, input);
 
     if (this.sim.phase === 'CHOICE') {
-      const idx = this.meta.routeChoicesByTick[String(this.sim.simTick)];
+      const idx = this.meta.routeChoicesByTick[String(this.sim.simulationTick)];
       if (typeof idx === 'number' && this.sim.routeChoices[idx]) {
         this.sim.selectRoute(this.sim.routeChoices[idx].id);
       }
     }
   }
 
-  public snapshot(): WorldSnapshot {
+  /**
+   * Snapshot de bootstrap / configuración inicial (NO representa entidades ni estado mid-run).
+   */
+  public createBootstrapSnapshot(): WorldSnapshot {
     return {
       version: 1,
-      tick: this.sim.simTick,
+      tick: 0,
       seed: hashSeedToUint32(this.meta.seed),
       entities: [],
       componentData: {
+        fractureBootstrapConfig: {
+          0: {
+            kind: 'bootstrap-config-only',
+            seed: this.meta.seed,
+            chassisId: this.meta.chassisId,
+            weaponId: this.meta.weaponId,
+            expeditionMode: this.meta.expeditionMode ?? 'campaign',
+            activeMutators: [...this.meta.activeMutators],
+            routeChoicesByTick: { ...this.meta.routeChoicesByTick },
+          },
+        },
+        // Alias compatible con replays en memoria compilados con DeterministicReplayRecorder
         fractureMeta: {
           0: {
             seed: this.meta.seed,
@@ -214,10 +339,22 @@ export class FractureReplayAdapter implements Simulation {
     } as unknown as WorldSnapshot;
   }
 
+  /** Alias requerido por la interfaz Simulation de @arcadekernel/core (contrato bootstrap-only). */
+  public snapshot(): WorldSnapshot {
+    return this.createBootstrapSnapshot();
+  }
+
+  /**
+   * Reinicia la partida desde tick 0 usando los metadatos de bootstrap incluidos en el snapshot.
+   */
   public restore(snapshot: WorldSnapshot): void {
-    const raw = (snapshot as unknown as {
-      componentData?: { fractureMeta?: Record<number, Partial<InitialSnapshotMetadata>> };
-    }).componentData?.fractureMeta?.[0];
+    const componentData = (snapshot as unknown as {
+      componentData?: {
+        fractureBootstrapConfig?: Record<number, Partial<BootstrapSnapshotMetadata>>;
+        fractureMeta?: Record<number, Partial<BootstrapSnapshotMetadata>>;
+      };
+    }).componentData;
+    const raw = componentData?.fractureBootstrapConfig?.[0] ?? componentData?.fractureMeta?.[0];
 
     if (raw?.seed && raw.chassisId && raw.weaponId) {
       this.meta = {
@@ -249,7 +386,7 @@ export class FractureReplayAdapter implements Simulation {
 
 export class FractureReplaySession {
   private recorder: DeterministicReplayRecorder | null = null;
-  private meta: InitialSnapshotMetadata | null = null;
+  private meta: BootstrapSnapshotMetadata | null = null;
   private expectedHashes: string[] = [];
   private ghostSamples: GhostSample[] = [];
   private routeChoicesByTick: Record<string, number> = {};
@@ -275,20 +412,20 @@ export class FractureReplaySession {
     this.started = true;
   }
 
-  public recordRouteChoice(simTick: number, choiceIndex: number): void {
+  public recordRouteChoice(simulationTick: number, choiceIndex: number): void {
     if (!this.started) return;
-    this.routeChoicesByTick[String(simTick)] = choiceIndex;
+    this.routeChoicesByTick[String(simulationTick)] = choiceIndex;
   }
 
   public recordStep(sim: FractureSimulation, input: FractureInput): void {
     if (!this.started || !this.recorder) return;
-    const frame = encodeCompactInput(sim.simTick, input);
+    const frame = encodeCompactInput(sim.simulationTick, input);
     this.recorder.recordFrame(frame);
     this.expectedHashes.push(sim.computeDeterministicHash());
 
-    if (sim.simTick % GHOST_SAMPLE_INTERVAL === 0 || sim.phase === 'GAME_OVER' || sim.phase === 'VICTORY') {
+    if (sim.simulationTick % GHOST_SAMPLE_INTERVAL === 0 || sim.phase === 'GAME_OVER' || sim.phase === 'VICTORY') {
       this.ghostSamples.push({
-        t: sim.simTick,
+        t: sim.simulationTick,
         x: Math.round(sim.player.x * 10) / 10,
         y: Math.round(sim.player.y * 10) / 10,
         angle: Math.round(sim.player.angle * 1000) / 1000,
@@ -310,16 +447,20 @@ export class FractureReplaySession {
 
     const compiled = this.recorder.compileReplay();
     const resolvedMode: ExpeditionMode = sim.expeditionMode === 'endless' ? 'endless' : 'campaign';
-    const fullMeta: InitialSnapshotMetadata = {
+    const fullMeta: BootstrapSnapshotMetadata = {
       ...this.meta,
       expeditionMode: resolvedMode,
       routeChoicesByTick: { ...this.routeChoicesByTick },
     };
 
-    // Adjuntar mapa de decisiones de ruta al snapshot inicial para reproducción idéntica
-    const snapshotWithRoutes = {
+    const bootstrapSnapshot = {
       ...(compiled.initialSnapshot as unknown as Record<string, unknown>),
+      tick: 0,
+      entities: [],
       componentData: {
+        fractureBootstrapConfig: {
+          0: { kind: 'bootstrap-config-only', ...fullMeta },
+        },
         fractureMeta: {
           0: { ...fullMeta },
         },
@@ -328,17 +469,18 @@ export class FractureReplaySession {
 
     const replay: Replay = {
       ...compiled,
-      initialSnapshot: snapshotWithRoutes,
+      initialSnapshot: bootstrapSnapshot,
     };
 
-    // Verificación real mediante DivergenceDetector de @arcadekernel/core
+    // F-05: No forzar reducedMotion como truco de determinismo; el RNG de presentación
+    // está completamente aislado de gameplayRng (F-04).
     const verifySim = new FractureSimulation({
       seed: fullMeta.seed,
       chassisId: fullMeta.chassisId,
       weaponId: fullMeta.weaponId,
       expeditionMode: resolvedMode,
       activeMutators: fullMeta.activeMutators,
-      reducedMotion: true,
+      reducedMotion: false,
       muted: true,
     });
     const verifyAdapter = new FractureReplayAdapter(verifySim, fullMeta);
@@ -348,7 +490,7 @@ export class FractureReplaySession {
 
     const entry: SavedReplayEntry = {
       id: `rep-${Date.now()}-${finalHash}`,
-      version: 3,
+      version: REPLAY_FORMAT_VERSION,
       createdAt: new Date().toISOString(),
       seed: fullMeta.seed,
       chassisId: fullMeta.chassisId,
@@ -384,7 +526,7 @@ export class FractureReplaySession {
 
 export function encodeReplayCode(entry: SavedReplayEntry): string {
   const payload = {
-    v: 3 as const,
+    v: REPLAY_FORMAT_VERSION,
     seed: entry.seed.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 12) || 'FR-4026',
     chassisId: entry.chassisId,
     weaponId: entry.weaponId,
@@ -408,6 +550,18 @@ export function encodeReplayCode(entry: SavedReplayEntry): string {
   return `${REPLAY_CODE_PREFIX}-${body}-${checksum}`;
 }
 
+/**
+ * F-14: Modelo de confianza de importación de códigos FR4.
+ *
+ * Qué garantiza este pipeline:
+ *  - Integridad accidental mediante checksum FNV-1a de 32 bits.
+ *  - Compatibilidad estructural y de invariantes (`totalTicks === inputs.length`, ticks crecientes).
+ *  - Consistencia determinista frente a `FractureSimulation` mediante re-simulación y hash canónico v4.
+ *
+ * Qué NO garantiza:
+ *  - Autenticidad del autor (el checksum NO es una firma criptográfica).
+ *  - Protección anticheat frente a manipulación deliberada del payload y recálculo del checksum.
+ */
 export function importReplayCode(raw: string): ImportReplayResult {
   const trimmed = raw.trim().replace(/\s+/g, '');
   if (!trimmed) {
@@ -416,15 +570,16 @@ export function importReplayCode(raw: string): ImportReplayResult {
   if (trimmed.length > MAX_REPLAY_CODE_LENGTH) {
     return { ok: false, error: 'El código supera el tamaño máximo permitido.' };
   }
-  if (trimmed.startsWith('FR1-')) {
+  if (trimmed.startsWith('FR1-') || trimmed.startsWith('FR3-')) {
+    const legacyTag = trimmed.startsWith('FR3-') ? 'v3' : 'v2';
     return {
       ok: false,
-      error: 'Este código pertenece a la versión v2 y no es compatible con la física v3.',
+      error: `Este código pertenece a la versión ${legacyTag} y no es compatible con la física v4.`,
     };
   }
-  const match = trimmed.match(/^FR3-([A-Za-z0-9_-]+)-([0-9a-fA-F]{8})$/);
+  const match = trimmed.match(/^FR4-([A-Za-z0-9_-]+)-([0-9a-fA-F]{8})$/);
   if (!match) {
-    return { ok: false, error: 'Formato inválido. El código debe ser FR3-<datos>-<checksum>.' };
+    return { ok: false, error: 'Formato inválido. El código debe ser FR4-<datos>-<checksum>.' };
   }
   const [, body, checksum] = match;
   const expectedChecksum = fnv1aHex(body);
@@ -439,36 +594,35 @@ export function importReplayCode(raw: string): ImportReplayResult {
     return { ok: false, error: 'No se pudo decodificar la carga útil del replay.' };
   }
 
-  if (
-    typeof parsedJson === 'object' &&
-    parsedJson !== null &&
-    (parsedJson as { v?: number }).v === 2
-  ) {
-    return {
-      ok: false,
-      error: 'Este replay pertenece a la versión v2 y no es compatible con la física v3.',
-    };
+  if (typeof parsedJson === 'object' && parsedJson !== null) {
+    const rawVersion = (parsedJson as { v?: number }).v;
+    if (rawVersion === 1 || rawVersion === 2 || rawVersion === 3) {
+      return {
+        ok: false,
+        error: `Este replay pertenece a la versión v${rawVersion} y no es compatible con la física v4.`,
+      };
+    }
   }
 
-  const parsed = PORTABLE_REPLAY_SCHEMA.safeParse(parsedJson);
+  const parsed = PORTABLE_REPLAY_SCHEMA_V4.safeParse(parsedJson);
   if (!parsed.success) {
-    return { ok: false, error: 'El replay no cumple el esquema de validación v3.' };
+    return { ok: false, error: 'El replay no cumple el esquema de validación v4.' };
   }
 
   const data = parsed.data;
   const safeMutators = sanitizeMutatorIds(data.activeMutators);
 
-  // Re-simulación determinista completa para reconstruir el fantasma y verificar integridad del hash
+  // F-05: Verificación sin forzar reducedMotion como dependencia de determinismo.
   const verifySim = new FractureSimulation({
     seed: data.seed,
     chassisId: data.chassisId,
     weaponId: data.weaponId,
     expeditionMode: data.expeditionMode,
     activeMutators: safeMutators,
-    reducedMotion: true,
+    reducedMotion: false,
     muted: true,
   });
-  const meta: InitialSnapshotMetadata = {
+  const meta: BootstrapSnapshotMetadata = {
     seed: data.seed,
     chassisId: data.chassisId,
     weaponId: data.weaponId,
@@ -480,18 +634,18 @@ export function importReplayCode(raw: string): ImportReplayResult {
   const ghost: GhostSample[] = [];
   const hashes: string[] = [];
 
-  adapter.restore(adapter.snapshot());
+  adapter.restore(adapter.createBootstrapSnapshot());
   for (let i = 0; i < data.inputs.length; i++) {
     const inp = data.inputs[i];
     adapter.step(inp);
     hashes.push(adapter.hash());
     if (
-      verifySim.simTick % GHOST_SAMPLE_INTERVAL === 0 ||
+      verifySim.simulationTick % GHOST_SAMPLE_INTERVAL === 0 ||
       verifySim.phase === 'GAME_OVER' ||
       verifySim.phase === 'VICTORY'
     ) {
       ghost.push({
-        t: verifySim.simTick,
+        t: verifySim.simulationTick,
         x: Math.round(verifySim.player.x * 10) / 10,
         y: Math.round(verifySim.player.y * 10) / 10,
         angle: Math.round(verifySim.player.angle * 1000) / 1000,
@@ -507,14 +661,13 @@ export function importReplayCode(raw: string): ImportReplayResult {
   const computedFinalHash = hashes[hashes.length - 1] ?? '';
   const hashMatches = computedFinalHash === data.finalHash;
 
-  // Ejecutar DivergenceDetector para validar consistencia de repetición
   const detSim = new FractureSimulation({
     seed: data.seed,
     chassisId: data.chassisId,
     weaponId: data.weaponId,
     expeditionMode: data.expeditionMode,
     activeMutators: safeMutators,
-    reducedMotion: true,
+    reducedMotion: false,
     muted: true,
   });
   const detAdapter = new FractureReplayAdapter(detSim, meta);
@@ -522,7 +675,7 @@ export function importReplayCode(raw: string): ImportReplayResult {
     version: 1,
     game: 'fracture',
     seed: hashSeedToUint32(data.seed),
-    initialSnapshot: detAdapter.snapshot(),
+    initialSnapshot: detAdapter.createBootstrapSnapshot(),
     inputs: data.inputs,
   };
   const detTick = DivergenceDetector.findDivergenceTick(detAdapter, replay, hashes);
@@ -531,7 +684,7 @@ export function importReplayCode(raw: string): ImportReplayResult {
 
   const entry: SavedReplayEntry = {
     id: `imp-${Date.now()}-${data.finalHash}`,
-    version: 3,
+    version: REPLAY_FORMAT_VERSION,
     createdAt: new Date().toISOString(),
     seed: data.seed,
     chassisId: data.chassisId,
@@ -556,7 +709,7 @@ export function createReplayPlayer(
   entry: SavedReplayEntry,
   sim: FractureSimulation,
 ): { player: DeterministicReplayPlayer; adapter: FractureReplayAdapter } {
-  const meta: InitialSnapshotMetadata = {
+  const meta: BootstrapSnapshotMetadata = {
     seed: entry.seed,
     chassisId: entry.chassisId,
     weaponId: entry.weaponId,
@@ -569,7 +722,7 @@ export function createReplayPlayer(
     version: 1,
     game: 'fracture',
     seed: hashSeedToUint32(entry.seed),
-    initialSnapshot: adapter.snapshot(),
+    initialSnapshot: adapter.createBootstrapSnapshot(),
     inputs: entry.inputs,
   };
   const player = new DeterministicReplayPlayer(replay);
@@ -616,22 +769,68 @@ export function sampleGhostAtTick(ghost: GhostSample[], tick: number): GhostSamp
   };
 }
 
+/**
+ * F-09: Validación estricta de registros locales de replays.
+ * - v4 se valida con `SAVED_REPLAY_ENTRY_SCHEMA_V4` (mismo contrato que el código portable FR4).
+ * - v1/v2/v3 se validan con `LEGACY_REPLAY_ENTRY_SCHEMA` para conservar solo fantasma y borrado.
+ * - Cualquier registro corrupto o con versión desconocida se descarta y registra técnicamente.
+ */
 function parseSavedReplays(raw: string | null): SavedReplayEntry[] {
   if (!raw) return [];
+  let parsed: unknown;
   try {
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (item): item is SavedReplayEntry =>
-        Boolean(item) &&
-        typeof item.id === 'string' &&
-        typeof item.seed === 'string' &&
-        Array.isArray(item.inputs) &&
-        Array.isArray(item.ghost),
-    );
-  } catch {
+    parsed = JSON.parse(raw);
+  } catch (err) {
+    console.warn('[fracture:replay] Stored replays JSON is corrupt; ignoring.', err);
     return [];
   }
+  if (!Array.isArray(parsed)) {
+    console.warn('[fracture:replay] Stored replays payload is not an array; ignoring.');
+    return [];
+  }
+
+  const valid: SavedReplayEntry[] = [];
+  for (let i = 0; i < parsed.length; i++) {
+    const item = parsed[i];
+    if (!item || typeof item !== 'object') {
+      console.warn('[fracture:replay] Dropped invalid replay record at index', i);
+      continue;
+    }
+
+    const version = (item as { version?: unknown }).version;
+    if (version === REPLAY_FORMAT_VERSION) {
+      const res = SAVED_REPLAY_ENTRY_SCHEMA_V4.safeParse(item);
+      if (res.success) {
+        valid.push({
+          ...res.data,
+          activeMutators: sanitizeMutatorIds(res.data.activeMutators),
+        });
+      } else {
+        console.warn('[fracture:replay] Dropped corrupt v4 replay record at index', i, res.error.issues);
+      }
+      continue;
+    }
+
+    if (version === undefined || version === 1 || version === 2 || version === 3) {
+      const res = LEGACY_REPLAY_ENTRY_SCHEMA.safeParse(item);
+      if (res.success) {
+        const legacyVersion = (res.data.version ?? 1) as 1 | 2 | 3;
+        valid.push({
+          ...res.data,
+          version: legacyVersion,
+          expeditionMode: res.data.expeditionMode === 'endless' ? 'endless' : 'campaign',
+          activeMutators: sanitizeMutatorIds(res.data.activeMutators),
+          inputs: res.data.inputs.map((inp) => ({ t: inp.t, b: inp.b })),
+        });
+      } else {
+        console.warn('[fracture:replay] Dropped corrupt legacy replay record at index', i, res.error.issues);
+      }
+      continue;
+    }
+
+    console.warn('[fracture:replay] Dropped replay record with unsupported version at index', i, version);
+  }
+  return valid;
 }
 
 export function loadSavedReplays(
@@ -639,43 +838,59 @@ export function loadSavedReplays(
 ): SavedReplayEntry[] {
   try {
     return parseSavedReplays(storage.getItem(REPLAY_STORAGE_KEY));
-  } catch {
+  } catch (err) {
+    console.warn('[fracture:replay] Failed to read saved replays from storage.', err);
     return [];
   }
 }
 
+/**
+ * F-10: Distingue guardado completo (`'saved'`), compacto (`'saved-compact'`) o fallo real (`'failed'`).
+ * Nunca devuelve un éxito ficticio ni agrega el replay a la lista si ambas escrituras fallan.
+ */
 export function saveReplayEntry(
   entry: SavedReplayEntry,
   storage: SyncKeyValueStorage = getDefaultReplayStorage(),
-): SavedReplayEntry[] {
+): SaveReplayResult {
   const existing = loadSavedReplays(storage).filter((r) => r.id !== entry.id);
   const next = [entry, ...existing].slice(0, MAX_SAVED_REPLAYS);
   try {
     storage.setItem(REPLAY_STORAGE_KEY, JSON.stringify(next));
-  } catch {
-    // Si la cuota es justa, guardar únicamente el más reciente
+    return { outcome: 'saved', entries: next };
+  } catch (primaryErr) {
+    const primaryKind = classifyStorageWriteError(primaryErr);
+    console.warn('[fracture:replay] Primary replay save failed; trying compact save.', primaryKind, primaryErr);
+    // Si la cuota es justa, intentar guardar únicamente el más reciente
+    const compact = [entry];
     try {
-      const compact = [entry];
       storage.setItem(REPLAY_STORAGE_KEY, JSON.stringify(compact));
-      return compact;
-    } catch {
-      return existing;
+      return { outcome: 'saved-compact', entries: compact };
+    } catch (compactErr) {
+      const error = classifyStorageWriteError(compactErr);
+      console.warn('[fracture:replay] Compact replay save also failed; entry was NOT persisted.', error, compactErr);
+      return {
+        outcome: 'failed',
+        entries: existing,
+        error,
+        detail: compactErr instanceof Error ? compactErr.message : String(compactErr),
+      };
     }
   }
-  return next;
 }
 
 export function deleteSavedReplay(
   id: string,
   storage: SyncKeyValueStorage = getDefaultReplayStorage(),
 ): SavedReplayEntry[] {
-  const next = loadSavedReplays(storage).filter((r) => r.id !== id);
+  const prev = loadSavedReplays(storage);
+  const next = prev.filter((r) => r.id !== id);
   try {
     storage.setItem(REPLAY_STORAGE_KEY, JSON.stringify(next));
-  } catch {
-    // Ignorar fallo de escritura
+    return next;
+  } catch (err) {
+    console.warn('[fracture:replay] Failed to persist replay deletion.', classifyStorageWriteError(err), err);
+    return prev;
   }
-  return next;
 }
 
 /** Variantes asíncronas listas para AsyncStorage en Expo / React Native. */
@@ -684,7 +899,8 @@ export async function loadSavedReplaysAsync(
 ): Promise<SavedReplayEntry[]> {
   try {
     return parseSavedReplays(await storage.getItem(REPLAY_STORAGE_KEY));
-  } catch {
+  } catch (err) {
+    console.warn('[fracture:replay] Failed to read saved replays (async).', err);
     return [];
   }
 }
@@ -692,32 +908,43 @@ export async function loadSavedReplaysAsync(
 export async function saveReplayEntryAsync(
   entry: SavedReplayEntry,
   storage: AsyncKeyValueStorage,
-): Promise<SavedReplayEntry[]> {
+): Promise<SaveReplayResult> {
   const existing = (await loadSavedReplaysAsync(storage)).filter((r) => r.id !== entry.id);
   const next = [entry, ...existing].slice(0, MAX_SAVED_REPLAYS);
   try {
     await storage.setItem(REPLAY_STORAGE_KEY, JSON.stringify(next));
-  } catch {
+    return { outcome: 'saved', entries: next };
+  } catch (primaryErr) {
+    const primaryKind = classifyStorageWriteError(primaryErr);
+    console.warn('[fracture:replay] Primary replay save failed (async); trying compact save.', primaryKind, primaryErr);
+    const compact = [entry];
     try {
-      const compact = [entry];
       await storage.setItem(REPLAY_STORAGE_KEY, JSON.stringify(compact));
-      return compact;
-    } catch {
-      return existing;
+      return { outcome: 'saved-compact', entries: compact };
+    } catch (compactErr) {
+      const error = classifyStorageWriteError(compactErr);
+      console.warn('[fracture:replay] Compact replay save also failed (async); entry was NOT persisted.', error, compactErr);
+      return {
+        outcome: 'failed',
+        entries: existing,
+        error,
+        detail: compactErr instanceof Error ? compactErr.message : String(compactErr),
+      };
     }
   }
-  return next;
 }
 
 export async function deleteSavedReplayAsync(
   id: string,
   storage: AsyncKeyValueStorage,
 ): Promise<SavedReplayEntry[]> {
-  const next = (await loadSavedReplaysAsync(storage)).filter((r) => r.id !== id);
+  const prev = await loadSavedReplaysAsync(storage);
+  const next = prev.filter((r) => r.id !== id);
   try {
     await storage.setItem(REPLAY_STORAGE_KEY, JSON.stringify(next));
-  } catch {
-    // Ignorar fallo de escritura
+    return next;
+  } catch (err) {
+    console.warn('[fracture:replay] Failed to persist replay deletion (async).', classifyStorageWriteError(err), err);
+    return prev;
   }
-  return next;
 }

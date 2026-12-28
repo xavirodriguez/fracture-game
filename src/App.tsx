@@ -7,7 +7,9 @@ import { PlayView } from './components/PlayView';
 import { TopBar } from './components/TopBar';
 import type { DeterministicReplayPlayer } from '@arcadekernel/core';
 import { FractureAudioEngine } from './fracture/audio';
-import { FIXED_SIM_DT, FractureGameLoop } from './fracture/gameLoop';
+import { screenToWorldPoint } from './fracture/cameraMath';
+import { FIXED_SIM_DT } from './fracture/gameLoop';
+import { FractureLoopCoordinator } from './fracture/loopCoordinator';
 import {
   createEmptyInput,
   createEmptyTouchState,
@@ -29,7 +31,6 @@ import {
   encodeReplayCode,
   importReplayCode,
   loadSavedReplays,
-  sampleGhostAtTick,
   saveReplayEntry,
   type FractureReplayAdapter,
 } from './fracture/replay';
@@ -353,7 +354,7 @@ export default function App() {
     const sim = simRef.current!;
     const idx = sim.routeChoices.findIndex((c) => c.id === choiceId);
     if (idx >= 0) {
-      replaySessionRef.current.recordRouteChoice(sim.simTick, idx);
+      replaySessionRef.current.recordRouteChoice(sim.simulationTick, idx);
     }
     void audioRef.current?.unlock();
     clearInputs();
@@ -367,14 +368,22 @@ export default function App() {
     if (!replaySessionRef.current.hasData() || sim.expeditionMode === 'tutorial') return;
     const compiled = replaySessionRef.current.compileAndVerify(sim);
     if (!compiled) return;
-    const updated = saveReplayEntry(compiled.entry, runtime.storage);
+    const saved = saveReplayEntry(compiled.entry, runtime.storage);
+    setSavedReplays(saved.entries);
+    if (saved.outcome === 'failed') {
+      console.warn('[fracture:app] Replay could not be persisted.', saved.error, saved.detail);
+      return;
+    }
     lastSavedReplayRef.current = compiled.entry;
-    setSavedReplays(updated);
     setReplayVerification(compiled.result);
     setCanSaveReplay(false);
     const code = encodeReplayCode(compiled.entry);
     setExportedCode(code);
-    setShareNotice('Replay guardado y código FR3 generado.');
+    setShareNotice(
+      saved.outcome === 'saved-compact'
+        ? 'Replay guardado (modo compacto) y código FR4 generado.'
+        : 'Replay guardado y código FR4 generado.',
+    );
     if (compiled.result.verified) {
       syncProgress((p) => ({
         ...p,
@@ -385,15 +394,15 @@ export default function App() {
   }, [runtime, syncProgress]);
 
   const handleExportLastReplayCode = useCallback(() => {
-    const target = lastSavedReplayRef.current ?? savedReplays[0];
-    if (!target) return;
+    const target = lastSavedReplayRef.current ?? savedReplays.find((r) => r.version === 4);
+    if (!target || target.version !== 4) return;
     const code = encodeReplayCode(target);
     copyTextWithFallback(code, 'Código de replay');
   }, [copyTextWithFallback, savedReplays]);
 
   const handleExportReplayCode = useCallback((id: string) => {
     const target = savedReplays.find((r) => r.id === id);
-    if (!target) return;
+    if (!target || target.version !== 4) return;
     const code = encodeReplayCode(target);
     copyTextWithFallback(code, 'Código de replay');
   }, [copyTextWithFallback, savedReplays]);
@@ -404,8 +413,12 @@ export default function App() {
       setShareFeedback({ ok: false, text: result.error });
       return false;
     }
-    const updated = saveReplayEntry(result.entry, runtime.storage);
-    setSavedReplays(updated);
+    const saved = saveReplayEntry(result.entry, runtime.storage);
+    setSavedReplays(saved.entries);
+    if (saved.outcome === 'failed') {
+      console.warn('[fracture:app] Imported replay could not be persisted.', saved.error, saved.detail);
+      return false;
+    }
     setSeedInput(result.entry.seed);
     syncProgress((p) => ({
       ...p,
@@ -433,7 +446,7 @@ export default function App() {
 
   const handlePlayReplay = useCallback((id: string) => {
     const entry = savedReplays.find((r) => r.id === id);
-    if (!entry) return;
+    if (!entry || (entry.version ?? 1) < 4) return;
     const sim = simRef.current!;
     clearInputs();
     activeGhostRef.current = null;
@@ -549,7 +562,7 @@ export default function App() {
   useEffect(() => {
     const sim = simRef.current!;
     const audio = audioRef.current!;
-    const unsub = sim.eventBus.on('fracture', (payload) => {
+    const unsub = sim.subscribe((payload) => {
       audio.handleEvent(payload);
       if (sim.phase === 'PLAYING' && !sim.reducedMotion) {
         const haptic = mapEventToHaptic(payload);
@@ -656,7 +669,7 @@ export default function App() {
     };
   }, [activeView, clearInputs, runtime, toggleMute, togglePause]);
 
-  // Bucle principal de simulación fija a 60 Hz y renderizado Canvas (vía FractureGameLoop)
+  // F-11: Coordinador de bucle fijo 60 Hz independiente del montaje de Canvas/WebGL2
   useEffect(() => {
     if (activeView !== 'play') return;
 
@@ -664,7 +677,7 @@ export default function App() {
     const renderer = rendererRef.current!;
     const audio = audioRef.current!;
 
-    const syncCurrentInput = () => {
+    const syncCurrentInput = (): FractureInput => {
       const canvas = canvasRef.current;
       const cssW = canvas ? canvas.clientWidth : 1280;
       const cssH = canvas ? canvas.clientHeight : 720;
@@ -675,8 +688,8 @@ export default function App() {
       const kbSteer =
         (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) -
         (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
-      const pointerWorld = renderer.screenToWorld(
-        sim,
+      const pointerWorld = screenToWorldPoint(
+        sim.camera,
         pointerScreenRef.current.x,
         pointerScreenRef.current.y,
         cssW,
@@ -699,82 +712,71 @@ export default function App() {
         playerX: sim.player.x,
         playerY: sim.player.y,
       });
+
+      return inputRef.current;
     };
 
-    const loop = new FractureGameLoop(
-      { clock: runtime.clock, scheduler: runtime.scheduler, fixedDt: FIXED_SIM_DT },
+    const coordinator = new FractureLoopCoordinator(
       {
-        onFixedStep: (dt) => {
-          syncCurrentInput();
-          if (sim.phase === 'REPLAY' && replayPlayerRef.current && replayAdapterRef.current) {
-            const steps = sim.replaySpeed;
-            for (let s = 0; s < steps; s++) {
-              const advanced = replayPlayerRef.current.playNextTick(replayAdapterRef.current);
-              if (!advanced) break;
+        sim,
+        clock: runtime.clock,
+        scheduler: runtime.scheduler,
+        fixedDt: FIXED_SIM_DT,
+        renderer: {
+          onEngineUpdate: (speedRatio, isDrifting, isTurbo, active) => {
+            audio.updateEngine(speedRatio, isDrifting, isTurbo, active);
+          },
+          render: (_rawDt, currentInput) => {
+            const canvas = canvasRef.current;
+            if (!canvas) return;
+
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            const cssW = canvas.clientWidth;
+            const cssH = canvas.clientHeight;
+            if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) {
+              canvas.width = Math.round(cssW * dpr);
+              canvas.height = Math.round(cssH * dpr);
             }
-            sim.replayProgress = replayPlayerRef.current.getProgress();
-            sim.ghostState = null;
-          } else {
-            const wasPlaying = sim.phase === 'PLAYING';
-            sim.step(dt, inputRef.current);
-            if (wasPlaying && sim.expeditionMode !== 'tutorial') {
-              replaySessionRef.current.recordStep(sim, inputRef.current);
-              sim.ghostState = activeGhostRef.current
-                ? sampleGhostAtTick(activeGhostRef.current.ghost, sim.simTick)
-                : null;
+
+            const ctx = canvas.getContext('2d');
+            if (ctx) {
+              ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+              renderer.render(ctx, sim, cssW, cssH, currentInput);
             }
-          }
+
+            // Pasada WebGL2 PBR (normal map + roughness map + 12 luces dinámicas)
+            const glCanvas = glCanvasRef.current;
+            const glLight = glLightingRef.current;
+            if (pbrEnabled && glCanvas && glLight && glLight.isAvailable()) {
+              const assets = renderer.getBakedAssets(sim);
+              glLight.render(glCanvas, sim, assets, cssW, cssH, Math.min(dpr, 1.5));
+            }
+          },
+          onStop: () => {
+            audioRef.current?.updateEngine(0, false, false, false);
+          },
         },
-        onRender: () => {
-          syncCurrentInput();
-          const canvas = canvasRef.current;
-          if (!canvas) return;
-
-          const dpr = Math.min(window.devicePixelRatio || 1, 2);
-          const cssW = canvas.clientWidth;
-          const cssH = canvas.clientHeight;
-          if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) {
-            canvas.width = Math.round(cssW * dpr);
-            canvas.height = Math.round(cssH * dpr);
-          }
-
-          const speedRatio = Math.min(
-            1,
-            Math.hypot(sim.player.vx, sim.player.vy) / Math.max(1, sim.player.chassis.maxSpeed),
-          );
-          audio.updateEngine(
-            speedRatio,
-            sim.player.isDrifting,
-            sim.player.isTurbo,
-            sim.phase === 'PLAYING' || sim.phase === 'REPLAY',
-          );
-
-          const ctx = canvas.getContext('2d');
-          if (ctx) {
-            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-            renderer.render(ctx, sim, cssW, cssH, inputRef.current);
-          }
-
-          // Pasada WebGL2 PBR (normal map + roughness map + 12 luces dinámicas)
-          const glCanvas = glCanvasRef.current;
-          const glLight = glLightingRef.current;
-          if (pbrEnabled && glCanvas && glLight && glLight.isAvailable()) {
-            const assets = renderer.getBakedAssets(sim);
-            glLight.render(glCanvas, sim, assets, cssW, cssH, Math.min(dpr, 1.5));
-          }
+      },
+      {
+        getInput: syncCurrentInput,
+        getReplayBinding: () =>
+          replayPlayerRef.current && replayAdapterRef.current
+            ? { player: replayPlayerRef.current, adapter: replayAdapterRef.current }
+            : null,
+        onRecordStep: (s, inp) => {
+          replaySessionRef.current.recordStep(s, inp);
         },
-        onHudTick: () => {
-          setHud(sim.getHudSnapshot());
-        },
-        onStop: () => {
-          audioRef.current?.updateEngine(0, false, false, false);
+        getActiveGhost: () => activeGhostRef.current?.ghost ?? null,
+        onHudTick: (s) => {
+          setHud(s.getHudSnapshot());
         },
       },
     );
 
-    loop.start();
+    coordinator.start();
     return () => {
-      loop.stop();
+      coordinator.stop();
+      coordinator.detachRenderer();
     };
   }, [activeView, pbrEnabled, runtime]);
 

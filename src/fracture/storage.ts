@@ -6,17 +6,21 @@ import {
   type SyncKeyValueStorage,
 } from './platform';
 import { DEFAULT_SEED, hashSeedToUint32, sanitizeSeed } from './seed';
-import {
-  type BossKind,
-  type ChassisId,
-  type FractureStoredProgress,
-  type TouchControlsMode,
-  type WeaponId,
+import type {
+  BossKind,
+  ChassisId,
+  FractureStoredProgress,
+  StorageReadError,
+  StorageResult,
+  StorageWriteError,
+  TouchControlsMode,
+  WeaponId,
 } from './types';
 
 export { hashSeedToUint32, sanitizeSeed };
 
 export const PROGRESS_STORAGE_KEY = 'fracture_arcadekernel_progress_v1';
+export const PROGRESS_SCHEMA_VERSION = 1;
 
 const VALID_CHASSIS: ReadonlySet<ChassisId> = new Set(['interceptor', 'siege', 'harpoon']);
 const VALID_WEAPONS: ReadonlySet<WeaponId> = new Set(['cannon', 'rail', 'mortar', 'scatter', 'tesla']);
@@ -35,6 +39,24 @@ function getDefaultStorage(): SyncKeyValueStorage {
 
 function systemPrefersReducedMotion(): boolean {
   return typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+}
+
+export function classifyStorageWriteError(err: unknown): StorageWriteError {
+  if (err && typeof err === 'object') {
+    const name = (err as { name?: unknown }).name;
+    const code = (err as { code?: unknown }).code;
+    const message = String((err as { message?: unknown }).message ?? '');
+    if (
+      name === 'QuotaExceededError' ||
+      name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+      code === 22 ||
+      code === 1014 ||
+      /quota/i.test(message)
+    ) {
+      return 'quota-exceeded';
+    }
+  }
+  return 'storage-unavailable';
 }
 
 export const DEFAULT_PROGRESS: FractureStoredProgress = {
@@ -110,52 +132,155 @@ export function sanitizeProgress(
   };
 }
 
+function parseProgressPayload(
+  raw: string | null,
+  defaultReduced: boolean,
+): StorageResult<FractureStoredProgress, StorageReadError> {
+  if (raw === null) {
+    return { ok: false, error: 'missing' };
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (err) {
+    return {
+      ok: false,
+      error: 'corrupt',
+      detail: err instanceof Error ? err.message : 'JSON inválido',
+    };
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    return { ok: false, error: 'corrupt', detail: 'Estructura de progreso no es un objeto' };
+  }
+  const versionField = (parsed as { schemaVersion?: unknown }).schemaVersion;
+  if (versionField !== undefined && versionField !== PROGRESS_SCHEMA_VERSION) {
+    return {
+      ok: false,
+      error: 'unsupported-version',
+      detail: `schemaVersion=${String(versionField)} no soportada`,
+    };
+  }
+  return { ok: true, value: sanitizeProgress(parsed, defaultReduced) };
+}
+
+function serializeProgress(progress: FractureStoredProgress): string {
+  return JSON.stringify({
+    schemaVersion: PROGRESS_SCHEMA_VERSION,
+    ...progress,
+  });
+}
+
+/** Lectura explícita tipada (F-08): distingue missing, corrupt, unsupported-version y storage-unavailable. */
+export function loadProgressResult(
+  storage: SyncKeyValueStorage = getDefaultStorage(),
+  defaultReduced = systemPrefersReducedMotion(),
+): StorageResult<FractureStoredProgress, StorageReadError> {
+  let raw: string | null;
+  try {
+    raw = storage.getItem(PROGRESS_STORAGE_KEY);
+  } catch (err) {
+    return {
+      ok: false,
+      error: 'storage-unavailable',
+      detail: err instanceof Error ? err.message : 'Error leyendo almacenamiento',
+    };
+  }
+  return parseProgressPayload(raw, defaultReduced);
+}
+
+/** Escritura explícita tipada (F-08): distingue quota-exceeded y storage-unavailable. */
+export function saveProgressResult(
+  next: FractureStoredProgress,
+  storage: SyncKeyValueStorage = getDefaultStorage(),
+): StorageResult<FractureStoredProgress, StorageWriteError> {
+  try {
+    storage.setItem(PROGRESS_STORAGE_KEY, serializeProgress(next));
+    return { ok: true, value: next };
+  } catch (err) {
+    return {
+      ok: false,
+      error: classifyStorageWriteError(err),
+      detail: err instanceof Error ? err.message : 'Error escribiendo almacenamiento',
+    };
+  }
+}
+
 export function loadProgress(
   storage: SyncKeyValueStorage = getDefaultStorage(),
   defaultReduced = systemPrefersReducedMotion(),
 ): FractureStoredProgress {
-  try {
-    const raw = storage.getItem(PROGRESS_STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_PROGRESS, reducedMotion: defaultReduced };
-    return sanitizeProgress(JSON.parse(raw), defaultReduced);
-  } catch {
-    return { ...DEFAULT_PROGRESS, reducedMotion: defaultReduced };
+  const res = loadProgressResult(storage, defaultReduced);
+  if (res.ok) return res.value;
+  if (res.error !== 'missing') {
+    console.warn(`[FRACTURE][storage] loadProgress fallback (${res.error})`, res.detail ?? '');
   }
+  return { ...DEFAULT_PROGRESS, reducedMotion: defaultReduced };
 }
 
 export function saveProgress(
   next: FractureStoredProgress,
   storage: SyncKeyValueStorage = getDefaultStorage(),
-): void {
+): StorageResult<FractureStoredProgress, StorageWriteError> {
+  const res = saveProgressResult(next, storage);
+  if (!res.ok) {
+    console.warn(`[FRACTURE][storage] saveProgress failed (${res.error})`, res.detail ?? '');
+  }
+  return res;
+}
+
+/** Variantes asíncronas tipadas listas para AsyncStorage de Expo / React Native. */
+export async function loadProgressAsyncResult(
+  storage: AsyncKeyValueStorage,
+  defaultReduced = false,
+): Promise<StorageResult<FractureStoredProgress, StorageReadError>> {
+  let raw: string | null;
   try {
-    storage.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(next));
-  } catch {
-    // Almacenamiento lleno o bloqueado; continuar sin interrumpir el juego.
+    raw = await storage.getItem(PROGRESS_STORAGE_KEY);
+  } catch (err) {
+    return {
+      ok: false,
+      error: 'storage-unavailable',
+      detail: err instanceof Error ? err.message : 'Error leyendo almacenamiento async',
+    };
+  }
+  return parseProgressPayload(raw, defaultReduced);
+}
+
+export async function saveProgressAsyncResult(
+  next: FractureStoredProgress,
+  storage: AsyncKeyValueStorage,
+): Promise<StorageResult<FractureStoredProgress, StorageWriteError>> {
+  try {
+    await storage.setItem(PROGRESS_STORAGE_KEY, serializeProgress(next));
+    return { ok: true, value: next };
+  } catch (err) {
+    return {
+      ok: false,
+      error: classifyStorageWriteError(err),
+      detail: err instanceof Error ? err.message : 'Error escribiendo almacenamiento async',
+    };
   }
 }
 
-/** Variante asíncrona lista para AsyncStorage de Expo / React Native. */
 export async function loadProgressAsync(
   storage: AsyncKeyValueStorage,
   defaultReduced = false,
 ): Promise<FractureStoredProgress> {
-  try {
-    const raw = await storage.getItem(PROGRESS_STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_PROGRESS, reducedMotion: defaultReduced };
-    return sanitizeProgress(JSON.parse(raw), defaultReduced);
-  } catch {
-    return { ...DEFAULT_PROGRESS, reducedMotion: defaultReduced };
+  const res = await loadProgressAsyncResult(storage, defaultReduced);
+  if (res.ok) return res.value;
+  if (res.error !== 'missing') {
+    console.warn(`[FRACTURE][storage] loadProgressAsync fallback (${res.error})`, res.detail ?? '');
   }
+  return { ...DEFAULT_PROGRESS, reducedMotion: defaultReduced };
 }
 
-/** Variante asíncrona lista para AsyncStorage de Expo / React Native. */
 export async function saveProgressAsync(
   next: FractureStoredProgress,
   storage: AsyncKeyValueStorage,
-): Promise<void> {
-  try {
-    await storage.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(next));
-  } catch {
-    // Almacenamiento lleno o bloqueado; continuar sin interrumpir el juego.
+): Promise<StorageResult<FractureStoredProgress, StorageWriteError>> {
+  const res = await saveProgressAsyncResult(next, storage);
+  if (!res.ok) {
+    console.warn(`[FRACTURE][storage] saveProgressAsync failed (${res.error})`, res.detail ?? '');
   }
+  return res;
 }

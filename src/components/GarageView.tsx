@@ -386,7 +386,7 @@ export function GarageView({
               {savedReplays.map((rep) => {
                 const isGhost = activeGhostId === rep.id;
                 const verified = rep.divergenceTick === -1;
-                const isLegacy = (rep.version ?? 1) < 3;
+                const isLegacy = (rep.version ?? 1) < 4;
                 return (
                   <div
                     key={rep.id}
@@ -405,10 +405,10 @@ export function GarageView({
                       <div className="font-mono-tabular text-[#7f8896] flex flex-wrap gap-x-3">
                         <span className={isLegacy ? 'text-[#f59e0b]' : verified ? 'text-[#22d3ee]' : 'text-[#f59e0b]'}>
                           {isLegacy
-                            ? 'Legacy v2 · Incompatible'
+                            ? `Legacy v${rep.version ?? 1} · Incompatible`
                             : verified
-                              ? 'v3 · 0 divergencias'
-                              : `v3 · Div. tick ${rep.divergenceTick}`}
+                              ? 'v4 · 0 divergencias'
+                              : `v4 · Div. tick ${rep.divergenceTick}`}
                         </span>
                         <span>Hash {rep.finalHash}</span>
                         <span>{rep.totalTicks} ticks</span>
@@ -485,10 +485,10 @@ export function GarageView({
           <div className="border border-[#2e333c] bg-[#1c1f24] p-5 space-y-3">
             <div className="space-y-1">
               <label htmlFor="import-replay-code" className="block text-sm font-semibold text-[#eaecef]">
-                Importar código de replay (FR3-...)
+                Importar código de replay (FR4-...)
               </label>
               <p className="text-xs text-[#a7b0bd]">
-                Valida el formato v3, el checksum y re-simula la partida con DivergenceDetector antes de guardarla y activar su fantasma.
+                Valida el formato v4, el checksum y re-simula la partida con DivergenceDetector antes de guardarla y activar su fantasma.
               </p>
             </div>
             <div className="flex flex-col sm:flex-row gap-2">
@@ -497,7 +497,7 @@ export function GarageView({
                 value={importDraft}
                 onChange={(e) => setImportDraft(e.target.value)}
                 rows={2}
-                placeholder="Pega aquí un código FR3-..."
+                placeholder="Pega aquí un código FR4-..."
                 className="flex-1 px-3 py-2 bg-[#141619] border border-[#2e333c] text-xs font-mono-tabular text-[#eaecef] focus:outline-none focus:border-[#22d3ee] resize-y"
               />
               <button

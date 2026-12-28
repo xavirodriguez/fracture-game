@@ -20,6 +20,14 @@ export * from './audioRecipes';
 export * from './inputFusion';
 export * from './progressReducer';
 export * from './gameLoop';
+export * from './loopCoordinator';
 export * from './storage';
 export * from './replay';
-export { ARENA_HEIGHT, ARENA_WIDTH, FractureSimulation, type FractureSimulationOptions } from './simulation';
+export {
+  ARENA_HEIGHT,
+  ARENA_WIDTH,
+  FractureSimulation,
+  type FractureDiagnosticHandler,
+  type FractureDomainSnapshot,
+  type FractureSimulationOptions,
+} from './simulation';

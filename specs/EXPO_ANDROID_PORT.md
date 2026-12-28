@@ -1,6 +1,6 @@
 # Guía de portado de FRACTURE a Android (React Native + Expo)
 
-El núcleo de FRACTURE ya está desacoplado de las APIs exclusivas del navegador. Todo lo necesario para ejecutar la física, la IA, los jefes, la progresión, los replays deterministas `v3` (`FR3-...`), las recetas de audio y la fusión de controles táctiles vive detrás del export puro:
+El núcleo de FRACTURE ya está desacoplado de las APIs exclusivas del navegador. Todo lo necesario para ejecutar la física, la IA, los jefes, la progresión, los replays deterministas `v4` (`FR4-...`), las recetas de audio y la fusión de controles táctiles vive detrás del export puro:
 
 ```ts
 import {
@@ -30,10 +30,10 @@ import {
 | `src/fracture/types.ts`, `biomes.ts`, `mutators.ts`, `palette.ts` | Datos y contratos de chasis, armas, sectores y biomas | Ninguna |
 | `src/fracture/seed.ts` | `sanitizeSeed`, `hashSeedToUint32`, `generateRandomSeed` | Ninguna |
 | `src/fracture/encoding.ts` | UTF-8 y Base64URL en JS puro (sin `Buffer`, `btoa`, `atob` ni `TextEncoder`) | Ninguna |
-| `src/fracture/replay.ts` | Grabación, verificación, códigos `FR3-...`, fantasmas y variantes `Async` | Ninguna (almacenamiento inyectable) |
+| `src/fracture/replay.ts` | Grabación, verificación, códigos `FR4-...`, fantasmas y variantes `Async` | Ninguna (almacenamiento inyectable) |
 | `src/fracture/storage.ts` | `sanitizeProgress` + `loadProgress(Async)` / `saveProgress(Async)` | Ninguna (almacenamiento inyectable) |
 | `src/fracture/platform.ts` | Interfaces `PlatformRuntime`, `HapticsAdapter`, `ClipboardAdapter`, `AppLifecycleAdapter` | Solo en `createWebPlatformRuntime()` |
-| `src/fracture/inputFusion.ts` | `clampStickVector` y `fuseControlInput` (cuantizado para determinismo v3) | Ninguna |
+| `src/fracture/inputFusion.ts` | `clampStickVector` y `fuseControlInput` (cuantizado para determinismo v4) | Ninguna |
 | `src/fracture/progressReducer.ts` | `reduceProgressForEvent` | Ninguna |
 | `src/fracture/gameLoop.ts` | `FractureGameLoop` (paso fijo 60 Hz con acumulador acotado) | Ninguna |
 | `src/fracture/cameraMath.ts` | `computeAdaptiveViewScale`, `screenToWorldPoint`, `worldToScreenPoint` | Ninguna |
@@ -97,5 +97,5 @@ npx expo install @react-native-async-storage/async-storage expo-haptics expo-cli
 ## 5. Verificación de paridad Web <-> Android
 
 1. Comparte la misma semilla (p. ej. `FR-4026`), chasis y arma.
-2. Exporta un código `FR3-...` desde Web e impórtalo en Android con `importReplayCode(code)`.
+2. Exporta un código `FR4-...` desde Web e impórtalo en Android con `importReplayCode(code)`.
 3. Debe verificarse con **0 divergencias** gracias a `encoding.ts` puro, `inputFusion.ts` cuantizado y el paso fijo de `FractureGameLoop` (`1/60s`).

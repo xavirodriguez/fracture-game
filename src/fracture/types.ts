@@ -549,9 +549,20 @@ export interface ReplayVerificationResult {
   totalTicks: number;
 }
 
+export type StorageReadError = 'missing' | 'corrupt' | 'unsupported-version' | 'storage-unavailable';
+export type StorageWriteError = 'quota-exceeded' | 'storage-unavailable';
+
+export type StorageResult<T, E> =
+  | { ok: true; value: T }
+  | { ok: false; error: E; detail?: string };
+
+export type SaveReplayOutcome = 'saved' | 'saved-compact' | 'failed';
+
+export type HitStopRequestOutcome = 'accepted' | 'rejected-by-policy' | 'system-unavailable';
+
 export interface SavedReplayEntry {
   id: string;
-  version?: 1 | 2 | 3;
+  version?: 1 | 2 | 3 | 4;
   createdAt: string;
   seed: string;
   chassisId: ChassisId;

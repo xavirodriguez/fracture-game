@@ -1,13 +1,7 @@
-# ADR-005 — Paridad dual Canvas/Skia y perfiles visuales VFX extensibles
+# ADR-005 — Paridad de renderizado Web y futura ruta Skia
 
-- **Estado:** Propuesta para Fase 3 y Fase 6
-- **Contexto:** La auditoría verificó dos limitaciones en presentación:
-  1. `packages/renderer-canvas/src/CanvasTrailDrawer.ts` expone `drawTrailRibbon`, mientras que `packages/renderer-skia/src/index.ts` no exporta un drawer de estelas equivalente (`ECE-004`).
-  2. `packages/gameplay-kit/src/juice/JuiceSpawner.ts` define `VFXVisualProfileId` como la unión cerrada `"arcade-neon" | "sumi-e"`, que no representa el yermo industrial solarizado de FRACTURE (`ECE-005`).
-- **Decisión:**
-  1. Usar `@tiny-aster/renderer-canvas` como backend primario desde la Fase 1–2 sin crear ningún renderer paralelo.
-  2. En Fase 3, proponer `ECE-005` para soportar perfiles visuales extensibles basados en datos (`VisualTheme` / tokens), preservando intactos `"arcade-neon"` y `"sumi-e"`.
-  3. En Fase 6, proponer `ECE-004` para añadir `SkiaTrailDrawer` en `@tiny-aster/renderer-skia` y validar paridad visual con pruebas automatizadas.
-- **Consecuencias:**
-  - *Positivas:* Mantiene consistencia real entre web y móvil y permite identidades visuales distintas sin romper `check:color-literals` ni a `hitandrun`/`geometrywars`.
-  - *Costes:* Requiere pruebas de regresión sobre `hitandrun` (`sumi-e`) y `geometrywars` (`arcade-neon`).
+- **Estado:** Render Web implementado (`@arcadekernel/renderer-canvas@0.1.0` + Canvas 2D + WebGL2 opcional); Skia nativo es plan futuro
+- **Decisión efectiva:**
+  1. Usar `@arcadekernel/renderer-canvas@0.1.0` (`drawTrailRibbon`, `FrameTimeMeter`) dentro de `src/fracture/renderer.ts`, junto al pase opcional de iluminación PBR WebGL2 (`src/fracture/webglLighting.ts`).
+  2. Extraer la geometría y matemáticas de cámara a módulos puros (`src/fracture/cameraMath.ts`, `src/fracture/trailParity.ts`) incluidos en `src/fracture/headless.ts` para facilitar paridad futura.
+  3. Mantener el backend `@shopify/react-native-skia` para Android como plan futuro documentado en [`../EXPO_ANDROID_PORT.md`](../EXPO_ANDROID_PORT.md).

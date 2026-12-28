@@ -1,10 +1,6 @@
-# ADR-001 — Proyecto piloto de tres productos y ciclo de evolución de Tiny Aster
+# ADR-001 — Ecosistema modular y evolución verificada del motor
 
-- **Estado:** Aceptada
-- **Fecha:** 2026-12-26
-- **Contexto:** FRACTURE debe demostrar y fortalecer `xavirodriguez/ArcadeGames` (`@tiny-aster/*`). Un enfoque centrado únicamente en consumir el motor ocultaría carencias reales o terminaría acumulando soluciones temporales en el juego.
-- **Decisión:** Tratar el proyecto como tres productos simultáneos: (1) **FRACTURE** (juego divertido), (2) **Tiny Aster** (motor reutilizable) y (3) **ArcadeGames** (ecosistema sin regresiones). Toda brecha real sigue el ciclo formal de 7 etapas en `specs/integration/engine-capability-evolution.md`, con PRs independientes al motor y verificación cruzada de consumidores.
-- **Consecuencias:**
-  - *Positivas:* Las mejoras beneficiarán a otros juegos (p. ej. `racing`, `geometrywars`, `hitandrun`), evitando código duplicado e infraestructura paralela.
-  - *Costes:* Mayor disciplina documental y validación de regresiones antes de avanzar de fase.
-- **Regla asociada:** Prohibido introducir en Tiny Aster abstracciones exclusivas de FRACTURE.
+- **Estado:** Actualizado al estado real (2026-12-28)
+- **Paquetes reales:** `@arcadekernel/*@0.1.0`
+- **Decisión:** Mantener una separación clara entre la lógica específica de FRACTURE (`src/fracture/*`) y las utilidades reutilizables consumidas desde `@arcadekernel/core`, `@arcadekernel/gameplay-kit`, `@arcadekernel/renderer-canvas` y `@arcadekernel/arcade-sound-kit`. No introducir lógica exclusiva de FRACTURE en los paquetes base.
+- **Nota histórica:** La versión original de este ADR fue redactada cuando se evaluaba la familia `@tiny-aster/*`; hoy el consumo efectivo corresponde a `@arcadekernel/*@0.1.0`.

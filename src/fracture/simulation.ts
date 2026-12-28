@@ -3,7 +3,6 @@ import {
   SeededRandom,
   World,
   createTrailComponent,
-  hashWorldSnapshot,
   type TrailComponent,
 } from '@arcadekernel/core';
 import {
@@ -12,6 +11,7 @@ import {
   computeLeadAngle,
   computeMagnetForce,
   isHitStopActive,
+  isHitStopSystemRegistered,
   reflectVelocity,
   registerHitStopSystem,
   requestHitStop,
@@ -44,6 +44,7 @@ import {
   type FractureProjectile,
   type GamePhase,
   type GhostSample,
+  type HitStopRequestOutcome,
   type LightningArcFX,
   type RouteChoiceOption,
   type SectorModuleId,
@@ -53,6 +54,98 @@ import {
   getChassisSpec,
   getWeaponSpec,
 } from './types';
+
+const PRESENTATION_RNG_SALT = 0x9e3779b9;
+
+function q(v: number, scale = 10): number {
+  return Number.isFinite(v) ? Math.round(v * scale) : 0;
+}
+
+function hashCanonicalString64(input: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < input.length; i++) {
+    const c = input.charCodeAt(i);
+    h1 ^= c;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= c + (i & 0xff);
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
+}
+
+export interface FractureDomainSnapshot {
+  version: 4;
+  simulationTick: number;
+  seed: number;
+  gameplayRngState: [number, number, number, number];
+  phase: GamePhase;
+  sector: number;
+  wave: number;
+  expeditionMode: ExpeditionMode;
+  biomeId: BiomeId;
+  score: number;
+  scrap: number;
+  combo: number;
+  comboTimer: number;
+  kills: number;
+  chainDetonations: number;
+  elapsedSec: number;
+  waveClearTimer: number;
+  barrelRespawnTimer: number;
+  cannonShotCount: number;
+  scatterCycle: number;
+  driftBonusActive: boolean;
+  driftGrazes: number;
+  nextEntityId: number;
+  activeMutators: string[];
+  activeModules: SectorModuleId[];
+  routeChoiceIds: string[];
+  player: {
+    chassisId: ChassisId;
+    weaponId: WeaponId;
+    x: number;
+    y: number;
+    vx: number;
+    vy: number;
+    angle: number;
+    turretAngle: number;
+    hp: number;
+    maxHp: number;
+    turbo: number;
+    fireCooldown: number;
+    invulnTimer: number;
+    isDrifting: boolean;
+    isTurbo: boolean;
+    slipAngle: number;
+  };
+  obstacles: Array<[number, number, number, number, number, string]>;
+  barrels: Array<[number, number, number, number, number, number]>;
+  enemies: Array<[number, string, number, number, number, number, number, number, string, number, number, number, number, number, number, number]>;
+  projectiles: Array<[number, string, string, number, number, number, number, number, number, number, number, number, number, number, number[]]>;
+  mines: Array<[number, number, number, number, number, number, number]>;
+  electricZones: Array<[number, number, number, number, number, number]>;
+  pickups: Array<[number, string, number, number, number, number, number]>;
+  boss: null | {
+    kind: BossKind;
+    phase: number;
+    x: number;
+    y: number;
+    vx: number;
+    vy: number;
+    hp: number;
+    maxHp: number;
+    state: string;
+    stateTimer: number;
+    summonTimer: number;
+    mortarTimer: number;
+    laserAngle: number;
+    laserSweepDir: number;
+    dashTargetX: number;
+    dashTargetY: number;
+    weakNodes: Array<[number, number, number, number, number]>;
+  };
+}
 
 interface ModuleDefinition {
   id: SectorModuleId;
@@ -98,6 +191,7 @@ const PARTICLE_POOL_SIZE = 240;
 const registerHitStopOnWorld = registerHitStopSystem as unknown as (world: object) => void;
 const requestHitStopOnWorld = requestHitStop as unknown as (world: object, durationMs: number, priority?: number) => boolean;
 const isWorldHitStopActive = isHitStopActive as unknown as (world: object) => boolean;
+const isWorldHitStopRegistered = isHitStopSystemRegistered as unknown as (world: object) => boolean;
 
 type FractureEventsMap = {
   fracture: FractureEventPayload;
@@ -165,6 +259,8 @@ export interface FractureCameraState {
   shake: number;
 }
 
+export type FractureDiagnosticHandler = (event: FractureEventPayload, error: unknown) => void;
+
 export interface FractureSimulationOptions {
   seed: string;
   chassisId: ChassisId;
@@ -175,18 +271,30 @@ export interface FractureSimulationOptions {
   bestScore?: number;
   bestWave?: number;
   muted?: boolean;
+  /** F-15: Hook no fatal para diagnosticar errores lanzados por listeners del EventBus. */
+  onListenerError?: FractureDiagnosticHandler;
 }
 
 /**
- * Simulación pura de FRACTURE (sin imports de DOM/React/Canvas).
- * Consume directamente @arcadekernel/core (World, EventBus, SeededRandom, TrailComponent)
- * y @arcadekernel/gameplay-kit (HitStopSystem, computeChainDetonations, computeLeadAngle,
- * computeMagnetForce, reflectVelocity).
+ * Simulación autoritativa pura de FRACTURE (sin imports de DOM/React/Canvas).
+ *
+ * Ownership explícito del estado (F-01):
+ *  - FractureSimulation es propietario único del estado autoritativo de gameplay
+ *    (jugador, enemigos, proyectiles, minas, zonas eléctricas, jefe, barriles,
+ *    pickups, obstáculos, contadores y flujos RNG).
+ *  - @arcadekernel/core World se utiliza exclusivamente como servicio de reloj,
+ *    EventBus y autoridad única de HitStopSystem (sin migración global a ECS).
+ *
+ * Aislamiento RNG (F-04):
+ *  - gameplayRng gobierna exclusivamente decisiones que afectan resultados.
+ *  - presentationRng gobierna exclusivamente partículas, chispas y decoración.
  */
 export class FractureSimulation {
   public readonly world: World;
   public readonly eventBus: EventBus<FractureEventsMap>;
-  public rng: SeededRandom;
+  public gameplayRng: SeededRandom;
+  public presentationRng: SeededRandom;
+  private onListenerError?: FractureDiagnosticHandler;
 
   public phase: GamePhase = 'TITLE_MENU';
   public seedString: string;
@@ -236,8 +344,20 @@ export class FractureSimulation {
   public kills = 0;
   public chainDetonations = 0;
   public elapsedSec = 0;
-  public tickCount = 0;
-  public simTick = 0;
+  /** Contador de pasos totales de step(), incluidas pantallas de menú y pausa (F-06). */
+  public applicationStep = 0;
+  /** Contador visual exclusivo de presentación y animaciones (F-06). */
+  public presentationTick = 0;
+  /** Contador autoritativo que solo avanza durante PLAYING / REPLAY (F-06). */
+  public simulationTick = 0;
+  /** Alias retrocompatible de solo lectura para renderizadores (apunta a presentationTick). */
+  public get tickCount(): number {
+    return this.presentationTick;
+  }
+  /** Alias retrocompatible de solo lectura (apunta a simulationTick). */
+  public get simTick(): number {
+    return this.simulationTick;
+  }
   public activeMutators: string[] = [];
   public scoreMultiplier = 1;
   public replayProgress = 0;
@@ -258,7 +378,7 @@ export class FractureSimulation {
   private barrelRespawnTimer = 0;
   private barrelTargetCount = 12;
   private enemyMultiplier = 1;
-  private hitStopFallbackTimer = 0;
+  public lastHitStopOutcome: HitStopRequestOutcome = 'accepted';
   private demoAngle = 0;
 
   // Estado del tutorial interactivo de 4 pasos (solo activo en expeditionMode === 'tutorial')
@@ -280,11 +400,14 @@ export class FractureSimulation {
     this.bestScore = options.bestScore ?? 0;
     this.bestWave = options.bestWave ?? 0;
     this.muted = Boolean(options.muted);
+    this.onListenerError = options.onListenerError;
 
     this.world = new World();
     const worldBus = this.world.getEventBus() as unknown as EventBus<FractureEventsMap> | undefined;
     this.eventBus = worldBus ?? new EventBus<FractureEventsMap>();
-    this.rng = new SeededRandom(hashSeedToUint32(this.seedString));
+    const baseSeed = hashSeedToUint32(this.seedString);
+    this.gameplayRng = new SeededRandom(baseSeed);
+    this.presentationRng = new SeededRandom((baseSeed ^ PRESENTATION_RNG_SALT) >>> 0 || 1);
 
     registerHitStopOnWorld(this.world);
 
@@ -367,11 +490,50 @@ export class FractureSimulation {
     };
   }
 
+  public setListenerErrorHandler(handler?: FractureDiagnosticHandler): void {
+    this.onListenerError = handler;
+  }
+
+  private reportListenerError(payload: FractureEventPayload, error: unknown): void {
+    if (this.onListenerError) {
+      try {
+        this.onListenerError(payload, error);
+        return;
+      } catch {
+        // Respaldo para no ocultar el fallo si el hook también lanza
+      }
+    }
+    console.warn('[fracture:eventbus] Listener error isolated.', {
+      eventType: payload.type,
+      error,
+    });
+  }
+
+  /**
+   * F-15: Suscripción recomendada a eventos de gameplay.
+   * Envuelve cada listener individualmente para capturar y diagnosticar excepciones
+   * antes de que el EventBus central de @arcadekernel/core las descarte en silencio.
+   */
+  public subscribe(listener: (payload: FractureEventPayload) => void): () => void {
+    const wrapped = (payload: FractureEventPayload) => {
+      try {
+        listener(payload);
+      } catch (error) {
+        this.reportListenerError(payload, error);
+      }
+    };
+    return this.eventBus.on('fracture', wrapped);
+  }
+
+  /**
+   * F-15: Emite eventos aislando excepciones de listeners para no interrumpir gameplay,
+   * pero reportándolas siempre a un canal de diagnóstico no fatal.
+   */
   public emit(payload: FractureEventPayload): void {
     try {
       this.eventBus.emit('fracture', payload);
-    } catch {
-      // No romper simulación si algún listener falla
+    } catch (error) {
+      this.reportListenerError(payload, error);
     }
   }
 
@@ -387,7 +549,9 @@ export class FractureSimulation {
 
     this.world.clear();
     registerHitStopOnWorld(this.world);
-    this.rng = new SeededRandom(hashSeedToUint32(this.seedString));
+    const baseSeed = hashSeedToUint32(this.seedString);
+    this.gameplayRng = new SeededRandom(baseSeed);
+    this.presentationRng = new SeededRandom((baseSeed ^ PRESENTATION_RNG_SALT) >>> 0 || 1);
 
     this.obstacles = [];
     this.barrels = [];
@@ -425,8 +589,9 @@ export class FractureSimulation {
     this.kills = 0;
     this.chainDetonations = 0;
     this.elapsedSec = 0;
-    this.tickCount = 0;
-    this.simTick = 0;
+    this.applicationStep = 0;
+    this.presentationTick = 0;
+    this.simulationTick = 0;
     this.replayProgress = 0;
     this.replayLabel = '';
     this.ghostState = null;
@@ -441,7 +606,7 @@ export class FractureSimulation {
     this.barrelRespawnTimer = 0;
     this.barrelTargetCount = 12;
     this.enemyMultiplier = 1;
-    this.hitStopFallbackTimer = 0;
+    this.lastHitStopOutcome = 'accepted';
     this.nextEntityId = 1;
 
     this.tutorialIndex = 0;
@@ -537,38 +702,218 @@ export class FractureSimulation {
   }
 
   /**
-   * Calcula un hash determinista FNV-1a sobre el estado cuantizado usando
-   * hashWorldSnapshot() real de @arcadekernel/core.
+   * Construye el snapshot canónico de dominio de Fracture (F-03).
+   * Incluye las 4 palabras uint32 reales de gameplayRng.getState() y todas
+   * las entidades autoritativas ordenadas por ID (sin falsos WorldSnapshot ECS).
+   */
+  public getAuthoritativeDomainSnapshot(): FractureDomainSnapshot {
+    const p = this.player;
+    const rawState = this.gameplayRng.getState();
+    const gameplayRngState: [number, number, number, number] = [
+      rawState[0] >>> 0,
+      rawState[1] >>> 0,
+      rawState[2] >>> 0,
+      rawState[3] >>> 0,
+    ];
+
+    const obstacles = this.obstacles
+      .slice()
+      .sort((a, b) => a.id - b.id)
+      .map((o): [number, number, number, number, number, string] => [
+        o.id,
+        q(o.x),
+        q(o.y),
+        q(o.w),
+        q(o.h),
+        o.kind,
+      ]);
+
+    const barrels = this.barrels
+      .slice()
+      .sort((a, b) => a.id - b.id)
+      .map((b): [number, number, number, number, number, number] => [
+        b.id,
+        q(b.x),
+        q(b.y),
+        q(b.hp),
+        b.destroyed ? 1 : 0,
+        q(b.blastRadius),
+      ]);
+
+    const enemies = this.enemies
+      .slice()
+      .sort((a, b) => a.id - b.id)
+      .map((e): [number, string, number, number, number, number, number, number, string, number, number, number, number, number, number, number] => [
+        e.id,
+        e.role,
+        q(e.x),
+        q(e.y),
+        q(e.vx),
+        q(e.vy),
+        q(e.angle, 1000),
+        q(e.hp),
+        e.state,
+        q(e.stateTimer, 1000),
+        q(e.telegraphAngle, 1000),
+        q(e.telegraphDuration, 1000),
+        q(e.targetX),
+        q(e.targetY),
+        q(e.dodgeCooldown ?? 0, 1000),
+        e.patternIndex ?? 0,
+      ]);
+
+    const projectiles = this.projectiles
+      .filter((pr) => pr.active)
+      .sort((a, b) => a.id - b.id)
+      .map((pr): [number, string, string, number, number, number, number, number, number, number, number, number, number, number, number[]] => [
+        pr.id,
+        pr.owner,
+        pr.weapon,
+        q(pr.x),
+        q(pr.y),
+        q(pr.vx),
+        q(pr.vy),
+        q(pr.damage),
+        pr.pierceLeft,
+        q(pr.blastRadius),
+        q(pr.ttl, 1000),
+        q(pr.targetX),
+        q(pr.targetY),
+        pr.submunition ? 1 : 0,
+        pr.hitIds.slice().sort((a, b) => a - b),
+      ]);
+
+    const mines = this.mines
+      .slice()
+      .sort((a, b) => a.id - b.id)
+      .map((m): [number, number, number, number, number, number, number] => [
+        m.id,
+        q(m.x),
+        q(m.y),
+        q(m.armTimer, 1000),
+        m.triggered ? 1 : 0,
+        q(m.fuseTimer, 1000),
+        q(m.blastRadius),
+      ]);
+
+    const electricZones = this.electricZones
+      .slice()
+      .sort((a, b) => a.id - b.id)
+      .map((z): [number, number, number, number, number, number] => [
+        z.id,
+        q(z.x),
+        q(z.y),
+        q(z.radius),
+        q(z.life, 1000),
+        q(z.tickTimer, 1000),
+      ]);
+
+    const pickups = this.pickups
+      .slice()
+      .sort((a, b) => a.id - b.id)
+      .map((pk): [number, string, number, number, number, number, number] => [
+        pk.id,
+        pk.kind,
+        q(pk.x),
+        q(pk.y),
+        q(pk.vx),
+        q(pk.vy),
+        q(pk.ttl, 1000),
+      ]);
+
+    const boss = this.boss
+      ? {
+          kind: this.boss.kind,
+          phase: this.boss.phase,
+          x: q(this.boss.x),
+          y: q(this.boss.y),
+          vx: q(this.boss.vx),
+          vy: q(this.boss.vy),
+          hp: q(this.boss.hp),
+          maxHp: q(this.boss.maxHp),
+          state: this.boss.state,
+          stateTimer: q(this.boss.stateTimer, 1000),
+          summonTimer: q(this.boss.summonTimer, 1000),
+          mortarTimer: q(this.boss.mortarTimer, 1000),
+          laserAngle: q(this.boss.laserAngle, 1000),
+          laserSweepDir: this.boss.laserSweepDir,
+          dashTargetX: q(this.boss.dashTargetX),
+          dashTargetY: q(this.boss.dashTargetY),
+          weakNodes: this.boss.weakNodes.map(
+            (n, idx): [number, number, number, number, number] => [
+              idx,
+              q(n.angle, 1000),
+              q(n.hp),
+              q(n.maxHp),
+              n.destroyed ? 1 : 0,
+            ],
+          ),
+        }
+      : null;
+
+    return {
+      version: 4,
+      simulationTick: this.simulationTick,
+      seed: hashSeedToUint32(this.seedString),
+      gameplayRngState,
+      // REPLAY y PLAYING ejecutan la misma rama de simulación autoritativa
+      phase: this.phase === 'REPLAY' ? 'PLAYING' : this.phase,
+      sector: this.sector,
+      wave: this.wave,
+      expeditionMode: this.expeditionMode,
+      biomeId: this.biomeId,
+      score: this.score,
+      scrap: this.scrap,
+      combo: this.combo,
+      comboTimer: q(this.comboTimer, 1000),
+      kills: this.kills,
+      chainDetonations: this.chainDetonations,
+      elapsedSec: q(this.elapsedSec, 1000),
+      waveClearTimer: q(this.waveClearTimer, 1000),
+      barrelRespawnTimer: q(this.barrelRespawnTimer, 1000),
+      cannonShotCount: this.cannonShotCount,
+      scatterCycle: this.scatterCycle,
+      driftBonusActive: this.driftBonusActive,
+      driftGrazes: this.driftGrazes,
+      nextEntityId: this.nextEntityId,
+      activeMutators: this.activeMutators.slice().sort(),
+      activeModules: this.activeModules.map((m) => m.id).sort(),
+      routeChoiceIds: this.routeChoices.map((c) => c.id),
+      player: {
+        chassisId: p.chassis.id,
+        weaponId: p.weapon.id,
+        x: q(p.x),
+        y: q(p.y),
+        vx: q(p.vx),
+        vy: q(p.vy),
+        angle: q(p.angle, 1000),
+        turretAngle: q(p.turretAngle, 1000),
+        hp: q(p.hp),
+        maxHp: q(p.maxHp),
+        turbo: q(p.turbo),
+        fireCooldown: q(p.fireCooldown, 1000),
+        invulnTimer: q(p.invulnTimer, 1000),
+        isDrifting: p.isDrifting,
+        isTurbo: p.isTurbo,
+        slipAngle: q(p.slipAngle, 1000),
+      },
+      obstacles,
+      barrels,
+      enemies,
+      projectiles,
+      mines,
+      electricZones,
+      pickups,
+      boss,
+    };
+  }
+
+  /**
+   * Hash canónico FNV-1a de 64 bits sobre todo el estado autoritativo y
+   * las 4 palabras del estado interno de gameplayRng (F-03).
    */
   public computeDeterministicHash(): string {
-    const p = this.player;
-    const rngState = (this.rng as unknown as { getState?: () => number }).getState?.() ?? 0;
-    const snap = {
-      version: 1,
-      tick: this.simTick,
-      seed: hashSeedToUint32(this.seedString),
-      rngState,
-      entities: [1],
-      componentData: {
-        fractureState: {
-          1: {
-            px: Math.round(p.x * 10),
-            py: Math.round(p.y * 10),
-            vx: Math.round(p.vx * 10),
-            vy: Math.round(p.vy * 10),
-            hp: Math.round(p.hp),
-            turbo: Math.round(p.turbo * 10),
-            score: this.score,
-            scrap: this.scrap,
-            sector: this.sector,
-            wave: this.wave,
-            enemies: this.enemies.length,
-            bossHp: this.boss ? Math.round(this.boss.hp) : 0,
-          },
-        },
-      },
-    };
-    return hashWorldSnapshot(snap as unknown as Parameters<typeof hashWorldSnapshot>[0]);
+    return hashCanonicalString64(JSON.stringify(this.getAuthoritativeDomainSnapshot()));
   }
 
   private generateSector(): void {
@@ -584,11 +929,11 @@ export class FractureSimulation {
     ];
 
     for (const q of quadOffsets) {
-      const jitterX = this.rng.range(-48, 48);
-      const jitterY = this.rng.range(-36, 36);
-      const horizontal = this.rng.nextBoolean();
-      const w = horizontal ? this.rng.range(150, 210) : this.rng.range(64, 88);
-      const h = horizontal ? this.rng.range(64, 88) : this.rng.range(150, 210);
+      const jitterX = this.gameplayRng.range(-48, 48);
+      const jitterY = this.gameplayRng.range(-36, 36);
+      const horizontal = this.gameplayRng.nextBoolean();
+      const w = horizontal ? this.gameplayRng.range(150, 210) : this.gameplayRng.range(64, 88);
+      const h = horizontal ? this.gameplayRng.range(64, 88) : this.gameplayRng.range(150, 210);
       this.obstacles.push({
         id: this.nextEntityId++,
         x: q.x + jitterX - w / 2,
@@ -605,11 +950,11 @@ export class FractureSimulation {
       { x: cx + 220, y: cy - 40 },
     ];
     for (const pp of pillarPositions) {
-      const size = this.rng.range(54, 72);
+      const size = this.gameplayRng.range(54, 72);
       this.obstacles.push({
         id: this.nextEntityId++,
-        x: pp.x + this.rng.range(-25, 25) - size / 2,
-        y: pp.y + this.rng.range(-30, 30) - size / 2,
+        x: pp.x + this.gameplayRng.range(-25, 25) - size / 2,
+        y: pp.y + this.gameplayRng.range(-30, 30) - size / 2,
         w: size,
         h: size,
         kind: 'pillar',
@@ -627,8 +972,8 @@ export class FractureSimulation {
   private spawnBarrelCluster(centerX: number, centerY: number, count: number): void {
     const blastScale = this.hasModule('blast_expander') ? 1.22 : 1;
     for (let i = 0; i < count; i++) {
-      const ang = (Math.PI * 2 * i) / count + this.rng.range(-0.35, 0.35);
-      const dist = i === 0 ? 0 : this.rng.range(42, 68);
+      const ang = (Math.PI * 2 * i) / count + this.gameplayRng.range(-0.35, 0.35);
+      const dist = i === 0 ? 0 : this.gameplayRng.range(42, 68);
       const bx = clamp(centerX + Math.cos(ang) * dist, 140, ARENA_WIDTH - 140);
       const by = clamp(centerY + Math.sin(ang) * dist, 140, ARENA_HEIGHT - 140);
       if (this.pointInsideAnyObstacle(bx, by, 28)) continue;
@@ -666,19 +1011,19 @@ export class FractureSimulation {
     let x = 200;
     let y = 200;
     for (let attempt = 0; attempt < 18; attempt++) {
-      const edge = this.rng.rangeInt(0, 3);
+      const edge = this.gameplayRng.rangeInt(0, 3);
       if (edge === 0) {
-        x = this.rng.range(120, ARENA_WIDTH - 120);
-        y = this.rng.range(80, 170);
+        x = this.gameplayRng.range(120, ARENA_WIDTH - 120);
+        y = this.gameplayRng.range(80, 170);
       } else if (edge === 1) {
-        x = this.rng.range(ARENA_WIDTH - 170, ARENA_WIDTH - 80);
-        y = this.rng.range(120, ARENA_HEIGHT - 120);
+        x = this.gameplayRng.range(ARENA_WIDTH - 170, ARENA_WIDTH - 80);
+        y = this.gameplayRng.range(120, ARENA_HEIGHT - 120);
       } else if (edge === 2) {
-        x = this.rng.range(120, ARENA_WIDTH - 120);
-        y = this.rng.range(ARENA_HEIGHT - 170, ARENA_HEIGHT - 80);
+        x = this.gameplayRng.range(120, ARENA_WIDTH - 120);
+        y = this.gameplayRng.range(ARENA_HEIGHT - 170, ARENA_HEIGHT - 80);
       } else {
-        x = this.rng.range(80, 170);
-        y = this.rng.range(120, ARENA_HEIGHT - 120);
+        x = this.gameplayRng.range(80, 170);
+        y = this.gameplayRng.range(120, ARENA_HEIGHT - 120);
       }
       const distPlayer = Math.hypot(x - this.player.x, y - this.player.y);
       if (distPlayer > 320 && !this.pointInsideAnyObstacle(x, y, 36)) break;
@@ -724,7 +1069,7 @@ export class FractureSimulation {
       hp: maxHp,
       maxHp,
       state: 'idle',
-      stateTimer: this.rng.range(0.8, 1.8),
+      stateTimer: this.gameplayRng.range(0.8, 1.8),
       telegraphDuration: 0.7,
       telegraphAngle: 0,
       targetX: this.player.x,
@@ -732,14 +1077,15 @@ export class FractureSimulation {
       hitFlash: 0,
       scoreValue: scoreMap[role],
       shieldArc: role === 'shield' ? 1.08 : undefined,
-      dodgeCooldown: this.rng.range(0.25, 0.7),
-      patternIndex: role === 'turret' ? this.rng.rangeInt(0, Math.min(2, Math.max(0, waveNum - 1))) : 0,
+      dodgeCooldown: this.gameplayRng.range(0.25, 0.7),
+      patternIndex: role === 'turret' ? this.gameplayRng.rangeInt(0, Math.min(2, Math.max(0, waveNum - 1))) : 0,
     });
   }
 
   public step(dt: number, input: FractureInput): void {
     const safeDt = Math.min(dt, 0.05);
-    this.tickCount++;
+    this.applicationStep++;
+    this.presentationTick++;
 
     if (this.lastEventTimer > 0) {
       this.lastEventTimer = Math.max(0, this.lastEventTimer - safeDt);
@@ -778,15 +1124,12 @@ export class FractureSimulation {
       return;
     }
 
-    this.simTick++;
+    this.simulationTick++;
 
-    // Actualizar reloj de @arcadekernel/core World (gestiona HitStopSystem con propietario único)
+    // Autoridad temporal única: @arcadekernel/gameplay-kit HitStopSystem en World (F-07)
     this.world.update(safeDt);
-    if (this.hitStopFallbackTimer > 0) {
-      this.hitStopFallbackTimer = Math.max(0, this.hitStopFallbackTimer - safeDt);
-    }
 
-    const frozen = isWorldHitStopActive(this.world) || this.hitStopFallbackTimer > 0;
+    const frozen = isWorldHitStopActive(this.world);
     this.camera.shake = Math.max(0, this.camera.shake - safeDt * 28);
 
     if (frozen) {
@@ -835,8 +1178,8 @@ export class FractureSimulation {
       this.barrelRespawnTimer += safeDt;
       if (this.barrelRespawnTimer > 9) {
         this.barrelRespawnTimer = 0;
-        const bx = this.rng.range(240, ARENA_WIDTH - 240);
-        const by = this.rng.range(200, ARENA_HEIGHT - 200);
+        const bx = this.gameplayRng.range(240, ARENA_WIDTH - 240);
+        const by = this.gameplayRng.range(200, ARENA_HEIGHT - 200);
         this.spawnBarrelCluster(bx, by, 2);
       }
     }
@@ -1096,12 +1439,12 @@ export class FractureSimulation {
           alpha: 0.62,
         });
       }
-      // Polvo y chispas solarizadas
-      if (this.tickCount % 2 === 0 && !this.reducedMotion) {
-        this.spawnParticle(rlX, rlY, -p.vx * 0.15 + this.rng.range(-45, 45), -p.vy * 0.15 + this.rng.range(-45, 45), 4.5, 0.36, FRACTURE_PALETTE.arenaDust, 'circle');
-        this.spawnParticle(rrX, rrY, -p.vx * 0.15 + this.rng.range(-45, 45), -p.vy * 0.15 + this.rng.range(-45, 45), 3.2, 0.22, FRACTURE_PALETTE.amber, 'shard');
+      // Polvo y chispas solarizadas (presentationRng + presentationTick aislados de gameplay)
+      if (this.presentationTick % 2 === 0 && !this.reducedMotion) {
+        this.spawnParticle(rlX, rlY, -p.vx * 0.15 + this.presentationRng.range(-45, 45), -p.vy * 0.15 + this.presentationRng.range(-45, 45), 4.5, 0.36, FRACTURE_PALETTE.arenaDust, 'circle');
+        this.spawnParticle(rrX, rrY, -p.vx * 0.15 + this.presentationRng.range(-45, 45), -p.vy * 0.15 + this.presentationRng.range(-45, 45), 3.2, 0.22, FRACTURE_PALETTE.amber, 'shard');
       }
-    } else if (this.driftTrailLeft.count > 0 && this.tickCount % 3 === 0) {
+    } else if (this.driftTrailLeft.count > 0 && this.presentationTick % 3 === 0) {
       // Decaer suavemente la cinta de derrape al recuperar tracción
       this.driftTrailLeft.count = Math.max(0, this.driftTrailLeft.count - 1);
       this.driftTrailRight.count = Math.max(0, this.driftTrailRight.count - 1);
@@ -1111,10 +1454,10 @@ export class FractureSimulation {
       const exhaustX = p.x + nfx * (-c.radius - 2);
       const exhaustY = p.y + nfy * (-c.radius - 2);
       pushTrailPoint(this.turboTrail, exhaustX, exhaustY);
-      if (this.tickCount % 2 === 0) {
-        this.spawnParticle(exhaustX, exhaustY, -nfx * 160 + this.rng.range(-40, 40), -nfy * 160 + this.rng.range(-40, 40), 5, 0.25, FRACTURE_PALETTE.cyan, 'circle');
+      if (this.presentationTick % 2 === 0) {
+        this.spawnParticle(exhaustX, exhaustY, -nfx * 160 + this.presentationRng.range(-40, 40), -nfy * 160 + this.presentationRng.range(-40, 40), 5, 0.25, FRACTURE_PALETTE.cyan, 'circle');
       }
-    } else if (this.turboTrail.count > 0 && this.tickCount % 2 === 0) {
+    } else if (this.turboTrail.count > 0 && this.presentationTick % 2 === 0) {
       this.turboTrail.count = Math.max(0, this.turboTrail.count - 1);
     }
 
@@ -1164,7 +1507,7 @@ export class FractureSimulation {
       const sx = mx + perpX * lateralOffset;
       const sy = my + perpY * lateralOffset;
       const spreadRange = isFinisher ? w.spread * 0.35 : w.spread;
-      const shotAngle = p.turretAngle + this.rng.range(-spreadRange, spreadRange);
+      const shotAngle = p.turretAngle + this.gameplayRng.range(-spreadRange, spreadRange);
       const speedMul = isFinisher ? 1.18 : 1;
       const shotDmg = Math.round(w.damage * driftDmgMul * (isFinisher ? 1.2 : 1));
 
@@ -1185,7 +1528,7 @@ export class FractureSimulation {
       });
     } else if (w.id === 'rail') {
       // Lanza de arco: rastro ionizado y perforación extra durante derrape activo
-      const shotAngle = p.turretAngle + this.rng.range(-w.spread, w.spread);
+      const shotAngle = p.turretAngle + this.gameplayRng.range(-w.spread, w.spread);
       const driftPierce = this.driftBonusActive ? 1 : 0;
       this.spawnProjectile({
         owner: 'player',
@@ -1207,8 +1550,8 @@ export class FractureSimulation {
           this.spawnParticle(
             mx + Math.cos(shotAngle) * (k * 16),
             my + Math.sin(shotAngle) * (k * 16),
-            Math.cos(shotAngle) * 90 + this.rng.range(-30, 30),
-            Math.sin(shotAngle) * 90 + this.rng.range(-30, 30),
+            Math.cos(shotAngle) * 90 + this.presentationRng.range(-30, 30),
+            Math.sin(shotAngle) * 90 + this.presentationRng.range(-30, 30),
             2.8,
             0.16,
             FRACTURE_PALETTE.cyanCore,
@@ -1224,9 +1567,9 @@ export class FractureSimulation {
       const burst = Math.max(1, w.burstCount);
       for (let i = 0; i < burst; i++) {
         const fanOffset =
-          ((i / (burst - 1)) - 0.5) * effectiveSpread + this.rng.range(-0.02, 0.02);
+          ((i / (burst - 1)) - 0.5) * effectiveSpread + this.gameplayRng.range(-0.02, 0.02);
         const shotAngle = p.turretAngle + fanOffset;
-        const spdMul = isTight ? this.rng.range(1.0, 1.12) : this.rng.range(0.88, 1.02);
+        const spdMul = isTight ? this.gameplayRng.range(1.0, 1.12) : this.gameplayRng.range(0.88, 1.02);
         this.spawnProjectile({
           owner: 'player',
           weapon: w.id,
@@ -1247,7 +1590,7 @@ export class FractureSimulation {
       p.vy -= sinT * (isTight ? 36 : 28);
     } else {
       // Mortero (y fallback genérico): al detonar libera 3 submuniciones cortas
-      const shotAngle = p.turretAngle + this.rng.range(-w.spread, w.spread);
+      const shotAngle = p.turretAngle + this.gameplayRng.range(-w.spread, w.spread);
       this.spawnProjectile({
         owner: 'player',
         weapon: w.id,
@@ -1288,11 +1631,11 @@ export class FractureSimulation {
   }
 
   private spawnMortarSubmunitions(x: number, y: number, baseDamage: number): void {
-    const baseAngle = this.rng.range(0, Math.PI * 2);
+    const baseAngle = this.gameplayRng.range(0, Math.PI * 2);
     const blastMul = this.hasModule('blast_expander') ? 1.2 : 1;
     for (let k = 0; k < 3; k++) {
-      const ang = baseAngle + (Math.PI * 2 * k) / 3 + this.rng.range(-0.18, 0.18);
-      const spd = this.rng.range(185, 240);
+      const ang = baseAngle + (Math.PI * 2 * k) / 3 + this.gameplayRng.range(-0.18, 0.18);
+      const spd = this.gameplayRng.range(185, 240);
       this.spawnProjectile({
         owner: 'player',
         weapon: 'mortar',
@@ -1415,8 +1758,8 @@ export class FractureSimulation {
     for (let i = 1; i < points.length; i++) {
       const a = points[i - 1];
       const b = points[i];
-      const mxSeg = (a.x + b.x) * 0.5 + this.rng.range(-14, 14);
-      const mySeg = (a.y + b.y) * 0.5 + this.rng.range(-14, 14);
+      const mxSeg = (a.x + b.x) * 0.5 + this.presentationRng.range(-14, 14);
+      const mySeg = (a.y + b.y) * 0.5 + this.presentationRng.range(-14, 14);
       jagged.push({ x: mxSeg, y: mySeg }, b);
     }
     this.lightningArcs.push({ points: jagged, life: 0.14, maxLife: 0.14 });
@@ -1784,7 +2127,7 @@ export class FractureSimulation {
             e.vy = Math.sin(e.telegraphAngle) * 540;
           }
         } else if (e.state === 'attack') {
-          if (this.tickCount % 2 === 0 && !this.reducedMotion) {
+          if (this.presentationTick % 2 === 0 && !this.reducedMotion) {
             this.spawnParticle(e.x, e.y, -e.vx * 0.2, -e.vy * 0.2, 5, 0.25, FRACTURE_PALETTE.amber, 'circle');
           }
           if (e.stateTimer <= 0) {
@@ -2036,7 +2379,7 @@ export class FractureSimulation {
       for (let s = 0; s < scrapDrops; s++) {
         this.spawnPickup(enemy.x, enemy.y, 'scrap', 10);
       }
-      const roll = this.rng.next();
+      const roll = this.gameplayRng.next();
       if (roll < 0.14) this.spawnPickup(enemy.x, enemy.y, 'repair', 18);
       else if (roll < 0.28) this.spawnPickup(enemy.x, enemy.y, 'turbo', 36);
 
@@ -2205,16 +2548,16 @@ export class FractureSimulation {
     const unowned = MODULE_CATALOG.filter((m) => !this.hasModule(m.id));
     const pool = unowned.length >= 2 ? unowned : MODULE_CATALOG;
 
-    const firstIdx = this.rng.rangeInt(0, pool.length - 1);
-    let secondIdx = this.rng.rangeInt(0, pool.length - 1);
+    const firstIdx = this.gameplayRng.rangeInt(0, pool.length - 1);
+    let secondIdx = this.gameplayRng.rangeInt(0, pool.length - 1);
     if (secondIdx === firstIdx && pool.length > 1) {
       secondIdx = (firstIdx + 1) % pool.length;
     }
 
     const riskyMod = pool[firstIdx];
     const safeMod = pool[secondIdx];
-    const riskTemplate = RISK_ROUTES[this.rng.rangeInt(0, RISK_ROUTES.length - 1)];
-    const safeTemplate = SAFE_ROUTES[this.rng.rangeInt(0, SAFE_ROUTES.length - 1)];
+    const riskTemplate = RISK_ROUTES[this.gameplayRng.rangeInt(0, RISK_ROUTES.length - 1)];
+    const safeTemplate = SAFE_ROUTES[this.gameplayRng.rangeInt(0, SAFE_ROUTES.length - 1)];
 
     const riskScrap = 120 + this.sector * 35;
     const safeScrap = 55 + this.sector * 18;
@@ -2299,8 +2642,8 @@ export class FractureSimulation {
     const needed = Math.max(0, this.barrelTargetCount - aliveBarrels);
     const clusters = Math.ceil(needed / 2);
     for (let i = 0; i < clusters; i++) {
-      const bx = this.rng.range(240, ARENA_WIDTH - 240);
-      const by = this.rng.range(220, ARENA_HEIGHT - 200);
+      const bx = this.gameplayRng.range(240, ARENA_WIDTH - 240);
+      const by = this.gameplayRng.range(220, ARENA_HEIGHT - 200);
       this.spawnBarrelCluster(bx, by, 2);
     }
 
@@ -2487,8 +2830,8 @@ export class FractureSimulation {
           b.mortarTimer = 4.0 - rage * 1.7;
           const shells = b.kind === 'slag_sovereign' ? (b.phase === 3 ? 5 : 4) : (b.phase === 3 ? 4 : 3);
           for (let i = 0; i < shells; i++) {
-            const offsetAng = (Math.PI * 2 * i) / shells + this.rng.range(-0.35, 0.35);
-            const spread = i === 0 ? 45 : this.rng.range(110, 210);
+            const offsetAng = (Math.PI * 2 * i) / shells + this.gameplayRng.range(-0.35, 0.35);
+            const spread = i === 0 ? 45 : this.gameplayRng.range(110, 210);
             const tx = clamp(p.x + p.vx * 0.25 + Math.cos(offsetAng) * spread, 120, ARENA_WIDTH - 120);
             const ty = clamp(p.y + p.vy * 0.25 + Math.sin(offsetAng) * spread, 120, ARENA_HEIGHT - 120);
             const flightTime = 0.92;
@@ -2519,12 +2862,12 @@ export class FractureSimulation {
           b.state = 'telegraph_laser';
           b.stateTimer = 0.88 - rage * 0.32;
           const toPlayer = Math.atan2(p.y - b.y, p.x - b.x);
-          b.laserSweepDir = this.rng.nextBoolean() ? 1 : -1;
+          b.laserSweepDir = this.gameplayRng.nextBoolean() ? 1 : -1;
           b.laserAngle = toPlayer - b.laserSweepDir * 0.58;
           this.emit({ type: 'enemyTelegraph', role: 'turret', x: b.x, y: b.y });
         }
-        if (b.phase === 3 && this.tickCount % 3 === 0 && !this.reducedMotion) {
-          const ang = this.rng.range(0, Math.PI * 2);
+        if (b.phase === 3 && this.presentationTick % 3 === 0 && !this.reducedMotion) {
+          const ang = this.presentationRng.range(0, Math.PI * 2);
           this.spawnParticle(
             b.x + Math.cos(ang) * (b.radius - 4),
             b.y + Math.sin(ang) * (b.radius - 4),
@@ -2707,8 +3050,8 @@ export class FractureSimulation {
 
       for (let i = 0; i < 4; i++) {
         this.blastRings.push({
-          x: bx + this.rng.range(-45, 45),
-          y: by + this.rng.range(-45, 45),
+          x: bx + this.gameplayRng.range(-45, 45),
+          y: by + this.gameplayRng.range(-45, 45),
           radius: 18,
           maxRadius: 140 + i * 50,
           life: 0.4 + i * 0.12,
@@ -2767,8 +3110,8 @@ export class FractureSimulation {
   }
 
   private spawnPickup(x: number, y: number, kind: 'scrap' | 'repair' | 'turbo', value: number): void {
-    const ang = this.rng.range(0, Math.PI * 2);
-    const spd = this.rng.range(50, 120);
+    const ang = this.gameplayRng.range(0, Math.PI * 2);
+    const spd = this.gameplayRng.range(50, 120);
     this.pickups.push({
       id: this.nextEntityId++,
       x,
@@ -2822,11 +3165,23 @@ export class FractureSimulation {
     }
   }
 
-  private triggerHitStop(durationMs: number, priority: HitStopPriority): void {
-    const accepted = requestHitStopOnWorld(this.world, durationMs, priority);
-    if (!accepted && priority >= HitStopPriority.HIGH) {
-      this.hitStopFallbackTimer = Math.max(this.hitStopFallbackTimer, durationMs / 1000);
+  /**
+   * Solicita hit-stop únicamente a la autoridad central del motor (F-07).
+   * Nunca activa un temporizador local de respaldo ante rechazo de política.
+   */
+  public requestHitStopWithOutcome(durationMs: number, priority: HitStopPriority): HitStopRequestOutcome {
+    if (!isWorldHitStopRegistered(this.world)) {
+      this.lastHitStopOutcome = 'system-unavailable';
+      console.warn('[FRACTURE][hit-stop] HitStopSystem no está registrado en World.');
+      return 'system-unavailable';
     }
+    const accepted = requestHitStopOnWorld(this.world, durationMs, priority);
+    this.lastHitStopOutcome = accepted ? 'accepted' : 'rejected-by-policy';
+    return this.lastHitStopOutcome;
+  }
+
+  private triggerHitStop(durationMs: number, priority: HitStopPriority): void {
+    this.requestHitStopWithOutcome(durationMs, priority);
   }
 
   private spawnProjectile(data: Omit<FractureProjectile, 'active' | 'id' | 'prevX' | 'prevY' | 'maxTtl' | 'hitIds'>): void {
@@ -2881,25 +3236,25 @@ export class FractureSimulation {
   private spawnImpactSparks(x: number, y: number, color: string, count: number): void {
     const actual = this.reducedMotion ? Math.ceil(count * 0.4) : count;
     for (let i = 0; i < actual; i++) {
-      const ang = this.rng.range(0, Math.PI * 2);
-      const spd = this.rng.range(80, 260);
-      this.spawnParticle(x, y, Math.cos(ang) * spd, Math.sin(ang) * spd, this.rng.range(2.2, 4.2), this.rng.range(0.14, 0.28), color, 'shard');
+      const ang = this.presentationRng.range(0, Math.PI * 2);
+      const spd = this.presentationRng.range(80, 260);
+      this.spawnParticle(x, y, Math.cos(ang) * spd, Math.sin(ang) * spd, this.presentationRng.range(2.2, 4.2), this.presentationRng.range(0.14, 0.28), color, 'shard');
     }
   }
 
   private spawnExplosionParticles(x: number, y: number, count: number, color: string): void {
     const actual = this.reducedMotion ? Math.ceil(count * 0.45) : count;
     for (let i = 0; i < actual; i++) {
-      const ang = this.rng.range(0, Math.PI * 2);
-      const spd = this.rng.range(70, 320);
+      const ang = this.presentationRng.range(0, Math.PI * 2);
+      const spd = this.presentationRng.range(70, 320);
       const isDust = i % 3 === 0;
       this.spawnParticle(
         x,
         y,
         Math.cos(ang) * spd,
         Math.sin(ang) * spd,
-        isDust ? this.rng.range(8, 14) : this.rng.range(3, 6),
-        isDust ? this.rng.range(0.35, 0.65) : this.rng.range(0.2, 0.42),
+        isDust ? this.presentationRng.range(8, 14) : this.presentationRng.range(3, 6),
+        isDust ? this.presentationRng.range(0.35, 0.65) : this.presentationRng.range(0.2, 0.42),
         isDust ? FRACTURE_PALETTE.arenaDust : i % 2 === 0 ? color : FRACTURE_PALETTE.amberHot,
         isDust ? 'circle' : 'shard',
       );
@@ -3052,7 +3407,7 @@ export class FractureSimulation {
       bestScore: Math.max(this.bestScore, this.score),
       bestWave: Math.max(this.bestWave, this.wave),
       fps: this.fpsEstimate,
-      hitStopActive: isWorldHitStopActive(this.world) || this.hitStopFallbackTimer > 0,
+      hitStopActive: isWorldHitStopActive(this.world),
       muted: this.muted,
       lastEventText: this.lastEventText,
       waveBannerTimer: this.waveBannerTimer,

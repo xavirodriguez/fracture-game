@@ -3,7 +3,7 @@
 - **Identificador:** `SPEC-PROD-001`
 - **Versión:** `1.0.0`
 - **Estado:** Borrador aprobado para Fase 0
-- **Paquetes objetivo principales:** `@tiny-aster/core`, `@tiny-aster/gameplay-kit`, `@tiny-aster/games`, `@tiny-aster/renderer-canvas`, `@tiny-aster/arcade-sound-kit`
+- **Paquetes reales integrados:** `@arcadekernel/core@0.1.0`, `@arcadekernel/gameplay-kit@0.1.0`, `@arcadekernel/renderer-canvas@0.1.0`, `@arcadekernel/arcade-sound-kit@0.1.0`
 
 ## 1. Objetivo
 
@@ -11,7 +11,7 @@ Definir la visión de producto, el bucle jugable, los pilares de diseño, la dir
 
 ## 2. Problema que resuelve
 
-Evitar que el desarrollo técnico alrededor de Tiny Aster produzca una demo de motor carente de diversión, y garantizar que cada necesidad jugable (derrape táctico, torreta twin-stick, lectura de telegrafiados, rejugabilidad por semilla) se traduzca en contratos claros que guíen tanto al juego como a la evolución del motor.
+Evitar que el desarrollo técnico alrededor de `@arcadekernel/*` produzca una demo de motor carente de diversión, y garantizar que cada necesidad jugable (derrape táctico, torreta twin-stick, lectura de telegrafiados, rejugabilidad por semilla) se traduzca en contratos claros que guíen tanto al juego como a la evolución del motor.
 
 ## 3. Concepto y premisa
 

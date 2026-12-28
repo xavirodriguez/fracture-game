@@ -1,44 +1,34 @@
-# FRACTURE — Matriz de Trazabilidad Bidireccional
+# Trazabilidad — FRACTURE
 
-- **Identificador:** `SPEC-TRACE-001`
-- **Versión:** `1.0.0`
-- **Estado:** Fase 0 — línea base inicial (sin implementación todavía)
-- **Propósito:** Mantener trazabilidad estricta en **dos sentidos**: desde requisitos hacia tests (**directa**) y desde necesidades de FRACTURE hacia mejoras y regresiones del motor (**inversa**).
+- **Commit:** `N/A — entorno sin .git`
+- **Paquetes reales:** `@arcadekernel/*@0.1.0`
+- **Suite ejecutada:** `npm test` (`ALL_FRACTURE_AUDIT_TESTS_PASSED (F-01..F-15)`), `npm run lint` (`0` errores), `npm run build` (`Build succeeded`) — 2026-12-28
 
-## 1. Trazabilidad directa
+## Hallazgos de remediación (F-01 a F-15)
 
-`Requisito → Especificación → Paquete → API verificada → Implementación prevista → Test → Estado`
+| ID | Requisito / contrato | Implementación consumidora | API / mecanismo exacto | Test ejecutado y resultado | Estado |
+| --- | --- | --- | --- | --- | --- |
+| `F-01` | Ownership explícito del estado fuera del ECS | `src/fracture/simulation.ts` | Comentario contractual en `FractureSimulation`; `World` solo como servicio de `EventBus` e `HitStopSystem` | `npm run lint` + `npm test` -> **PASS** | Implementado |
+| `F-02` | Snapshot de replay documentado como bootstrap-only | `src/fracture/replay.ts` | `FractureReplayAdapter.createBootstrapSnapshot()` (`entities: []`, `tick: 0`) | `npm test` (`F-02 bootstrap snapshot contract`) -> **PASS** | Implementado |
+| `F-03` | Hash canónico exhaustivo y 4 palabras de `SeededRandom` | `src/fracture/simulation.ts` | `getAuthoritativeDomainSnapshot()` + `hashCanonicalString64()` + `gameplayRng.getState()` (`Uint32Array(4)`) | `npm test` (`F-03 canonical domain hash & 4 RNG words`) -> **PASS** | Implementado |
+| `F-04` | RNG aislado entre gameplay y presentación | `src/fracture/simulation.ts` | `gameplayRng` vs `presentationRng` (`PRESENTATION_RNG_SALT`) | `npm test` (`F-04/F-05 RNG isolation across reducedMotion/muted`) -> **PASS** | Implementado |
+| `F-05` | Verificador de replay independiente de `reducedMotion` | `src/fracture/replay.ts` | `compileAndVerify()` y `importReplayCode()` con `reducedMotion: false` (determinismo independiente de accesibilidad) | `npm test` (`F-04/F-05`) -> **PASS** | Implementado |
+| `F-06` | Relojes explícitos separados | `src/fracture/simulation.ts`, `src/fracture/replay.ts`, `src/App.tsx` | `applicationStep`, `presentationTick`, `simulationTick` (aliases read-only `tickCount`, `simTick`) | `npm test` (`F-06 clock separation`) -> **PASS** | Implementado |
+| `F-07` | Autoridad única central de hit-stop sin fallback local | `src/fracture/simulation.ts` | `requestHitStopWithOutcome()` vía `isHitStopSystemRegistered` / `requestHitStop` / `isHitStopActive` | `npm test` (`F-07 central HitStop authority`) -> **PASS** | Implementado |
+| `F-08` | Persistencia tipada con errores diferenciados | `src/fracture/storage.ts`, `src/fracture/platform.ts`, `src/fracture/types.ts` | `loadProgressResult`, `saveProgressResult`, `loadProgressAsyncResult`, `saveProgressAsyncResult`, `classifyStorageWriteError` | `npm test` (`F-08 typed storage read/write error results`) -> **PASS** | Implementado |
+| `F-09` | Validación estricta compartida de replays v4 + legado v1–v3 | `src/fracture/replay.ts` | `PORTABLE_REPLAY_SCHEMA_V4`, `SAVED_REPLAY_ENTRY_SCHEMA_V4`, `LEGACY_REPLAY_ENTRY_SCHEMA` | `npm test` (`F-09/F-10/F-13/F-14`) -> **PASS** | Implementado |
+| `F-10` | Guardado honesto de replay (`saved` / `saved-compact` / `failed`) | `src/fracture/replay.ts`, `src/App.tsx` | `SaveReplayResult`, `saveReplayEntry`, `saveReplayEntryAsync` (sin confirmación falsa ni banners en UI) | `npm test` (`F-09/F-10/F-13/F-14`) -> **PASS** | Implementado |
+| `F-11` | Coordinador de bucle independiente de Canvas | `src/fracture/loopCoordinator.ts`, `src/fracture/cameraMath.ts`, `src/App.tsx` | `FractureLoopCoordinator`, `attachRenderer()`, `detachRenderer()`, `screenToWorldPoint()` | `npm test` (`F-11 LoopCoordinator headless progression & renderer attach/detach`) -> **PASS** | Implementado |
+| `F-12` | Specs alineadas con estado real y evidencia | `specs/**` | Referencias reales `@arcadekernel/*@0.1.0`, imports, APIs y resultados `npm test` | Auditoría `grep -rl 'tiny-aster' specs/` -> **PASS** | Implementado |
+| `F-13` | Invariantes de replay alineadas (`totalTicks === inputs.length`, ticks crecientes) | `src/fracture/replay.ts` | `MAX_REPLAY_INPUT_FRAMES = 36_000`, `validateReplayInvariants()` con `.superRefine(...)` | `npm test` (`F-09/F-10/F-13/F-14`) -> **PASS** | Implementado |
+| `F-14` | Modelo de confianza explícito en importación | `src/fracture/replay.ts`, `specs/architecture/ownership-boundaries.md` | Checksum FNV-1a documentado como integridad accidental (NO firma criptográfica ni anticheat) | `npm test` (`F-09/F-10/F-13/F-14`) -> **PASS** | Implementado |
+| `F-15` | Errores de listeners de `EventBus` aislados y observables | `src/fracture/simulation.ts`, `src/App.tsx` | `subscribe()`, `setListenerErrorHandler()`, `onListenerError` + `console.warn` por defecto | `npm test` (`F-15 EventBus listener error isolation & diagnostic reporting`) -> **PASS** | Implementado |
 
-| Requisito | Especificación | Paquete(s) | API(s) verificada(s) | Implementación prevista | Test | Estado |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `FR-001` | `product/game-design.md`, `architecture/game-architecture.md` | `@tiny-aster/core`, `@tiny-aster/games` | `BaseGame`, `GameDefinition`, `GameDefinitionRegistry`, `SceneManager` | `packages/games/src/fracture/FractureGame.ts` + `FractureGameDefinition.ts` | `TEST-001`, `TEST-021` | Especificado (F1) |
-| `FR-002` | `product/game-design.md` (`GDR-002`) | `@tiny-aster/core` | `VehicleSteeringComponent`, `VehicleSteeringSystem`, `MovementSystem`, `FrictionSystem` | Sistema de conducción en `FractureGame` (+ `ECE-003`) | `TEST-002` | Especificado (F2) |
-| `FR-003` | `product/game-design.md` | `@tiny-aster/core` | `Camera2D`, `ScreenShakeSystem`, `extractCameraState` | `FractureGameClient` + `Camera2DSystem` | `TEST-003` | Especificado (F2) |
-| `FR-004` | `product/game-design.md` | `@tiny-aster/core` | `BoundarySystem`, `BroadPhase`, `CollisionSystems`, `satUtils` | Física de sector en `FractureGame` | `TEST-004` | Especificado (F2) |
-| `FR-005` | `product/game-design.md` (`GDR-003`, `GDR-004`) | `@tiny-aster/core`, `@tiny-aster/gameplay-kit` | `CompactInputFrame` (`ECE-002`), `ProjectilePool`, `CombatSystem` | `FractureTurretSystem` + 3 armas en `FractureGame` | `TEST-005`, `TEST-016` | Especificado (F3) |
-| `FR-006` | `product/game-design.md` (`GDR-006`) | `@tiny-aster/core`, `@tiny-aster/gameplay-kit` | `SteeringSystem`, `GridPathfinding`, `EnemySensorSystem`, `StateMachineSystem`, `CombatSystem` | Arquetipos enemigos en `FractureGame` | `TEST-006` | Especificado (F3) |
-| `FR-007` | `product/game-design.md` (`GDR-001`, `NFR-003`) | `@tiny-aster/gameplay-kit`, `@tiny-aster/renderer-canvas`, `@tiny-aster/arcade-sound-kit`, `@tiny-aster/core` | `HitStopSystem`, `JuiceSpawner` (`ECE-005`), `TrailSystem`, `CanvasTrailDrawer`, `racingPack`, `WebAudioPlayer` | `FractureGameClient` + recetas de audio + VFX | `TEST-007`, `TEST-017`, `TEST-019` | Especificado (F3) |
-| `FR-008` | `product/game-design.md` (`GDR-005`, `NFR-002`) | `@tiny-aster/core`, `@tiny-aster/gameplay-kit` | `SegmentGenerator`, `RandomService`, `SpawnDirectorSystem`, `computeChainDetonations` | Generador de sectores en `FractureGame` | `TEST-008` | Especificado (F4) |
-| `FR-009` | `product/game-design.md` (`NFR-002`) | `@tiny-aster/core` | `DeterministicReplayRecorder`, `DeterministicReplayPlayer`, `DivergenceDetector`, `SnapshotHash` | Módulo de replays y avatar fantasma | `TEST-009` | Especificado (F5) |
-| `FR-010` | `product/game-design.md` | `@tiny-aster/gameplay-kit`, `@tiny-aster/core` | `MutatorRegistry`, `LootSystem`, `WorldSnapshot`, `SnapshotSerializer` (+ `ECE-006`) | Garaje, módulos y adaptador de persistencia | `TEST-010` | Especificado (F5) |
-| `FR-011` | `product/game-design.md` (`GDR-007`) | `@tiny-aster/core`, `@tiny-aster/gameplay-kit` | `StateMachineSystem`, `HierarchySystem`, `DifficultyDirectorSystem`, `ExplosionProfiles` | *Núcleo Dragador Mk-III* en `FractureGame` | `TEST-011` | Especificado (F4–F5) |
-| `FR-012` | `product/game-design.md` (`NFR-005`) | `@tiny-aster/renderer-skia`, `@tiny-aster/react-native` | `SkiaRenderer`, `SkiaShapeDrawers`, `SkiaSpriteDrawer` (+ `ECE-004`), `useGameLoop`, `ExpoAudioPlayer` | Adaptador móvil y host Expo de FRACTURE | `TEST-012` | Especificado (F6) |
-| `FR-013` | `product/game-design.md` | `@tiny-aster/network`, `@tiny-aster/network-colyseus`, `@tiny-aster/core`, `server/` | `ColyseusTransport`, `InputRingBuffer`, `PredictionBuffer`, `InterpolationSystem`, `LocalPredictionSystem`, `RemoteInterpolationSystem`, `BaseRoom` | `src/games/fracture/netcode/` + `server/src/FractureRoom.ts` | `TEST-013` | Especificado (F7) |
-| `ARC-001` | `architecture/game-architecture.md` | `@tiny-aster/games`, `@tiny-aster/core` | `./simulation`, `Simulation`, `BaseGame` | `packages/games/src/fracture/` | `TEST-014` | Especificado (F1) |
-| `ARC-005` | `architecture/ownership-boundaries.md` | `@tiny-aster/core` | `WorldCommandBuffer`, `Query`, `Schedule` | Todos los sistemas de `FractureGame` | `TEST-015` | Especificado (F1+) |
-| `ARC-006` | `architecture/ownership-boundaries.md` | `@tiny-aster/gameplay-kit` | `HitStopSystem`, `JUICE_HIT_STOP_POLICY_RESOURCE` | Registro de Juice en `FractureGameClient` | `TEST-017` | Especificado (F3) |
-| `ARC-008` | `architecture/game-architecture.md` | `@tiny-aster/games` | Exports con prefijo `Fracture*` | `packages/games/src/fracture/index.ts` | `TEST-018` | Especificado (F1) |
-| `NFR-001` | `product/game-design.md` | `@tiny-aster/core`, `@tiny-aster/gameplay-kit` | `ProjectilePool`, `ParticlePool`, `FrameTimeMeter` | Pools preasignados en `FractureGame` | `TEST-020`, `TEST-021` | Especificado (F2–F3) |
+## Trabajo futuro (no implementado hoy)
 
-## 2. Trazabilidad inversa (Evolución del motor)
-
-`Necesidad de FRACTURE → API del motor → Consumidores existentes → Cambio propuesto → PR independiente → Pruebas de regresión`
-
-| ID | Necesidad de FRACTURE | API del motor auditada | Consumidores existentes | Cambio propuesto | PR independiente | Pruebas de regresión | Estado |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `ECE-001` | Registrar `"fracture"` con tipado estricto en el registro de juegos (`FR-001`, `ARC-003`). | `GameId` en `packages/core/src/runtime/GameDefinition.ts` | 10 juegos actuales (`asteroids`, `echorunner`, `space-invaders`, `flappybird`, `pong`, `geometrywars`, `platformer`, `frogger`, `racing`, `vertical-shmup`) y host app | Añadir `"fracture"` a `GameId` (o hacer el tipo extensible sin romper contratos). | Pendiente (Fase 1) | `typecheck:app`, `check:game-patterns`, `test:games:ci` | Detectado |
-| `ECE-002` | Soportar conducción (2 ejes) y puntería twin-stick (2 ejes) simultáneamente en replay y red (`FR-005`, `FR-009`, `FR-013`). | `CompactInputFrame.a?: [number, number]` en `packages/core/src/input/InputFrame.ts` | `Simulation`, `DeterministicReplay*`, `InputSerializer`, `InputValidator`, `geometrywars`, `asteroids`, `space-invaders`, salas en `server/` | Extensión retrocompatible de ejes analógicos opcionales en `CompactInputFrame` y serializador. | Pendiente (Fase 1 diseño / F5–F7) | `test:replays`, `test:snapshots`, `test:rollback`, `check:input-contract`, `server/` | Detectado |
-| `ECE-003` | Derrape táctil con giro dependiente de velocidad, freno longitudinal, reversa más lenta, turbo y telemetría de derrape (`FR-002`, `GDR-002`). | `VehicleSteeringComponent` / `VehicleSteeringSystem` en `packages/core/src/physics/vehicles/` | `src/games/racing/RacingGame.ts` (y `VehicleAISystem`, `RacingSurfaceSystem`, `RacingWallSystem`) | Parámetros **opcionales** retrocompatibles (valores por defecto idénticos al comportamiento actual) + estado de derrape observable. | Pendiente (Fase 2) | Tests de `racing`, tests unitarios de vehículos en `core`, `check:core-simulation-boundary` | Detectado |
-| `ECE-004` | Estelas de derrape y proyectiles idénticas en Web Canvas y Skia (`FR-007`, `FR-012`). | `CanvasTrailDrawer` (`renderer-canvas`) vs entrypoint de `packages/renderer-skia/src/index.ts` | Juegos con `TrailComponent` / `TrailSystem` en Canvas y futuro destino Skia | Añadir `SkiaTrailDrawer` compatible con `TrailComponent` y opciones de `drawTrailRibbon`. | Pendiente (Fase 6) | Tests de `renderer-skia` y `renderer-canvas`, `check:canvas-slot-contract` | Detectado |
-| `ECE-005` | Perfil visual solarizado (óxido, ocre, cian máquina) en VFX/Juice sin reutilizar `arcade-neon` ni `sumi-e` (`FR-007`, `ARC-009`). | `VFXVisualProfileId` en `packages/gameplay-kit/src/juice/JuiceSpawner.ts` | `hitandrun` (`sumi-e`), `geometrywars` (`arcade-neon`), `asteroids` | Registro extensible basado en datos (`VisualTheme` / tokens), conservando perfiles actuales. | Pendiente (Fase 3) | `gameplay-kit test`, `hitandrun`, `geometrywars`, `check:color-literals` | Detectado |
-| `ECE-006` | Persistir desbloqueos de garaje, mejores marcas y replays fantasma entre sesiones (`FR-010`). | Ausente en `packages/` (solo `WorldSnapshot`/`SnapshotSerializer` en `core` y `DailyLeaderboardStore` en `server/`) | Futuros juegos con meta-progresión o fantasmas locales (`racing`, `asteroids`, `tower-defense`) | Evaluar contrato mínimo `StorageAdapter` versionado + validación Zod + hash. | Pendiente (Fase 5) | Tests unitarios de serialización/rechazo de esquema inválido | En análisis |
+| ID | Descripción | Estado |
+| --- | --- | --- |
+| `FUT-01` | Host móvil React Native + Expo Android con renderizador Skia y audio nativo | Plan futuro ([`EXPO_ANDROID_PORT.md`](EXPO_ANDROID_PORT.md)) |
+| `FUT-02` | Restore / seek y rollback desde checkpoints intermedios en replay | Plan futuro (requiere snapshot completo restaurable) |
+| `FUT-03` | Networking cooperativo 2–4 jugadores con servidor autoritativo | Plan futuro |
+| `FUT-04` | Integración CI remota (GitHub Actions u otro runner externo) | No verificable desde este workspace |
