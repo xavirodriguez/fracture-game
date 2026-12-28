@@ -1,6 +1,6 @@
 import { SeededRandom } from '@arcadekernel/core';
 import { getBiomeById, type BiomeConfig, type BiomeId } from './biomes';
-import { hashSeedToUint32 } from './storage';
+import { hashSeedToUint32 } from './seed';
 import { FRACTURE_PALETTE } from './palette';
 import { generateFracturePattern } from './voronoi';
 import type { FractureObstacle } from './types';

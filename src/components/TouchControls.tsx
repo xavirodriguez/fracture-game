@@ -1,5 +1,9 @@
 import { useCallback, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
+import {
+  DEFAULT_AIM_FIRE_THRESHOLD,
+  clampStickVector,
+} from '../fracture/inputFusion';
 
 interface TouchControlsProps {
   onMoveStick: (steer: number, throttle: number, active: boolean) => void;
@@ -9,17 +13,6 @@ interface TouchControlsProps {
 }
 
 const STICK_RADIUS = 46;
-const AIM_FIRE_THRESHOLD = 0.22;
-
-function clampVector(dx: number, dy: number, maxLen: number): { dx: number; dy: number; nx: number; ny: number } {
-  const len = Math.hypot(dx, dy);
-  if (len <= 0.0001) return { dx: 0, dy: 0, nx: 0, ny: 0 };
-  const clampedLen = Math.min(len, maxLen);
-  const scale = clampedLen / len;
-  const cdx = dx * scale;
-  const cdy = dy * scale;
-  return { dx: cdx, dy: cdy, nx: cdx / maxLen, ny: cdy / maxLen };
-}
 
 export function TouchControls({
   onMoveStick,
@@ -53,7 +46,7 @@ export function TouchControls({
       e.currentTarget.setPointerCapture(e.pointerId);
       const rect = e.currentTarget.getBoundingClientRect();
       moveCenterRef.current = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-      const v = clampVector(e.clientX - moveCenterRef.current.x, e.clientY - moveCenterRef.current.y, STICK_RADIUS);
+      const v = clampStickVector(e.clientX - moveCenterRef.current.x, e.clientY - moveCenterRef.current.y, STICK_RADIUS);
       setMoveKnob({ x: v.dx, y: v.dy, active: true });
       onMoveStick(v.nx, -v.ny, true);
     },
@@ -64,7 +57,7 @@ export function TouchControls({
     (e: ReactPointerEvent<HTMLDivElement>) => {
       if (movePointerRef.current !== e.pointerId) return;
       e.preventDefault();
-      const v = clampVector(e.clientX - moveCenterRef.current.x, e.clientY - moveCenterRef.current.y, STICK_RADIUS);
+      const v = clampStickVector(e.clientX - moveCenterRef.current.x, e.clientY - moveCenterRef.current.y, STICK_RADIUS);
       setMoveKnob({ x: v.dx, y: v.dy, active: true });
       onMoveStick(v.nx, -v.ny, true);
     },
@@ -91,8 +84,8 @@ export function TouchControls({
       e.currentTarget.setPointerCapture(e.pointerId);
       const rect = e.currentTarget.getBoundingClientRect();
       aimCenterRef.current = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-      const v = clampVector(e.clientX - aimCenterRef.current.x, e.clientY - aimCenterRef.current.y, STICK_RADIUS);
-      const firing = Math.hypot(v.nx, v.ny) > AIM_FIRE_THRESHOLD;
+      const v = clampStickVector(e.clientX - aimCenterRef.current.x, e.clientY - aimCenterRef.current.y, STICK_RADIUS);
+      const firing = v.magnitude > DEFAULT_AIM_FIRE_THRESHOLD;
       setAimKnob({ x: v.dx, y: v.dy, active: true, firing });
       onAimStick(v.nx, v.ny, firing, true);
     },
@@ -103,8 +96,8 @@ export function TouchControls({
     (e: ReactPointerEvent<HTMLDivElement>) => {
       if (aimPointerRef.current !== e.pointerId) return;
       e.preventDefault();
-      const v = clampVector(e.clientX - aimCenterRef.current.x, e.clientY - aimCenterRef.current.y, STICK_RADIUS);
-      const firing = Math.hypot(v.nx, v.ny) > AIM_FIRE_THRESHOLD;
+      const v = clampStickVector(e.clientX - aimCenterRef.current.x, e.clientY - aimCenterRef.current.y, STICK_RADIUS);
+      const firing = v.magnitude > DEFAULT_AIM_FIRE_THRESHOLD;
       setAimKnob({ x: v.dx, y: v.dy, active: true, firing });
       onAimStick(v.nx, v.ny, firing, true);
     },
@@ -172,7 +165,7 @@ export function TouchControls({
 
   return (
     <div
-      className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between px-4 sm:px-6 pb-[max(3.5rem,env(safe-area-inset-bottom))] select-none touch-none"
+      className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:pl-[max(1.5rem,env(safe-area-inset-left))] sm:pr-[max(1.5rem,env(safe-area-inset-right))] pb-[max(3.5rem,env(safe-area-inset-bottom))] select-none touch-none"
       aria-label="Controles táctiles twin-stick"
     >
       {/* Stick izquierdo: conducción */}
@@ -182,6 +175,7 @@ export function TouchControls({
           onPointerMove={handleMoveMove}
           onPointerUp={handleMoveUp}
           onPointerCancel={handleMoveUp}
+          onLostPointerCapture={handleMoveUp}
           role="application"
           aria-label="Control de dirección y aceleración"
           className={`relative w-[118px] h-[118px] rounded-full border bg-[#141619]/58 touch-none flex items-center justify-center ${
@@ -212,6 +206,7 @@ export function TouchControls({
             onPointerDown={handleTurboDown}
             onPointerUp={handleTurboUp}
             onPointerCancel={handleTurboUp}
+            onLostPointerCapture={handleTurboUp}
             className={`w-20 h-11 border text-[11px] font-mono-tabular font-semibold tracking-wider touch-none transition-colors ${
               turboHeld
                 ? 'border-[#22d3ee] bg-[#22d3ee]/24 text-[#22d3ee]'
@@ -225,6 +220,7 @@ export function TouchControls({
             onPointerDown={handleDriftDown}
             onPointerUp={handleDriftUp}
             onPointerCancel={handleDriftUp}
+            onLostPointerCapture={handleDriftUp}
             className={`w-20 h-11 border text-[11px] font-mono-tabular font-semibold tracking-wider touch-none transition-colors ${
               driftHeld
                 ? 'border-[#f59e0b] bg-[#f59e0b]/24 text-[#f59e0b]'
@@ -242,6 +238,7 @@ export function TouchControls({
             onPointerMove={handleAimMove}
             onPointerUp={handleAimUp}
             onPointerCancel={handleAimUp}
+            onLostPointerCapture={handleAimUp}
             role="application"
             aria-label="Control de apuntado y disparo"
             className={`relative w-[118px] h-[118px] rounded-full border bg-[#141619]/58 touch-none flex items-center justify-center ${

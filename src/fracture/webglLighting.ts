@@ -1,6 +1,6 @@
 import { getBiomeById } from './biomes';
 import { SUN_DIR_X, SUN_DIR_Y, type BakedArenaAssets } from './proceduralTextures';
-import { computeAdaptiveViewScale } from './renderer';
+import { computeAdaptiveViewScale } from './cameraMath';
 import { ARENA_HEIGHT, ARENA_WIDTH, type FractureSimulation } from './simulation';
 
 const MAX_LIGHTS = 12;

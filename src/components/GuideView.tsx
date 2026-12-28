@@ -89,7 +89,7 @@ export function GuideView() {
           <h2 className="font-display text-2xl font-semibold text-[#eaecef]">04. Tutorial, replays portables y accesibilidad</h2>
           <ul className="space-y-2.5 text-sm text-[#a7b0bd] leading-relaxed list-disc pl-5">
             <li>Desde la pantalla inicial o <span className="font-mono-tabular text-[#eaecef]">Garaje</span> puedes lanzar el <span className="text-[#eaecef]">Tutorial rápido (4 pasos)</span> para practicar conducción, derrape, disparo y cadenas de barriles, con opción de omitir en cualquier momento.</li>
-            <li>Cada replay verificado puede exportarse como código portable <span className="font-mono-tabular text-[#22d3ee]">FR1-...</span> con checksum y validación estricta, o compartirse la semilla mediante enlace <span className="font-mono-tabular text-[#eaecef]">?seed=</span>.</li>
+            <li>Cada replay verificado puede exportarse como código portable <span className="font-mono-tabular text-[#22d3ee]">FR3-...</span> con checksum y validación estricta, o compartirse la semilla mediante enlace <span className="font-mono-tabular text-[#eaecef]">?seed=</span>.</li>
             <li>La cámara aplica zoom adaptativo sincronizado entre Canvas 2D y la iluminación PBR WebGL2, y el minimapa táctico se reposiciona automáticamente en pantallas estrechas para no estorbar a los controles táctiles.</li>
             <li>El ajuste de <span className="font-mono-tabular text-[#eaecef]">Movimiento reducido</span> (persistido localmente y respetando la preferencia del sistema) atenúa sacudidas, destellos, blur y ondas en charcos.</li>
           </ul>

@@ -7,6 +7,20 @@ import { PlayView } from './components/PlayView';
 import { TopBar } from './components/TopBar';
 import type { DeterministicReplayPlayer } from '@arcadekernel/core';
 import { FractureAudioEngine } from './fracture/audio';
+import { FIXED_SIM_DT, FractureGameLoop } from './fracture/gameLoop';
+import {
+  createEmptyInput,
+  createEmptyTouchState,
+  fuseControlInput,
+  resetTouchState,
+  type TouchControlState,
+} from './fracture/inputFusion';
+import {
+  createWebPlatformRuntime,
+  mapEventToHaptic,
+  type PlatformRuntime,
+} from './fracture/platform';
+import { reduceProgressForEvent } from './fracture/progressReducer';
 import {
   FractureReplaySession,
   buildSeedShareUrl,
@@ -20,9 +34,10 @@ import {
   type FractureReplayAdapter,
 } from './fracture/replay';
 import { FractureCanvasRenderer } from './fracture/renderer';
+import { generateRandomSeed, sanitizeSeed } from './fracture/seed';
 import { FractureSimulation } from './fracture/simulation';
 import { FractureWebGL2Lighting } from './fracture/webglLighting';
-import { loadProgress, sanitizeSeed, saveProgress } from './fracture/storage';
+import { loadProgress, saveProgress } from './fracture/storage';
 import type {
   AppView,
   ChassisId,
@@ -35,40 +50,33 @@ import type {
   WeaponId,
 } from './fracture/types';
 
-const FIXED_DT = 1 / 60;
-
-function generateRandomSeed(): string {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let suffix = '';
-  for (let i = 0; i < 4; i++) {
-    suffix += chars[Math.floor(Math.random() * chars.length)];
-  }
-  return `FR-${suffix}`;
-}
-
-function getInitialSeed(fallbackSeed: string): string {
-  if (typeof window === 'undefined') return fallbackSeed;
-  try {
-    const param = new URLSearchParams(window.location.search).get('seed');
-    if (param && param.trim().length > 0) {
-      return sanitizeSeed(param);
-    }
-  } catch {
-    // Ignorar fallo de lectura de query string
-  }
-  return fallbackSeed;
+function getInitialSeed(runtime: PlatformRuntime, fallbackSeed: string): string {
+  const param = runtime.lifecycle.getInitialSeedParam();
+  return param ? sanitizeSeed(param) : fallbackSeed;
 }
 
 export default function App() {
-  const [progress, setProgress] = useState<FractureStoredProgress>(() => loadProgress());
-  const [savedReplays, setSavedReplays] = useState<SavedReplayEntry[]>(() => loadSavedReplays());
+  const runtimeRef = useRef<PlatformRuntime | null>(null);
+  if (!runtimeRef.current) {
+    runtimeRef.current = createWebPlatformRuntime();
+  }
+  const runtime = runtimeRef.current;
+
+  const [progress, setProgress] = useState<FractureStoredProgress>(() =>
+    loadProgress(runtime.storage, runtime.lifecycle.prefersReducedMotion()),
+  );
+  const [savedReplays, setSavedReplays] = useState<SavedReplayEntry[]>(() =>
+    loadSavedReplays(runtime.storage),
+  );
   const [replayVerification, setReplayVerification] = useState<ReplayVerificationResult | null>(null);
   const [canSaveReplay, setCanSaveReplay] = useState<boolean>(false);
   const [exportedCode, setExportedCode] = useState<string | null>(null);
   const [shareNotice, setShareNotice] = useState<string | null>(null);
   const [shareFeedback, setShareFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [activeView, setActiveView] = useState<AppView>('play');
-  const [seedInput, setSeedInput] = useState<string>(() => getInitialSeed(loadProgress().lastSeed));
+  const [seedInput, setSeedInput] = useState<string>(() =>
+    getInitialSeed(runtime, loadProgress(runtime.storage).lastSeed),
+  );
   const [pbrEnabled, setPbrEnabled] = useState<boolean>(true);
   const [isTouchOrNarrow, setIsTouchOrNarrow] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -101,7 +109,7 @@ export default function App() {
     });
   }
   if (!rendererRef.current) {
-    rendererRef.current = new FractureCanvasRenderer();
+    rendererRef.current = new FractureCanvasRenderer(() => runtime.clock.now());
   }
   if (!glLightingRef.current) {
     glLightingRef.current = new FractureWebGL2Lighting();
@@ -112,62 +120,29 @@ export default function App() {
 
   const [hud, setHud] = useState<FractureHudSnapshot>(() => simRef.current!.getHudSnapshot());
 
-  const inputRef = useRef<FractureInput>({
-    throttle: 0,
-    steer: 0,
-    drift: false,
-    turbo: false,
-    fire: false,
-    aimWorldX: 960,
-    aimWorldY: 540,
-  });
+  const inputRef = useRef<FractureInput>(createEmptyInput());
   const keysRef = useRef<Set<string>>(new Set());
   const pointerScreenRef = useRef<{ x: number; y: number; down: boolean }>({ x: 640, y: 360, down: false });
-  const touchInputRef = useRef<{
-    activeMove: boolean;
-    activeAim: boolean;
-    throttle: number;
-    steer: number;
-    aimDx: number;
-    aimDy: number;
-    fire: boolean;
-    drift: boolean;
-    turbo: boolean;
-  }>({
-    activeMove: false,
-    activeAim: false,
-    throttle: 0,
-    steer: 0,
-    aimDx: 0,
-    aimDy: 0,
-    fire: false,
-    drift: false,
-    turbo: false,
-  });
+  const touchInputRef = useRef<TouchControlState>(createEmptyTouchState());
 
   const showTouchControls =
     progress.touchMode === 'on' || (progress.touchMode === 'auto' && isTouchOrNarrow);
 
-  const syncProgress = useCallback((updater: (prev: FractureStoredProgress) => FractureStoredProgress) => {
-    setProgress((prev) => {
-      const next = updater(prev);
-      saveProgress(next);
-      return next;
-    });
-  }, []);
+  const syncProgress = useCallback(
+    (updater: (prev: FractureStoredProgress) => FractureStoredProgress) => {
+      setProgress((prev) => {
+        const next = updater(prev);
+        saveProgress(next, runtime.storage);
+        return next;
+      });
+    },
+    [runtime],
+  );
 
   const clearInputs = useCallback(() => {
     keysRef.current.clear();
     pointerScreenRef.current.down = false;
-    touchInputRef.current.activeMove = false;
-    touchInputRef.current.activeAim = false;
-    touchInputRef.current.throttle = 0;
-    touchInputRef.current.steer = 0;
-    touchInputRef.current.aimDx = 0;
-    touchInputRef.current.aimDy = 0;
-    touchInputRef.current.fire = false;
-    touchInputRef.current.drift = false;
-    touchInputRef.current.turbo = false;
+    resetTouchState(touchInputRef.current);
     inputRef.current.throttle = 0;
     inputRef.current.steer = 0;
     inputRef.current.drift = false;
@@ -175,26 +150,26 @@ export default function App() {
     inputRef.current.fire = false;
   }, []);
 
-  const copyTextWithFallback = useCallback((text: string, label: string) => {
-    setExportedCode(text);
-    const showFallback = () => {
-      const msg = `${label} listo en el campo de selección manual.`;
-      setShareNotice(msg);
-      setShareFeedback({ ok: true, text: msg });
-    };
-    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(text).then(
-        () => {
+  const copyTextWithFallback = useCallback(
+    (text: string, label: string) => {
+      setExportedCode(text);
+      const showFallback = () => {
+        const msg = `${label} listo en el campo de selección manual.`;
+        setShareNotice(msg);
+        setShareFeedback({ ok: true, text: msg });
+      };
+      void runtime.clipboard.writeText(text).then((ok) => {
+        if (ok) {
           const msg = `${label} copiado al portapapeles.`;
           setShareNotice(msg);
           setShareFeedback({ ok: true, text: msg });
-        },
-        showFallback,
-      );
-    } else {
-      showFallback();
-    }
-  }, []);
+        } else {
+          showFallback();
+        }
+      });
+    },
+    [runtime],
+  );
 
   const startExpedition = useCallback(() => {
     const sim = simRef.current!;
@@ -392,14 +367,14 @@ export default function App() {
     if (!replaySessionRef.current.hasData() || sim.expeditionMode === 'tutorial') return;
     const compiled = replaySessionRef.current.compileAndVerify(sim);
     if (!compiled) return;
-    const updated = saveReplayEntry(compiled.entry);
+    const updated = saveReplayEntry(compiled.entry, runtime.storage);
     lastSavedReplayRef.current = compiled.entry;
     setSavedReplays(updated);
     setReplayVerification(compiled.result);
     setCanSaveReplay(false);
     const code = encodeReplayCode(compiled.entry);
     setExportedCode(code);
-    setShareNotice('Replay guardado y código FR1 generado.');
+    setShareNotice('Replay guardado y código FR3 generado.');
     if (compiled.result.verified) {
       syncProgress((p) => ({
         ...p,
@@ -407,7 +382,7 @@ export default function App() {
         activeGhostId: p.activeGhostId ?? compiled.entry.id,
       }));
     }
-  }, [syncProgress]);
+  }, [runtime, syncProgress]);
 
   const handleExportLastReplayCode = useCallback(() => {
     const target = lastSavedReplayRef.current ?? savedReplays[0];
@@ -429,7 +404,7 @@ export default function App() {
       setShareFeedback({ ok: false, text: result.error });
       return false;
     }
-    const updated = saveReplayEntry(result.entry);
+    const updated = saveReplayEntry(result.entry, runtime.storage);
     setSavedReplays(updated);
     setSeedInput(result.entry.seed);
     syncProgress((p) => ({
@@ -444,29 +419,17 @@ export default function App() {
       : `Replay importado con aviso de divergencia en tick ${result.divergenceTick}.`;
     setShareFeedback({ ok: result.verified, text });
     return true;
-  }, [syncProgress]);
+  }, [runtime, syncProgress]);
 
   const handleCopySeedLink = useCallback(() => {
-    const url = buildSeedShareUrl(sanitizeSeed(seedInput));
-    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(url).then(
-        () => {
-          const msg = `Enlace de semilla ${sanitizeSeed(seedInput)} copiado.`;
-          setShareNotice(msg);
-          setShareFeedback({ ok: true, text: msg });
-        },
-        () => {
-          const msg = `Enlace listo: ${url}`;
-          setShareNotice(msg);
-          setShareFeedback({ ok: true, text: msg });
-        },
-      );
-    } else {
-      const msg = `Enlace listo: ${url}`;
+    const cleanSeed = sanitizeSeed(seedInput);
+    const url = buildSeedShareUrl(cleanSeed, runtime.lifecycle.getBaseShareUrl());
+    void runtime.clipboard.writeText(url).then((ok) => {
+      const msg = ok ? `Enlace de semilla ${cleanSeed} copiado.` : `Enlace listo: ${url}`;
       setShareNotice(msg);
       setShareFeedback({ ok: true, text: msg });
-    }
-  }, [seedInput]);
+    });
+  }, [runtime, seedInput]);
 
   const handlePlayReplay = useCallback((id: string) => {
     const entry = savedReplays.find((r) => r.id === id);
@@ -497,13 +460,13 @@ export default function App() {
   }, [syncProgress]);
 
   const handleDeleteReplay = useCallback((id: string) => {
-    const next = deleteSavedReplay(id);
+    const next = deleteSavedReplay(id, runtime.storage);
     setSavedReplays(next);
     syncProgress((p) => ({
       ...p,
       activeGhostId: p.activeGhostId === id ? null : p.activeGhostId,
     }));
-  }, [syncProgress]);
+  }, [runtime, syncProgress]);
 
   const handleToggleReplaySpeed = useCallback(() => {
     const sim = simRef.current!;
@@ -588,66 +551,28 @@ export default function App() {
     const audio = audioRef.current!;
     const unsub = sim.eventBus.on('fracture', (payload) => {
       audio.handleEvent(payload);
+      if (sim.phase === 'PLAYING' && !sim.reducedMotion) {
+        const haptic = mapEventToHaptic(payload);
+        if (haptic) runtime.haptics.trigger(haptic);
+      }
       if (sim.phase === 'REPLAY') return;
 
-      if (payload.type === 'bossDefeated') {
-        syncProgress((prev) => {
-          const nextKinds =
-            payload.bossKind && !prev.bossKindsDefeated.includes(payload.bossKind)
-              ? [...prev.bossKindsDefeated, payload.bossKind]
-              : prev.bossKindsDefeated;
-          return {
-            ...prev,
-            bossesDefeated: prev.bossesDefeated + 1,
-            bossKindsDefeated: nextKinds,
-          };
-        });
-      } else if (payload.type === 'biomeChanged' && payload.biomeId) {
-        const biomeId = payload.biomeId;
-        syncProgress((prev) => ({
-          ...prev,
-          biomesVisited: prev.biomesVisited.includes(biomeId)
-            ? prev.biomesVisited
-            : [...prev.biomesVisited, biomeId],
-        }));
-      } else if (payload.type === 'tutorialCompleted') {
-        syncProgress((prev) => ({
-          ...prev,
-          tutorialCompleted: true,
-        }));
-      } else if (payload.type === 'chainBlast' && typeof payload.count === 'number') {
-        syncProgress((prev) => ({
-          ...prev,
-          maxChainSeen: Math.max(prev.maxChainSeen, payload.count ?? 0),
-        }));
-      } else if (payload.type === 'campaignVictory') {
-        syncProgress((prev) => ({
-          ...prev,
-          campaignWins: prev.campaignWins + 1,
-          bestScore: Math.max(prev.bestScore, sim.score),
-          bestTimeSec: Math.max(prev.bestTimeSec, sim.elapsedSec),
-          bestWave: Math.max(prev.bestWave, sim.wave),
-          totalScrap: prev.totalScrap + sim.scrap,
-          runsCompleted: prev.runsCompleted + 1,
-          maxChainSeen: Math.max(prev.maxChainSeen, sim.chainDetonations),
-        }));
-      } else if (payload.type === 'gameOver' && sim.expeditionMode !== 'tutorial') {
-        syncProgress((prev) => ({
-          ...prev,
-          bestScore: Math.max(prev.bestScore, sim.score),
-          bestTimeSec: Math.max(prev.bestTimeSec, sim.elapsedSec),
-          bestWave: Math.max(prev.bestWave, sim.wave),
-          totalScrap: prev.totalScrap + sim.scrap,
-          runsCompleted: prev.runsCompleted + 1,
-          maxChainSeen: Math.max(prev.maxChainSeen, sim.chainDetonations),
-        }));
-      }
+      syncProgress((prev) =>
+        reduceProgressForEvent(prev, payload, {
+          score: sim.score,
+          elapsedSec: sim.elapsedSec,
+          wave: sim.wave,
+          scrap: sim.scrap,
+          chainDetonations: sim.chainDetonations,
+          expeditionMode: sim.expeditionMode,
+        }),
+      );
     });
 
     return () => {
       if (typeof unsub === 'function') unsub();
     };
-  }, [syncProgress]);
+  }, [runtime, syncProgress]);
 
   // Limpieza final de audio y contexto WebGL2 al desmontar la aplicación
   useEffect(() => {
@@ -713,17 +638,13 @@ export default function App() {
       }
     };
 
-    const onVisibility = () => {
-      if (document.hidden) onBlur();
-    };
+    const unsubBackground = runtime.lifecycle.onBackground(onBlur);
 
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('pointerup', onPointerUp);
-    window.addEventListener('blur', onBlur);
-    document.addEventListener('visibilitychange', onVisibility);
 
     return () => {
       window.removeEventListener('keydown', onKeyDown);
@@ -731,63 +652,60 @@ export default function App() {
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointerup', onPointerUp);
-      window.removeEventListener('blur', onBlur);
-      document.removeEventListener('visibilitychange', onVisibility);
+      unsubBackground();
     };
-  }, [activeView, clearInputs, toggleMute, togglePause]);
+  }, [activeView, clearInputs, runtime, toggleMute, togglePause]);
 
-  // Bucle principal de simulación fija a 60 Hz y renderizado Canvas
+  // Bucle principal de simulación fija a 60 Hz y renderizado Canvas (vía FractureGameLoop)
   useEffect(() => {
     if (activeView !== 'play') return;
 
-    let rafId = 0;
-    let lastTime = performance.now();
-    let accumulator = 0;
-    let hudTimer = 0;
+    const sim = simRef.current!;
+    const renderer = rendererRef.current!;
+    const audio = audioRef.current!;
 
-    const frame = (now: number) => {
-      const rawDt = Math.min((now - lastTime) / 1000, 0.05);
-      lastTime = now;
-      accumulator += rawDt;
-
-      const sim = simRef.current!;
-      const renderer = rendererRef.current!;
-      const audio = audioRef.current!;
+    const syncCurrentInput = () => {
       const canvas = canvasRef.current;
+      const cssW = canvas ? canvas.clientWidth : 1280;
+      const cssH = canvas ? canvas.clientHeight : 720;
+      const keys = keysRef.current;
+      const kbThrottle =
+        (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) -
+        (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
+      const kbSteer =
+        (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) -
+        (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
+      const pointerWorld = renderer.screenToWorld(
+        sim,
+        pointerScreenRef.current.x,
+        pointerScreenRef.current.y,
+        cssW,
+        cssH,
+      );
 
-      if (canvas) {
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        const cssW = canvas.clientWidth;
-        const cssH = canvas.clientHeight;
-        if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) {
-          canvas.width = Math.round(cssW * dpr);
-          canvas.height = Math.round(cssH * dpr);
-        }
+      fuseControlInput(inputRef.current, {
+        keyboard: {
+          throttle: kbThrottle,
+          steer: kbSteer,
+          drift: keys.has('Space'),
+          turbo: keys.has('ShiftLeft') || keys.has('ShiftRight'),
+        },
+        touch: touchInputRef.current,
+        pointerAim: {
+          worldX: pointerWorld.x,
+          worldY: pointerWorld.y,
+          down: pointerScreenRef.current.down,
+        },
+        playerX: sim.player.x,
+        playerY: sim.player.y,
+      });
+    };
 
-        // Construir input frame combinando teclado/ratón y sticks táctiles (cuantizado para determinismo de replay)
-        const keys = keysRef.current;
-        const touch = touchInputRef.current;
-        const kbThrottle = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
-        const kbSteer = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
-        const throttle = touch.activeMove
-          ? (Math.abs(touch.throttle) > 0.25 ? Math.sign(touch.throttle) : 0)
-          : kbThrottle;
-        const steer = touch.activeMove
-          ? (Math.abs(touch.steer) > 0.25 ? Math.sign(touch.steer) : 0)
-          : kbSteer;
-        const worldAim = touch.activeAim && Math.hypot(touch.aimDx, touch.aimDy) > 0.08
-          ? { x: sim.player.x + touch.aimDx * 260, y: sim.player.y + touch.aimDy * 260 }
-          : renderer.screenToWorld(sim, pointerScreenRef.current.x, pointerScreenRef.current.y, cssW, cssH);
-
-        inputRef.current.throttle = throttle;
-        inputRef.current.steer = steer;
-        inputRef.current.drift = keys.has('Space') || touch.drift;
-        inputRef.current.turbo = keys.has('ShiftLeft') || keys.has('ShiftRight') || touch.turbo;
-        inputRef.current.fire = touch.activeAim ? touch.fire : pointerScreenRef.current.down;
-        inputRef.current.aimWorldX = Math.round(worldAim.x);
-        inputRef.current.aimWorldY = Math.round(worldAim.y);
-
-        while (accumulator >= FIXED_DT) {
+    const loop = new FractureGameLoop(
+      { clock: runtime.clock, scheduler: runtime.scheduler, fixedDt: FIXED_SIM_DT },
+      {
+        onFixedStep: (dt) => {
+          syncCurrentInput();
           if (sim.phase === 'REPLAY' && replayPlayerRef.current && replayAdapterRef.current) {
             const steps = sim.replaySpeed;
             for (let s = 0; s < steps; s++) {
@@ -798,7 +716,7 @@ export default function App() {
             sim.ghostState = null;
           } else {
             const wasPlaying = sim.phase === 'PLAYING';
-            sim.step(FIXED_DT, inputRef.current);
+            sim.step(dt, inputRef.current);
             if (wasPlaying && sim.expeditionMode !== 'tutorial') {
               replaySessionRef.current.recordStep(sim, inputRef.current);
               sim.ghostState = activeGhostRef.current
@@ -806,47 +724,59 @@ export default function App() {
                 : null;
             }
           }
-          accumulator -= FIXED_DT;
-        }
+        },
+        onRender: () => {
+          syncCurrentInput();
+          const canvas = canvasRef.current;
+          if (!canvas) return;
 
-        const speedRatio = Math.min(1, Math.hypot(sim.player.vx, sim.player.vy) / Math.max(1, sim.player.chassis.maxSpeed));
-        audio.updateEngine(
-          speedRatio,
-          sim.player.isDrifting,
-          sim.player.isTurbo,
-          sim.phase === 'PLAYING' || sim.phase === 'REPLAY',
-        );
+          const dpr = Math.min(window.devicePixelRatio || 1, 2);
+          const cssW = canvas.clientWidth;
+          const cssH = canvas.clientHeight;
+          if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) {
+            canvas.width = Math.round(cssW * dpr);
+            canvas.height = Math.round(cssH * dpr);
+          }
 
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-          renderer.render(ctx, sim, cssW, cssH, inputRef.current);
-        }
+          const speedRatio = Math.min(
+            1,
+            Math.hypot(sim.player.vx, sim.player.vy) / Math.max(1, sim.player.chassis.maxSpeed),
+          );
+          audio.updateEngine(
+            speedRatio,
+            sim.player.isDrifting,
+            sim.player.isTurbo,
+            sim.phase === 'PLAYING' || sim.phase === 'REPLAY',
+          );
 
-        // Pasada WebGL2 PBR (normal map + roughness map + 12 luces dinámicas)
-        const glCanvas = glCanvasRef.current;
-        const glLight = glLightingRef.current;
-        if (pbrEnabled && glCanvas && glLight && glLight.isAvailable()) {
-          const assets = renderer.getBakedAssets(sim);
-          glLight.render(glCanvas, sim, assets, cssW, cssH, Math.min(dpr, 1.5));
-        }
-      }
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            renderer.render(ctx, sim, cssW, cssH, inputRef.current);
+          }
 
-      hudTimer += rawDt;
-      if (hudTimer >= 0.08) {
-        hudTimer = 0;
-        setHud(sim.getHudSnapshot());
-      }
+          // Pasada WebGL2 PBR (normal map + roughness map + 12 luces dinámicas)
+          const glCanvas = glCanvasRef.current;
+          const glLight = glLightingRef.current;
+          if (pbrEnabled && glCanvas && glLight && glLight.isAvailable()) {
+            const assets = renderer.getBakedAssets(sim);
+            glLight.render(glCanvas, sim, assets, cssW, cssH, Math.min(dpr, 1.5));
+          }
+        },
+        onHudTick: () => {
+          setHud(sim.getHudSnapshot());
+        },
+        onStop: () => {
+          audioRef.current?.updateEngine(0, false, false, false);
+        },
+      },
+    );
 
-      rafId = window.requestAnimationFrame(frame);
-    };
-
-    rafId = window.requestAnimationFrame(frame);
+    loop.start();
     return () => {
-      window.cancelAnimationFrame(rafId);
-      audioRef.current?.updateEngine(0, false, false, false);
+      loop.stop();
     };
-  }, [activeView, pbrEnabled]);
+  }, [activeView, pbrEnabled, runtime]);
 
   const handleSelectChassis = useCallback((id: ChassisId) => {
     syncProgress((p) => ({ ...p, selectedChassis: id }));

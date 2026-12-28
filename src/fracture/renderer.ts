@@ -1,4 +1,11 @@
 import { FrameTimeMeter, drawTrailRibbon } from '@arcadekernel/renderer-canvas';
+import { computeAdaptiveViewScale, screenToWorldPoint } from './cameraMath';
+import {
+  drawBossArmorDetails,
+  drawDetailedEnemyBody,
+  drawDetailedEnemyHealthBar,
+  drawDetailedEnemyTelegraphs,
+} from './enemyRenderer';
 import { FRACTURE_PALETTE } from './palette';
 import {
   SUN_DIR_X,
@@ -8,7 +15,7 @@ import {
   type FracturePuddle,
 } from './proceduralTextures';
 import { ARENA_HEIGHT, ARENA_WIDTH, type FractureSimulation } from './simulation';
-import { hashSeedToUint32 } from './storage';
+import { hashSeedToUint32 } from './seed';
 import {
   createVoronoiCrater,
   createVoronoiShards,
@@ -87,14 +94,7 @@ function strokeTurretWeaponOutline(ctx: CanvasRenderingContext2D, weaponId: Weap
   }
 }
 
-/**
- * Escala de cámara adaptativa compartida entre Canvas 2D, screenToWorld,
- * indicadores fuera de pantalla y el shader PBR WebGL2 (FR-012).
- */
-export function computeAdaptiveViewScale(viewW: number, viewH: number): number {
-  const minRatio = Math.min(viewW / 1080, viewH / 640);
-  return Math.max(0.58, Math.min(1, minRatio));
-}
+export { computeAdaptiveViewScale };
 
 /**
  * Renderizador Canvas 2D solarizado industrial de FRACTURE (Etapa 1).
@@ -124,6 +124,16 @@ export class FractureCanvasRenderer {
   private lastSeenSector = -1;
   private lastSeenSeed = '';
   private lastRenderMs = 0;
+  private readonly nowFn: () => number;
+
+  constructor(nowFn?: () => number) {
+    this.nowFn =
+      nowFn ??
+      (() =>
+        typeof globalThis !== 'undefined' && typeof globalThis.performance?.now === 'function'
+          ? globalThis.performance.now()
+          : Date.now());
+  }
 
   private ensureBaked(sim: FractureSimulation): BakedArenaAssets {
     const sig = `${sim.seedString}:${sim.biomeId}:${sim.obstacles.length}:${sim.obstacles[0]?.x ?? 0}`;
@@ -334,11 +344,7 @@ export class FractureCanvasRenderer {
     viewW: number,
     viewH: number,
   ): { x: number; y: number } {
-    const scale = computeAdaptiveViewScale(viewW, viewH);
-    return {
-      x: (screenX - viewW / 2) / scale + sim.camera.x,
-      y: (screenY - viewH / 2) / scale + sim.camera.y,
-    };
+    return screenToWorldPoint(sim.camera, screenX, screenY, viewW, viewH);
   }
 
   private getBlastLightBounce(sim: FractureSimulation, x: number, y: number): number {
@@ -362,7 +368,7 @@ export class FractureCanvasRenderer {
     height: number,
     input: FractureInput,
   ): void {
-    const startMs = performance.now();
+    const startMs = this.nowFn();
     const dt = this.lastRenderMs > 0 ? Math.min(0.05, Math.max(0.001, (startMs - this.lastRenderMs) / 1000)) : 1 / 60;
     this.lastRenderMs = startMs;
     const assets = this.ensureBaked(sim);
@@ -474,7 +480,7 @@ export class FractureCanvasRenderer {
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, width, height);
 
-    const frameMs = Math.max(0.5, performance.now() - startMs);
+    const frameMs = Math.max(0.5, this.nowFn() - startMs);
     this.frameMeter.record(frameMs);
   }
 
@@ -879,85 +885,7 @@ export class FractureCanvasRenderer {
   }
 
   private drawEnemyTelegraphs(ctx: CanvasRenderingContext2D, sim: FractureSimulation): void {
-    for (const e of sim.enemies) {
-      if (e.state !== 'telegraph') continue;
-      const progress = 1 - Math.max(0, e.stateTimer / Math.max(0.01, e.telegraphDuration));
-
-      if (e.role === 'turret') {
-        const patternCount = sim.wave >= 3 ? 3 : sim.wave >= 2 ? 2 : 1;
-        const pat = (e.patternIndex ?? 0) % patternCount;
-        ctx.save();
-        ctx.strokeStyle = pat === 2 ? FRACTURE_PALETTE.amberHot : FRACTURE_PALETTE.amber;
-        ctx.lineWidth = (pat === 2 ? 2.2 : 1.5) + progress * 3;
-        ctx.setLineDash(pat === 2 ? [18, 6] : [12, 8]);
-        const guideOffsets = pat === 1 ? [-0.22, 0, 0.22] : pat === 2 ? [-0.035, 0.035] : [0];
-        for (const off of guideOffsets) {
-          const ang = e.telegraphAngle + off;
-          ctx.beginPath();
-          ctx.moveTo(e.x, e.y);
-          ctx.lineTo(e.x + Math.cos(ang) * 720, e.y + Math.sin(ang) * 720);
-          ctx.stroke();
-        }
-        ctx.setLineDash([]);
-        ctx.restore();
-      } else if (e.role === 'rammer') {
-        ctx.save();
-        ctx.translate(e.x, e.y);
-        ctx.rotate(e.telegraphAngle);
-        ctx.fillStyle = FRACTURE_PALETTE.telegraphFill;
-        ctx.fillRect(0, -e.radius, 340, e.radius * 2);
-        ctx.strokeStyle = FRACTURE_PALETTE.telegraphStroke;
-        ctx.lineWidth = 2;
-        ctx.strokeRect(0, -e.radius, 340, e.radius * 2);
-        ctx.fillStyle = FRACTURE_PALETTE.amber;
-        for (let k = 0; k < 3; k++) {
-          const ox = 70 + k * 90;
-          ctx.beginPath();
-          ctx.moveTo(ox + 22, 0);
-          ctx.lineTo(ox, -10);
-          ctx.lineTo(ox, 10);
-          ctx.closePath();
-          ctx.fill();
-        }
-        ctx.restore();
-      } else if (e.role === 'artillery') {
-        ctx.save();
-        ctx.fillStyle = FRACTURE_PALETTE.dangerFill;
-        ctx.beginPath();
-        ctx.arc(e.targetX, e.targetY, 78, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = FRACTURE_PALETTE.amber;
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(e.targetX, e.targetY, 78 * progress, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(e.targetX, e.targetY, 78, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
-      } else if (e.role === 'miner') {
-        ctx.save();
-        ctx.strokeStyle = FRACTURE_PALETTE.amber;
-        ctx.lineWidth = 1.8;
-        ctx.setLineDash([4, 4]);
-        ctx.beginPath();
-        ctx.arc(e.x, e.y, e.radius + 10 + progress * 10, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.restore();
-      } else if (e.role === 'shield') {
-        ctx.save();
-        ctx.translate(e.x, e.y);
-        ctx.rotate(e.telegraphAngle);
-        ctx.strokeStyle = FRACTURE_PALETTE.amberHot;
-        ctx.lineWidth = 3;
-        const arc = (e.shieldArc ?? 1.2) * 0.5;
-        ctx.beginPath();
-        ctx.arc(0, 0, e.radius + 12, -arc, arc);
-        ctx.stroke();
-        ctx.restore();
-      }
-    }
+    drawDetailedEnemyTelegraphs(ctx, sim.enemies, sim.tickCount, sim.wave);
   }
 
   private drawEnemies(ctx: CanvasRenderingContext2D, sim: FractureSimulation): void {
@@ -1001,201 +929,10 @@ export class FractureCanvasRenderer {
     ctx.save();
     ctx.translate(e.x, e.y);
     ctx.rotate(e.angle);
-
-    const bodyColor =
-      e.hitFlash > 0
-        ? FRACTURE_PALETTE.amberHot
-        : e.role === 'turret'
-          ? FRACTURE_PALETTE.enemyHeavy
-          : FRACTURE_PALETTE.enemyBody;
-
-    ctx.fillStyle = bodyColor;
-    ctx.strokeStyle = bounce > 0.15 ? FRACTURE_PALETTE.amber : FRACTURE_PALETTE.inkDark;
-    ctx.lineWidth = 2.4;
-
-    if (e.role === 'drone') {
-      // Ala delta compacta con cola abierta y muescas de propulsor
-      ctx.beginPath();
-      ctx.moveTo(e.radius + 3, 0);
-      ctx.lineTo(-e.radius * 0.25, -e.radius * 0.92);
-      ctx.lineTo(-e.radius * 1.05, -e.radius * 0.62);
-      ctx.lineTo(-e.radius * 0.55, -e.radius * 0.22);
-      ctx.lineTo(-e.radius * 0.72, 0);
-      ctx.lineTo(-e.radius * 0.55, e.radius * 0.22);
-      ctx.lineTo(-e.radius * 1.05, e.radius * 0.62);
-      ctx.lineTo(-e.radius * 0.25, e.radius * 0.92);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      // Fresnel rim light del dron
-      ctx.strokeStyle = waveTier >= 2 ? FRACTURE_PALETTE.amberHot : 'rgba(253, 230, 138, 0.55)';
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.moveTo(e.radius + 2, 0);
-      ctx.lineTo(-e.radius * 0.25, -e.radius * 0.86);
-      ctx.stroke();
-      // Núcleo visor
-      ctx.fillStyle = FRACTURE_PALETTE.enemyAccent;
-      ctx.fillRect(-2, -3, 7, 6);
-      if (waveTier >= 1) {
-        ctx.fillStyle = FRACTURE_PALETTE.amber;
-        ctx.fillRect(-e.radius * 0.65, -e.radius * 0.55, 5, 2.2);
-        ctx.fillRect(-e.radius * 0.65, e.radius * 0.55 - 2.2, 5, 2.2);
-      }
-    } else if (e.role === 'turret') {
-      ctx.fillRect(-e.radius, -e.radius, e.radius * 2, e.radius * 2);
-      ctx.strokeRect(-e.radius, -e.radius, e.radius * 2, e.radius * 2);
-      ctx.strokeStyle = waveTier >= 2 ? FRACTURE_PALETTE.amberHot : 'rgba(253, 230, 138, 0.45)';
-      ctx.lineWidth = 1.6;
-      ctx.strokeRect(-e.radius + 2, -e.radius + 2, e.radius * 2 - 4, e.radius * 2 - 4);
-      // Remaches de esquina por escalado de oleada
-      if (waveTier >= 1) {
-        ctx.fillStyle = '#E2E8F0';
-        const rv = e.radius - 5;
-        ctx.fillRect(-rv - 1, -rv - 1, 3, 3);
-        ctx.fillRect(rv - 2, -rv - 1, 3, 3);
-        ctx.fillRect(-rv - 1, rv - 2, 3, 3);
-        ctx.fillRect(rv - 2, rv - 2, 3, 3);
-      }
-      ctx.fillStyle = FRACTURE_PALETTE.amber;
-      ctx.fillRect(2, -7.5, e.radius + 11, 5);
-      ctx.fillRect(2, 2.5, e.radius + 11, 5);
-      // Núcleo térmico SSS
-      const coreGlow = ctx.createRadialGradient(0, 0, 1, 0, 0, 14);
-      coreGlow.addColorStop(0, e.state === 'telegraph' ? FRACTURE_PALETTE.amberHot : FRACTURE_PALETTE.amber);
-      coreGlow.addColorStop(1, 'rgba(234, 88, 12, 0)');
-      ctx.fillStyle = coreGlow;
-      ctx.beginPath();
-      ctx.arc(0, 0, 14, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = e.state === 'telegraph' ? FRACTURE_PALETTE.amberHot : FRACTURE_PALETTE.rust;
-      ctx.beginPath();
-      ctx.arc(0, 0, 6.5, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (e.role === 'rammer') {
-      // Ariete hidráulico alargado con pala frontal y pistones laterales
-      ctx.fillStyle = '#2B2521';
-      ctx.fillRect(-e.radius * 0.65, -e.radius * 0.98, e.radius * 1.1, 4.5);
-      ctx.fillRect(-e.radius * 0.65, e.radius * 0.98 - 4.5, e.radius * 1.1, 4.5);
-      ctx.fillStyle = bodyColor;
-      ctx.beginPath();
-      ctx.moveTo(e.radius + 11, 0);
-      ctx.lineTo(e.radius * 0.32, -e.radius * 0.88);
-      ctx.lineTo(-e.radius * 1.05, -e.radius * 0.72);
-      ctx.lineTo(-e.radius * 1.15, -e.radius * 0.28);
-      ctx.lineTo(-e.radius * 0.92, 0);
-      ctx.lineTo(-e.radius * 1.15, e.radius * 0.28);
-      ctx.lineTo(-e.radius * 1.05, e.radius * 0.72);
-      ctx.lineTo(e.radius * 0.32, e.radius * 0.88);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      // Pala / ariete frontal en ángulo
-      ctx.strokeStyle = e.state === 'attack' ? FRACTURE_PALETTE.amberHot : 'rgba(253, 230, 138, 0.58)';
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      ctx.moveTo(e.radius + 10, 0);
-      ctx.lineTo(e.radius * 0.34, -e.radius * 0.82);
-      ctx.stroke();
-      ctx.fillStyle = e.state === 'attack' ? FRACTURE_PALETTE.amberHot : FRACTURE_PALETTE.rust;
-      ctx.fillRect(4, -9, 7, 18);
-      if (waveTier >= 1) {
-        ctx.fillStyle = FRACTURE_PALETTE.amber;
-        ctx.fillRect(-e.radius * 0.55, -5, 6, 10);
-      }
-    } else if (e.role === 'miner') {
-      // Chasis hexagonal industrial con bahía de minas ámbar
-      ctx.beginPath();
-      for (let k = 0; k < 6; k++) {
-        const a = (Math.PI * 2 * k) / 6;
-        const px = Math.cos(a) * e.radius;
-        const py = Math.sin(a) * e.radius;
-        if (k === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      }
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      // Anillo interior y núcleo de mina
-      ctx.strokeStyle = waveTier >= 2 ? FRACTURE_PALETTE.amberHot : 'rgba(253, 230, 138, 0.48)';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.arc(0, 0, e.radius * 0.58, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.fillStyle = e.state === 'telegraph' ? FRACTURE_PALETTE.amberHot : FRACTURE_PALETTE.rust;
-      ctx.beginPath();
-      ctx.arc(0, 0, 5.5, 0, Math.PI * 2);
-      ctx.fill();
-      // Pequeñas compuertas traseras
-      ctx.fillStyle = FRACTURE_PALETTE.amber;
-      ctx.fillRect(-e.radius - 2, -6, 6, 12);
-    } else if (e.role === 'shield') {
-      // Plataforma acorazada con escudo frontal grueso direccional
-      ctx.fillStyle = e.hitFlash > 0 ? FRACTURE_PALETTE.amberHot : FRACTURE_PALETTE.enemyHeavy;
-      ctx.beginPath();
-      ctx.moveTo(e.radius * 0.9, -e.radius * 0.85);
-      ctx.lineTo(e.radius * 0.9, e.radius * 0.85);
-      ctx.lineTo(-e.radius, e.radius * 0.62);
-      ctx.lineTo(-e.radius, -e.radius * 0.62);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      // Núcleo vulnerable trasero (señal visual clara de flanqueo)
-      ctx.fillStyle = FRACTURE_PALETTE.cyan;
-      ctx.fillRect(-e.radius - 1, -5, 5, 10);
-      // Arco metálico de escudo frontal que deflecta disparos frontales
-      const halfArc = (e.shieldArc ?? 1.25) * 0.5;
-      ctx.strokeStyle = FRACTURE_PALETTE.inkDark;
-      ctx.lineWidth = 8.5;
-      ctx.beginPath();
-      ctx.arc(0, 0, e.radius + 6, -halfArc, halfArc);
-      ctx.stroke();
-      ctx.strokeStyle = e.state === 'telegraph' ? FRACTURE_PALETTE.amberHot : waveTier >= 2 ? FRACTURE_PALETTE.amber : '#E2E8F0';
-      ctx.lineWidth = 4.5;
-      ctx.beginPath();
-      ctx.arc(0, 0, e.radius + 6, -halfArc, halfArc);
-      ctx.stroke();
-      // Franja de advertencia en el centro del escudo
-      ctx.fillStyle = FRACTURE_PALETTE.amber;
-      ctx.fillRect(e.radius + 2, -4, 6, 8);
-    } else {
-      // Artillería: base circular blindada con tambor mortero pesado
-      ctx.beginPath();
-      ctx.arc(0, 0, e.radius, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.strokeStyle = waveTier >= 2 ? FRACTURE_PALETTE.amberHot : 'rgba(253, 230, 138, 0.48)';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.arc(0, 0, e.radius - 2, Math.PI * 0.85, Math.PI * 1.6);
-      ctx.stroke();
-      ctx.fillStyle = '#2B2521';
-      ctx.fillRect(-8, -8, 21, 16);
-      ctx.strokeRect(-8, -8, 21, 16);
-      ctx.fillStyle = FRACTURE_PALETTE.amber;
-      ctx.fillRect(8, -6, 6, 12);
-    }
-
-    // Galón discreto de rango por oleada en hostiles veteranos (tier >= 2)
-    if (waveTier >= 2) {
-      ctx.strokeStyle = FRACTURE_PALETTE.amberHot;
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.moveTo(-4, -e.radius + 5);
-      ctx.lineTo(1, -e.radius + 8);
-      ctx.lineTo(6, -e.radius + 5);
-      ctx.stroke();
-    }
+    drawDetailedEnemyBody(ctx, e, sim.tickCount, waveTier, bounce, sim.reducedMotion);
     ctx.restore();
 
-    if (e.hp < e.maxHp) {
-      const bw = 34;
-      const ratio = Math.max(0, e.hp / e.maxHp);
-      ctx.fillStyle = FRACTURE_PALETTE.inkDark;
-      ctx.fillRect(e.x - bw / 2, e.y - e.radius - 12, bw, 5);
-      ctx.fillStyle = FRACTURE_PALETTE.amber;
-      ctx.fillRect(e.x - bw / 2 + 1, e.y - e.radius - 11, (bw - 2) * ratio, 3);
-    }
+    drawDetailedEnemyHealthBar(ctx, e, waveTier);
   }
 
   private drawBoss(ctx: CanvasRenderingContext2D, sim: FractureSimulation): void {
@@ -1376,6 +1113,9 @@ export class FractureCanvasRenderer {
     ctx.beginPath();
     ctx.arc(0, 0, b.radius - 3, Math.PI * 0.82, Math.PI * 1.65);
     ctx.stroke();
+
+    // Detalles mecánicos de blindaje interior, costillas, remaches y ventilaciones
+    drawBossArmorDetails(ctx, b, sides, isVoltaic, isSlag);
 
     // Daño estructural progresivo por fase: grietas incandescentes y placas desprendidas
     if (b.phase >= 2) {

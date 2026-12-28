@@ -8,9 +8,15 @@ import {
   type WorldSnapshot,
 } from '@arcadekernel/core';
 import { z } from 'zod';
+import { fromBase64Url, toBase64Url } from './encoding';
 import { sanitizeMutatorIds } from './mutators';
+import {
+  createWebLocalStorageAdapter,
+  type AsyncKeyValueStorage,
+  type SyncKeyValueStorage,
+} from './platform';
+import { hashSeedToUint32 } from './seed';
 import { FractureSimulation, type FractureSimulationOptions } from './simulation';
-import { hashSeedToUint32 } from './storage';
 import type {
   ChassisId,
   ExpeditionMode,
@@ -21,12 +27,20 @@ import type {
   WeaponId,
 } from './types';
 
-const REPLAY_STORAGE_KEY = 'fracture_arcadekernel_replays_v1';
+export const REPLAY_STORAGE_KEY = 'fracture_arcadekernel_replays_v1';
 const MAX_SAVED_REPLAYS = 5;
 const GHOST_SAMPLE_INTERVAL = 3;
 const REPLAY_DT = 1 / 60;
 const MAX_REPLAY_CODE_LENGTH = 120_000;
 const REPLAY_CODE_PREFIX = 'FR3';
+
+let defaultReplayStorage: SyncKeyValueStorage | null = null;
+function getDefaultReplayStorage(): SyncKeyValueStorage {
+  if (!defaultReplayStorage) {
+    defaultReplayStorage = createWebLocalStorageAdapter();
+  }
+  return defaultReplayStorage;
+}
 
 // Bitmask compacto para CompactInputFrame.b (mitiga ECE-002 preservando [aimX, aimY] en .a)
 const BTN_FWD = 1 << 0;
@@ -75,45 +89,25 @@ function fnv1aHex(str: string): string {
   return (h >>> 0).toString(16).padStart(8, '0');
 }
 
-function toBase64Url(input: string): string {
-  if (typeof Buffer !== 'undefined') {
-    return Buffer.from(input, 'utf8')
-      .toString('base64')
-      .replace(/\+/g, '-')
-      .replace(/\//g, '_')
-      .replace(/=+$/g, '');
-  }
-  const bytes = new TextEncoder().encode(input);
-  let binary = '';
-  for (let i = 0; i < bytes.length; i++) {
-    binary += String.fromCharCode(bytes[i]);
-  }
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
-}
-
-function fromBase64Url(input: string): string {
-  const padded = input.replace(/-/g, '+').replace(/_/g, '/');
-  const padLen = (4 - (padded.length % 4)) % 4;
-  const b64 = padded + '='.repeat(padLen);
-  if (typeof Buffer !== 'undefined') {
-    return Buffer.from(b64, 'base64').toString('utf8');
-  }
-  const binary = atob(b64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return new TextDecoder().decode(bytes);
-}
-
-export function buildSeedShareUrl(seed: string): string {
+export function buildSeedShareUrl(seed: string, baseUrl?: string | null): string {
   const clean = seed.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 12) || 'FR-4026';
-  if (typeof window === 'undefined') {
+  const rawBase =
+    baseUrl !== undefined
+      ? baseUrl
+      : typeof window !== 'undefined'
+        ? window.location.href
+        : null;
+  if (!rawBase) {
     return `?seed=${encodeURIComponent(clean)}`;
   }
-  const url = new URL(window.location.href);
-  url.searchParams.set('seed', clean);
-  return url.toString();
+  try {
+    const url = new URL(rawBase);
+    url.searchParams.set('seed', clean);
+    return url.toString();
+  } catch {
+    const sep = rawBase.includes('?') ? '&' : '?';
+    return `${rawBase}${sep}seed=${encodeURIComponent(clean)}`;
+  }
 }
 
 export function encodeCompactInput(tick: number, input: FractureInput): CompactInputFrame {
@@ -622,10 +616,9 @@ export function sampleGhostAtTick(ghost: GhostSample[], tick: number): GhostSamp
   };
 }
 
-export function loadSavedReplays(): SavedReplayEntry[] {
+function parseSavedReplays(raw: string | null): SavedReplayEntry[] {
+  if (!raw) return [];
   try {
-    const raw = window.localStorage.getItem(REPLAY_STORAGE_KEY);
-    if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
     return parsed.filter(
@@ -641,16 +634,29 @@ export function loadSavedReplays(): SavedReplayEntry[] {
   }
 }
 
-export function saveReplayEntry(entry: SavedReplayEntry): SavedReplayEntry[] {
-  const existing = loadSavedReplays().filter((r) => r.id !== entry.id);
+export function loadSavedReplays(
+  storage: SyncKeyValueStorage = getDefaultReplayStorage(),
+): SavedReplayEntry[] {
+  try {
+    return parseSavedReplays(storage.getItem(REPLAY_STORAGE_KEY));
+  } catch {
+    return [];
+  }
+}
+
+export function saveReplayEntry(
+  entry: SavedReplayEntry,
+  storage: SyncKeyValueStorage = getDefaultReplayStorage(),
+): SavedReplayEntry[] {
+  const existing = loadSavedReplays(storage).filter((r) => r.id !== entry.id);
   const next = [entry, ...existing].slice(0, MAX_SAVED_REPLAYS);
   try {
-    window.localStorage.setItem(REPLAY_STORAGE_KEY, JSON.stringify(next));
+    storage.setItem(REPLAY_STORAGE_KEY, JSON.stringify(next));
   } catch {
-    // Si la cuota de localStorage es justa, guardar únicamente el más reciente
+    // Si la cuota es justa, guardar únicamente el más reciente
     try {
       const compact = [entry];
-      window.localStorage.setItem(REPLAY_STORAGE_KEY, JSON.stringify(compact));
+      storage.setItem(REPLAY_STORAGE_KEY, JSON.stringify(compact));
       return compact;
     } catch {
       return existing;
@@ -659,10 +665,57 @@ export function saveReplayEntry(entry: SavedReplayEntry): SavedReplayEntry[] {
   return next;
 }
 
-export function deleteSavedReplay(id: string): SavedReplayEntry[] {
-  const next = loadSavedReplays().filter((r) => r.id !== id);
+export function deleteSavedReplay(
+  id: string,
+  storage: SyncKeyValueStorage = getDefaultReplayStorage(),
+): SavedReplayEntry[] {
+  const next = loadSavedReplays(storage).filter((r) => r.id !== id);
   try {
-    window.localStorage.setItem(REPLAY_STORAGE_KEY, JSON.stringify(next));
+    storage.setItem(REPLAY_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignorar fallo de escritura
+  }
+  return next;
+}
+
+/** Variantes asíncronas listas para AsyncStorage en Expo / React Native. */
+export async function loadSavedReplaysAsync(
+  storage: AsyncKeyValueStorage,
+): Promise<SavedReplayEntry[]> {
+  try {
+    return parseSavedReplays(await storage.getItem(REPLAY_STORAGE_KEY));
+  } catch {
+    return [];
+  }
+}
+
+export async function saveReplayEntryAsync(
+  entry: SavedReplayEntry,
+  storage: AsyncKeyValueStorage,
+): Promise<SavedReplayEntry[]> {
+  const existing = (await loadSavedReplaysAsync(storage)).filter((r) => r.id !== entry.id);
+  const next = [entry, ...existing].slice(0, MAX_SAVED_REPLAYS);
+  try {
+    await storage.setItem(REPLAY_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    try {
+      const compact = [entry];
+      await storage.setItem(REPLAY_STORAGE_KEY, JSON.stringify(compact));
+      return compact;
+    } catch {
+      return existing;
+    }
+  }
+  return next;
+}
+
+export async function deleteSavedReplayAsync(
+  id: string,
+  storage: AsyncKeyValueStorage,
+): Promise<SavedReplayEntry[]> {
+  const next = (await loadSavedReplaysAsync(storage)).filter((r) => r.id !== id);
+  try {
+    await storage.setItem(REPLAY_STORAGE_KEY, JSON.stringify(next));
   } catch {
     // Ignorar fallo de escritura
   }

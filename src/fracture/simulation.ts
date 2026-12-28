@@ -19,7 +19,7 @@ import {
 import { getBiomeForSector, type BiomeId } from './biomes';
 import { computeScoreMultiplier, sanitizeMutatorIds } from './mutators';
 import { FRACTURE_PALETTE } from './palette';
-import { hashSeedToUint32 } from './storage';
+import { hashSeedToUint32 } from './seed';
 import {
   CAMPAIGN_FINAL_SECTOR,
   type BossKind,
