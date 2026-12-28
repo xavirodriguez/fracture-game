@@ -38,17 +38,19 @@ import {
 | `src/fracture/gameLoop.ts` | `FractureGameLoop` (paso fijo 60 Hz con acumulador acotado) | Ninguna |
 | `src/fracture/cameraMath.ts` | `computeAdaptiveViewScale`, `screenToWorldPoint`, `worldToScreenPoint` | Ninguna |
 | `src/fracture/trailParity.ts` | `buildTrailRibbonGeometry` (polígonos de estelas listos para Skia) | Ninguna |
-| `src/fracture/audioRecipes.ts` | `FRACTURE_RECIPES`, `buildRecipeSummaries`, `mapEventToSoundCue`, `FractureAudioSink` | Ninguna |
+| `src/fracture/audioCues.ts` | `FRACTURE_SOUND_IDS`, `mapEventToSoundCue`, `FractureAudioSink` (sin `wavefile`) | Ninguna |
+| `src/fracture/audioRecipes.ts` | `FRACTURE_RECIPES`, `buildRecipeSummaries` (solo Web y build de `.wav` en Node) | Arrastra `wavefile` |
 | `src/fracture/voronoi.ts` | Fracturas, cráteres y metralla determinista | Ninguna |
 
 ## 2. Módulos que requieren reemplazo nativo en Android
 
-Solo existen **4 archivos específicos de web** (excluidos de `headless.ts`):
+Existen **5 archivos específicos de web** (excluidos de `headless.ts`), además de `audioRecipes.ts` para evitar `wavefile` en Hermes:
 
 1. `src/fracture/renderer.ts` -> Renderizador `@shopify/react-native-skia` usando `computeAdaptiveViewScale` y `buildTrailRibbonGeometry`.
-2. `src/fracture/proceduralTextures.ts` -> `Skia.Surface.MakeOffscreen` (o assets PNG cacheados por bioma).
-3. `src/fracture/webglLighting.ts` -> Opcional en Android (shaders SkSL con `Skia.RuntimeEffect` para viñeta/glow o desactivable en gama baja).
-4. `src/fracture/audio.ts` -> Implementación de `FractureAudioSink` con `expo-audio` (o `expo-av`) reproduciendo `.wav`/`.ogg` pre-renderizados a partir de `FRACTURE_RECIPES` y enrutados mediante `mapEventToSoundCue`.
+2. `src/fracture/enemyRenderer.ts` -> Primitivas Skia para enemigos y jefes (extraído de Canvas 2D).
+3. `src/fracture/proceduralTextures.ts` -> `Skia.Surface.MakeOffscreen` (o assets PNG cacheados por bioma).
+4. `src/fracture/webglLighting.ts` -> Opcional en Android (shaders SkSL con `Skia.RuntimeEffect` para viñeta/glow o desactivable en gama baja).
+5. `src/fracture/audio.ts` -> Implementación de `FractureAudioSink` con `expo-audio` reproduciendo los `.wav` pre-renderizados desde `FRACTURE_RECIPES` (`scripts/generate-audio-assets.ts`) y enrutados mediante `mapEventToSoundCue`.
 
 ## 3. Adaptadores recomendados para Expo SDK
 

@@ -3,7 +3,8 @@
  * Diseñado para importarse directamente desde React Native / Expo (motor Hermes),
  * Node.js o un paquete compartido en monorepo (p. ej. packages/fracture-core).
  *
- * Excluye explícitamente: renderer.ts, proceduralTextures.ts, webglLighting.ts y audio.ts.
+ * Excluye explícitamente: renderer.ts, enemyRenderer.ts, proceduralTextures.ts,
+ * webglLighting.ts, audio.ts y audioRecipes.ts (que arrastra `wavefile`).
  */
 
 export * from './types';
@@ -16,7 +17,7 @@ export * from './cameraMath';
 export * from './trailParity';
 export * from './voronoi';
 export * from './platform';
-export * from './audioRecipes';
+export * from './audioCues';
 export * from './inputFusion';
 export * from './progressReducer';
 export * from './gameLoop';

@@ -1,0 +1,41 @@
+{
+  "expo": {
+    "name": "FRACTURE",
+    "slug": "fracture-game",
+    "version": "1.0.0",
+    "orientation": "landscape",
+    "scheme": "fracture",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0d0f12",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.arcadekernel.fracture",
+      "requireFullScreen": true
+    },
+    "android": {
+      "package": "com.arcadekernel.fracture",
+      "edgeToEdgeEnabled": true,
+      "softwareKeyboardLayoutMode": "pan",
+      "predictiveBackGestureEnabled": false,
+      "adaptiveIcon": {
+        "backgroundColor": "#0d0f12",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      }
+    },
+    "plugins": [
+      [
+        "expo-screen-orientation",
+        {
+          "initialOrientation": "LANDSCAPE"
+        }
+      ],
+      "expo-audio"
+    ],
+    "web": {
+      "favicon": "./assets/favicon.png"
+    }
+  }
+}
