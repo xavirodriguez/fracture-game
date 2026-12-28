@@ -5,7 +5,7 @@ import type {
   FractureHudSnapshot,
   ReplayVerificationResult,
 } from '../fracture/types';
-import { getChassisSpec, getWeaponSpec } from '../fracture/types';
+import { CAMPAIGN_FINAL_SECTOR, getChassisSpec, getWeaponSpec } from '../fracture/types';
 
 interface PlayViewProps {
   canvasRef: RefObject<HTMLCanvasElement | null>;
@@ -15,6 +15,8 @@ interface PlayViewProps {
   showTouchControls: boolean;
   replayVerification: ReplayVerificationResult | null;
   canSaveReplay: boolean;
+  exportedCode: string | null;
+  shareNotice: string | null;
   onTogglePbr: () => void;
   onToggleTouchControls: () => void;
   onMoveStick: (steer: number, throttle: number, active: boolean) => void;
@@ -22,12 +24,17 @@ interface PlayViewProps {
   onDriftChange: (active: boolean) => void;
   onTurboChange: (active: boolean) => void;
   onStart: () => void;
+  onStartTutorial: () => void;
+  onSkipTutorial: () => void;
+  onContinueEndless: () => void;
   onResume: () => void;
   onOpenGarage: () => void;
   onToggleMute: () => void;
   onTogglePause: () => void;
   onSelectRoute: (choiceId: string) => void;
   onSaveReplay: () => void;
+  onExportLastReplayCode: () => void;
+  onCopySeedLink: () => void;
   onToggleReplaySpeed: () => void;
   onExitReplay: () => void;
 }
@@ -46,6 +53,8 @@ export function PlayView({
   showTouchControls,
   replayVerification,
   canSaveReplay,
+  exportedCode,
+  shareNotice,
   onTogglePbr,
   onToggleTouchControls,
   onMoveStick,
@@ -53,12 +62,17 @@ export function PlayView({
   onDriftChange,
   onTurboChange,
   onStart,
+  onStartTutorial,
+  onSkipTutorial,
+  onContinueEndless,
   onResume,
   onOpenGarage,
   onToggleMute,
   onTogglePause,
   onSelectRoute,
   onSaveReplay,
+  onExportLastReplayCode,
+  onCopySeedLink,
   onToggleReplaySpeed,
   onExitReplay,
 }: PlayViewProps) {
@@ -66,6 +80,12 @@ export function PlayView({
   const weapon = getWeaponSpec(hud.weaponId);
   const hpPct = Math.max(0, Math.min(100, (hud.hp / hud.maxHp) * 100));
   const turboPct = Math.max(0, Math.min(100, (hud.turbo / hud.turboMax) * 100));
+  const sectorLabel =
+    hud.expeditionMode === 'tutorial'
+      ? 'Tutorial'
+      : hud.expeditionMode === 'endless'
+        ? `Infinito · S${hud.sector}`
+        : `Sector ${hud.sector}/${CAMPAIGN_FINAL_SECTOR}`;
 
   return (
     <div className="relative flex-1 min-h-0 w-full overflow-hidden bg-[#141619]">
@@ -118,9 +138,11 @@ export function PlayView({
           </div>
 
           <div className="flex items-center gap-5 text-xs font-mono-tabular shrink-0">
-            <div>
-              <span className="text-[#7f8896] mr-1.5">Sector</span>
-              <span className="text-[#eaecef] font-semibold">{hud.sector}</span>
+            <div className="flex items-baseline gap-2">
+              <span className="text-[#eaecef] font-semibold">{sectorLabel}</span>
+              {hud.expeditionMode !== 'tutorial' && (
+                <span className="hidden xl:inline text-[#7f8896]">{hud.biomeName}</span>
+              )}
             </div>
             <div>
               <span className="text-[#7f8896] mr-1.5">Hostiles</span>
@@ -190,12 +212,13 @@ export function PlayView({
 
       {/* Barra de integridad y fase del jefe */}
       {hud.boss && (hud.phase === 'PLAYING' || hud.phase === 'PAUSED') && (
-        <div className="pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 w-[min(520px,calc(100%-2rem))] px-4 py-2 bg-[#141619]/92 border border-[#2e333c]">
+        <div className="pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 w-[min(540px,calc(100%-2rem))] px-4 py-2 bg-[#141619]/92 border border-[#2e333c]">
           <div className="flex items-baseline justify-between gap-3 text-xs mb-1.5">
             <span className="font-semibold text-[#eaecef]">
               {hud.boss.name}
               <span className="text-[#7f8896] font-normal ml-2">
                 Fase {hud.boss.phase}/3 · {hud.boss.phaseLabel}
+                {hud.boss.weakNodesAlive > 0 ? ` · ${hud.boss.weakNodesAlive} nodos` : ''}
               </span>
             </span>
             <span className={`font-mono-tabular font-semibold ${hud.boss.phase === 3 ? 'text-[#fde68a]' : 'text-[#f59e0b]'}`}>
@@ -213,8 +236,63 @@ export function PlayView({
         </div>
       )}
 
+      {/* Tarjeta compacta de tutorial interactivo (4 pasos) */}
+      {hud.phase === 'PLAYING' && hud.expeditionMode === 'tutorial' && hud.tutorialStep && (
+        <div className="absolute top-14 left-5 w-[min(360px,calc(100%-2.5rem))] bg-[#141619]/94 border border-[#22d3ee]/80 p-4 space-y-2.5 text-xs">
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="font-mono-tabular font-semibold text-[#22d3ee]">
+              {hud.tutorialStep.completed
+                ? 'Entrenamiento completado'
+                : `Tutorial ${hud.tutorialStep.index + 1}/${hud.tutorialStep.total}`}
+            </span>
+            {!hud.tutorialStep.completed && (
+              <button
+                type="button"
+                onClick={onSkipTutorial}
+                className="text-[#a7b0bd] hover:text-[#eaecef] underline underline-offset-2 cursor-pointer"
+              >
+                Omitir
+              </button>
+            )}
+          </div>
+          <div className="font-display text-xl font-bold text-[#eaecef] leading-tight">
+            {hud.tutorialStep.title}
+          </div>
+          <p className="text-[#a7b0bd] leading-relaxed">
+            {hud.tutorialStep.instruction}
+          </p>
+          <div className="h-1.5 w-full bg-[#2e333c] overflow-hidden">
+            <div
+              className="h-full bg-[#22d3ee] transition-all duration-100"
+              style={{ width: `${Math.round(hud.tutorialStep.progress * 100)}%` }}
+            />
+          </div>
+          {hud.tutorialStep.completed && (
+            <button
+              type="button"
+              onClick={onStart}
+              className="w-full py-2 bg-[#22d3ee] text-[#111317] font-semibold hover:bg-[#67e8f9] transition-colors cursor-pointer"
+            >
+              Iniciar campaña
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Aviso breve de cambio de bioma */}
+      {hud.phase === 'PLAYING' && hud.expeditionMode !== 'tutorial' && !hud.boss && hud.biomeBannerTimer > 0 && (
+        <div className="pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 px-5 py-2 bg-[#141619]/92 border border-[#22d3ee]/60 text-center space-y-0.5">
+          <div className="font-display text-lg font-bold text-[#eaecef] leading-none">
+            {hud.biomeName}
+          </div>
+          <div className="text-[11px] font-mono-tabular text-[#a7b0bd]">
+            {hud.biomeSubtitle}
+          </div>
+        </div>
+      )}
+
       {/* Aviso breve de oleada o detonación en cadena */}
-      {hud.phase === 'PLAYING' && hud.lastEventText && !hud.boss && (
+      {hud.phase === 'PLAYING' && hud.lastEventText && !hud.boss && hud.biomeBannerTimer <= 0 && hud.expeditionMode !== 'tutorial' && (
         <div className="pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 px-4 py-1.5 bg-[#141619]/92 border border-[#2e333c] text-xs font-mono-tabular text-[#eaecef]">
           {hud.lastEventText}
         </div>
@@ -271,8 +349,14 @@ export function PlayView({
           <div className="flex items-center gap-4 font-mono-tabular min-w-0">
             <span className="text-[#eaecef] font-semibold">{hud.speedKmh} km/h</span>
             <span className="text-[#7f8896]">·</span>
-            <span className={hud.isDrifting ? 'text-[#f59e0b] font-semibold' : hud.isTurbo ? 'text-[#22d3ee] font-semibold' : 'text-[#a7b0bd]'}>
-              {hud.isDrifting ? `Derrape ${hud.slipDeg}°` : hud.isTurbo ? 'Turbo activo' : 'Tracción normal'}
+            <span className={hud.isDrifting ? (hud.driftBonusActive ? 'text-[#22d3ee] font-semibold' : 'text-[#f59e0b] font-semibold') : hud.isTurbo ? 'text-[#22d3ee] font-semibold' : 'text-[#a7b0bd]'}>
+              {hud.isDrifting
+                ? hud.driftBonusActive
+                  ? `Derrape ${hud.slipDeg}° · +20% daño`
+                  : `Derrape ${hud.slipDeg}°`
+                : hud.isTurbo
+                  ? 'Turbo activo'
+                  : 'Tracción normal'}
             </span>
             <span className="hidden md:inline text-[#7f8896]">·</span>
             <span className="hidden md:inline text-[#a7b0bd] whitespace-nowrap">{chassis.name}</span>
@@ -343,14 +427,21 @@ export function PlayView({
                 onClick={onStart}
                 className="px-6 py-3 bg-[#22d3ee] text-[#111317] text-sm font-semibold hover:bg-[#67e8f9] transition-colors cursor-pointer whitespace-nowrap"
               >
-                Iniciar expedición
+                Iniciar campaña
               </button>
               <button
                 type="button"
                 onClick={onOpenGarage}
                 className="px-5 py-3 border border-[#2e333c] text-[#eaecef] text-sm font-medium hover:border-[#a7b0bd] transition-colors cursor-pointer whitespace-nowrap"
               >
-                Configurar garaje
+                Garaje
+              </button>
+              <button
+                type="button"
+                onClick={onStartTutorial}
+                className="px-4 py-3 border border-[#2e333c] text-[#a7b0bd] text-sm font-medium hover:text-[#22d3ee] hover:border-[#22d3ee] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                Tutorial
               </button>
               <button
                 type="button"
@@ -358,7 +449,7 @@ export function PlayView({
                 className="ml-auto px-3 py-3 border border-[#2e333c] text-[#a7b0bd] hover:text-[#eaecef] text-xs flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
               >
                 {hud.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-                <span>{hud.muted ? 'Audio silenciado' : 'Audio activo'}</span>
+                <span>{hud.muted ? 'Silenciado' : 'Audio'}</span>
               </button>
             </div>
 
@@ -469,7 +560,7 @@ export function PlayView({
                       </div>
                       {choice.nextIsBoss && (
                         <div className="text-xs font-mono-tabular text-[#f59e0b]">
-                          Alerta: Sector de jefe · Núcleo Dragador Mk-III
+                          Alerta: Sector de jefe · {choice.nextBossName ?? 'Jefe del sector'}
                         </div>
                       )}
                     </div>
@@ -493,13 +584,136 @@ export function PlayView({
         </div>
       )}
 
+      {/* Victoria de campaña (Sector 6) con acceso a modo infinito y replay compartible */}
+      {hud.phase === 'VICTORY' && (
+        <div className="absolute inset-0 flex items-center justify-center bg-[#141619]/80 p-6 overflow-y-auto">
+          <div className="max-w-xl w-full bg-[#1c1f24] border border-[#22d3ee] p-8 space-y-6">
+            <div className="space-y-1">
+              <p className="text-xs font-mono-tabular text-[#22d3ee]">
+                Campaña completada · {hud.biomeName} · Semilla {hud.seed}
+              </p>
+              <h2 className="font-display text-5xl font-bold text-[#eaecef]">Sector asegurado</h2>
+              <p className="text-xs sm:text-sm text-[#a7b0bd]">
+                El Soberano de Escoria Mk-V ha caído. Puedes guardar y compartir el replay verificado o continuar en modo infinito.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 py-4 border-y border-[#2e333c]">
+              <div>
+                <div className="text-xs text-[#7f8896]">Puntuación</div>
+                <div className="font-display text-3xl font-bold text-[#eaecef] tabular-nums">
+                  {hud.score.toLocaleString('es-ES')}
+                </div>
+              </div>
+              <div>
+                <div className="text-xs text-[#7f8896]">Mejor marca</div>
+                <div className="font-display text-3xl font-bold text-[#22d3ee] tabular-nums">
+                  {hud.bestScore.toLocaleString('es-ES')}
+                </div>
+              </div>
+              <div>
+                <div className="text-xs text-[#7f8896]">Tiempo total</div>
+                <div className="font-mono-tabular text-xl font-semibold text-[#eaecef]">{formatTime(hud.elapsedSec)}</div>
+              </div>
+              <div>
+                <div className="text-xs text-[#7f8896]">Desmantelados</div>
+                <div className="font-mono-tabular text-lg font-semibold text-[#eaecef]">{hud.kills}</div>
+              </div>
+              <div>
+                <div className="text-xs text-[#7f8896]">Cadenas</div>
+                <div className="font-mono-tabular text-lg font-semibold text-[#f59e0b]">{hud.chainDetonations}</div>
+              </div>
+              <div>
+                <div className="text-xs text-[#7f8896]">Chatarra</div>
+                <div className="font-mono-tabular text-lg font-semibold text-[#eaecef]">{hud.scrap}</div>
+              </div>
+            </div>
+
+            {replayVerification && (
+              <div className="space-y-2.5">
+                <div className="px-4 py-2.5 bg-[#141619] border border-[#2e333c] text-xs font-mono-tabular flex flex-wrap items-center justify-between gap-2">
+                  <span className={replayVerification.verified ? 'text-[#22d3ee] font-semibold' : 'text-[#f59e0b] font-semibold'}>
+                    {replayVerification.verified
+                      ? 'Replay verificado · 0 divergencias'
+                      : `Divergencia detectada en tick ${replayVerification.divergenceTick}`}
+                  </span>
+                  <span className="text-[#a7b0bd]">
+                    Hash {replayVerification.finalHash} · {replayVerification.totalTicks} ticks
+                  </span>
+                </div>
+                {exportedCode && (
+                  <div className="space-y-1">
+                    <label className="block text-[11px] font-mono-tabular text-[#a7b0bd]">
+                      Código portable (puedes copiarlo manualmente si el portapapeles está bloqueado)
+                    </label>
+                    <input
+                      type="text"
+                      readOnly
+                      value={exportedCode}
+                      onFocus={(e) => e.currentTarget.select()}
+                      className="w-full px-3 py-2 bg-[#141619] border border-[#2e333c] text-xs font-mono-tabular text-[#22d3ee]"
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
+            {shareNotice && (
+              <div className="text-xs font-mono-tabular text-[#22d3ee]">{shareNotice}</div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={onContinueEndless}
+                className="px-6 py-3 bg-[#22d3ee] text-[#111317] text-sm font-semibold hover:bg-[#67e8f9] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                Continuar en modo infinito
+              </button>
+              {canSaveReplay && !replayVerification && (
+                <button
+                  type="button"
+                  onClick={onSaveReplay}
+                  className="px-5 py-3 border border-[#22d3ee] text-[#22d3ee] text-sm font-medium hover:bg-[#22d3ee]/10 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  Guardar y verificar replay
+                </button>
+              )}
+              {replayVerification && (
+                <button
+                  type="button"
+                  onClick={onExportLastReplayCode}
+                  className="px-5 py-3 border border-[#22d3ee] text-[#22d3ee] text-sm font-medium hover:bg-[#22d3ee]/10 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  Copiar código
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onCopySeedLink}
+                className="px-4 py-3 border border-[#2e333c] text-[#a7b0bd] text-sm font-medium hover:text-[#eaecef] hover:border-[#a7b0bd] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                Compartir semilla
+              </button>
+              <button
+                type="button"
+                onClick={onOpenGarage}
+                className="px-5 py-3 border border-[#2e333c] text-[#eaecef] text-sm font-medium hover:border-[#a7b0bd] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                Volver al garaje
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Resumen final / Reintento */}
       {hud.phase === 'GAME_OVER' && (
-        <div className="absolute inset-0 flex items-center justify-center bg-[#141619]/78 p-6">
+        <div className="absolute inset-0 flex items-center justify-center bg-[#141619]/78 p-6 overflow-y-auto">
           <div className="max-w-lg w-full bg-[#1c1f24] border border-[#2e333c] p-8 space-y-6">
             <div className="space-y-1">
               <p className="text-xs font-mono-tabular text-[#f59e0b]">
-                Integridad agotada · Sector {hud.seed}
+                Integridad agotada · {sectorLabel} · {hud.seed}
               </p>
               <h2 className="font-display text-5xl font-bold text-[#eaecef]">Resumen de expedición</h2>
             </div>
@@ -536,16 +750,36 @@ export function PlayView({
             </div>
 
             {replayVerification && (
-              <div className="px-4 py-2.5 bg-[#141619] border border-[#2e333c] text-xs font-mono-tabular flex flex-wrap items-center justify-between gap-2">
-                <span className={replayVerification.verified ? 'text-[#22d3ee] font-semibold' : 'text-[#f59e0b] font-semibold'}>
-                  {replayVerification.verified
-                    ? 'Replay verificado · 0 divergencias'
-                    : `Divergencia detectada en tick ${replayVerification.divergenceTick}`}
-                </span>
-                <span className="text-[#a7b0bd]">
-                  Hash {replayVerification.finalHash} · {replayVerification.totalTicks} ticks
-                </span>
+              <div className="space-y-2.5">
+                <div className="px-4 py-2.5 bg-[#141619] border border-[#2e333c] text-xs font-mono-tabular flex flex-wrap items-center justify-between gap-2">
+                  <span className={replayVerification.verified ? 'text-[#22d3ee] font-semibold' : 'text-[#f59e0b] font-semibold'}>
+                    {replayVerification.verified
+                      ? 'Replay verificado · 0 divergencias'
+                      : `Divergencia detectada en tick ${replayVerification.divergenceTick}`}
+                  </span>
+                  <span className="text-[#a7b0bd]">
+                    Hash {replayVerification.finalHash} · {replayVerification.totalTicks} ticks
+                  </span>
+                </div>
+                {exportedCode && (
+                  <div className="space-y-1">
+                    <label className="block text-[11px] font-mono-tabular text-[#a7b0bd]">
+                      Código portable de replay
+                    </label>
+                    <input
+                      type="text"
+                      readOnly
+                      value={exportedCode}
+                      onFocus={(e) => e.currentTarget.select()}
+                      className="w-full px-3 py-2 bg-[#141619] border border-[#2e333c] text-xs font-mono-tabular text-[#22d3ee]"
+                    />
+                  </div>
+                )}
               </div>
+            )}
+
+            {shareNotice && (
+              <div className="text-xs font-mono-tabular text-[#22d3ee]">{shareNotice}</div>
             )}
 
             <div className="flex flex-wrap items-center gap-3">
@@ -563,6 +797,15 @@ export function PlayView({
                   className="px-5 py-3 border border-[#22d3ee] text-[#22d3ee] text-sm font-medium hover:bg-[#22d3ee]/10 transition-colors cursor-pointer whitespace-nowrap"
                 >
                   Guardar y verificar replay
+                </button>
+              )}
+              {replayVerification && (
+                <button
+                  type="button"
+                  onClick={onExportLastReplayCode}
+                  className="px-5 py-3 border border-[#22d3ee] text-[#22d3ee] text-sm font-medium hover:bg-[#22d3ee]/10 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  Copiar código
                 </button>
               )}
               <button

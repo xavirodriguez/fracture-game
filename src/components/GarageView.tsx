@@ -1,4 +1,5 @@
-import { Play, RefreshCw, Trash2 } from 'lucide-react';
+import { useState } from 'react';
+import { Copy, Link2, Play, RefreshCw, Trash2, Upload } from 'lucide-react';
 import {
   computePilotAchievements,
   computeScoreMultiplier,
@@ -22,6 +23,8 @@ interface GarageViewProps {
   savedReplays: SavedReplayEntry[];
   seed: string;
   progress: FractureStoredProgress;
+  exportedCode: string | null;
+  shareFeedback: { ok: boolean; text: string } | null;
   onSelectChassis: (id: ChassisId) => void;
   onSelectWeapon: (id: WeaponId) => void;
   onToggleMutator: (id: string) => void;
@@ -29,10 +32,14 @@ interface GarageViewProps {
   onToggleReducedMotion: () => void;
   onChangeSeed: (seed: string) => void;
   onRandomSeed: () => void;
+  onCopySeedLink: () => void;
   onPlayReplay: (id: string) => void;
+  onExportReplayCode: (id: string) => void;
+  onImportReplayCode: (raw: string) => boolean;
   onToggleGhost: (id: string) => void;
   onDeleteReplay: (id: string) => void;
   onStartExpedition: () => void;
+  onStartTutorial: () => void;
 }
 
 function ChassisBlueprint({ id }: { id: ChassisId }) {
@@ -100,6 +107,8 @@ export function GarageView({
   savedReplays,
   seed,
   progress,
+  exportedCode,
+  shareFeedback,
   onSelectChassis,
   onSelectWeapon,
   onToggleMutator,
@@ -107,11 +116,16 @@ export function GarageView({
   onToggleReducedMotion,
   onChangeSeed,
   onRandomSeed,
+  onCopySeedLink,
   onPlayReplay,
+  onExportReplayCode,
+  onImportReplayCode,
   onToggleGhost,
   onDeleteReplay,
   onStartExpedition,
+  onStartTutorial,
 }: GarageViewProps) {
+  const [importDraft, setImportDraft] = useState('');
   const mutators = getFractureMutators();
   const scoreMul = computeScoreMultiplier(activeMutators);
   const achievements = computePilotAchievements(progress);
@@ -185,7 +199,7 @@ export function GarageView({
         {/* Selección de arma */}
         <section className="space-y-4">
           <h2 className="font-display text-2xl font-semibold text-[#eaecef]">02. Arma de torreta</h2>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {WEAPON_LIST.map((w) => {
               const active = w.id === selectedWeapon;
               return (
@@ -295,19 +309,36 @@ export function GarageView({
                 <RefreshCw className="w-3.5 h-3.5" />
                 <span>Aleatoria</span>
               </button>
+              <button
+                type="button"
+                onClick={onCopySeedLink}
+                className="px-3 py-2 border border-[#2e333c] text-[#a7b0bd] hover:text-[#22d3ee] hover:border-[#22d3ee] text-xs flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Link2 className="w-3.5 h-3.5" />
+                <span>Enlace</span>
+              </button>
             </div>
             <p className="text-xs text-[#7f8896]">
               La misma semilla genera exactamente los mismos búnkeres, grietas, barriles y orden de aparición vía SeededRandom (@arcadekernel/core).
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={onStartExpedition}
-            className="px-7 py-3 bg-[#22d3ee] text-[#111317] text-sm font-semibold hover:bg-[#67e8f9] transition-colors cursor-pointer whitespace-nowrap"
-          >
-            Iniciar expedición
-          </button>
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={onStartTutorial}
+              className="px-5 py-3 border border-[#2e333c] text-[#eaecef] text-sm font-medium hover:border-[#22d3ee] hover:text-[#22d3ee] transition-colors cursor-pointer whitespace-nowrap"
+            >
+              {progress.tutorialCompleted ? 'Repetir tutorial' : 'Tutorial rápido'}
+            </button>
+            <button
+              type="button"
+              onClick={onStartExpedition}
+              className="px-7 py-3 bg-[#22d3ee] text-[#111317] text-sm font-semibold hover:bg-[#67e8f9] transition-colors cursor-pointer whitespace-nowrap"
+            >
+              Iniciar campaña
+            </button>
+          </div>
         </section>
 
         {/* Hitos persistentes de piloto */}
@@ -355,6 +386,7 @@ export function GarageView({
               {savedReplays.map((rep) => {
                 const isGhost = activeGhostId === rep.id;
                 const verified = rep.divergenceTick === -1;
+                const isLegacy = (rep.version ?? 1) < 3;
                 return (
                   <div
                     key={rep.id}
@@ -371,21 +403,43 @@ export function GarageView({
                         <span className="text-[#a7b0bd]">{rep.durationSec.toFixed(1)}s</span>
                       </div>
                       <div className="font-mono-tabular text-[#7f8896] flex flex-wrap gap-x-3">
-                        <span className={verified ? 'text-[#22d3ee]' : 'text-[#f59e0b]'}>
-                          {verified ? '0 divergencias' : `Div. tick ${rep.divergenceTick}`}
+                        <span className={isLegacy ? 'text-[#f59e0b]' : verified ? 'text-[#22d3ee]' : 'text-[#f59e0b]'}>
+                          {isLegacy
+                            ? 'Legacy v2 · Incompatible'
+                            : verified
+                              ? 'v3 · 0 divergencias'
+                              : `v3 · Div. tick ${rep.divergenceTick}`}
                         </span>
                         <span>Hash {rep.finalHash}</span>
                         <span>{rep.totalTicks} ticks</span>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
                       <button
                         type="button"
+                        disabled={isLegacy}
                         onClick={() => onPlayReplay(rep.id)}
-                        className="px-3 py-1.5 border border-[#2e333c] text-[#eaecef] hover:border-[#22d3ee] flex items-center gap-1.5 transition-colors cursor-pointer"
+                        className={`px-3 py-1.5 border flex items-center gap-1.5 transition-colors ${
+                          isLegacy
+                            ? 'border-[#2e333c] text-[#7f8896] opacity-55 cursor-not-allowed'
+                            : 'border-[#2e333c] text-[#eaecef] hover:border-[#22d3ee] cursor-pointer'
+                        }`}
                       >
                         <Play className="w-3.5 h-3.5" />
                         <span>Reproducir</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isLegacy}
+                        onClick={() => onExportReplayCode(rep.id)}
+                        className={`px-3 py-1.5 border flex items-center gap-1.5 transition-colors ${
+                          isLegacy
+                            ? 'border-[#2e333c] text-[#7f8896] opacity-55 cursor-not-allowed'
+                            : 'border-[#2e333c] text-[#a7b0bd] hover:text-[#22d3ee] hover:border-[#22d3ee] cursor-pointer'
+                        }`}
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Copiar código</span>
                       </button>
                       <button
                         type="button"
@@ -412,6 +466,59 @@ export function GarageView({
               })}
             </div>
           )}
+
+          {exportedCode && (
+            <div className="border border-[#2e333c] bg-[#141619] p-4 space-y-1.5">
+              <label className="block text-[11px] font-mono-tabular text-[#a7b0bd]">
+                Último código portable exportado (selección manual disponible)
+              </label>
+              <input
+                type="text"
+                readOnly
+                value={exportedCode}
+                onFocus={(e) => e.currentTarget.select()}
+                className="w-full px-3 py-2 bg-[#1c1f24] border border-[#2e333c] text-xs font-mono-tabular text-[#22d3ee]"
+              />
+            </div>
+          )}
+
+          <div className="border border-[#2e333c] bg-[#1c1f24] p-5 space-y-3">
+            <div className="space-y-1">
+              <label htmlFor="import-replay-code" className="block text-sm font-semibold text-[#eaecef]">
+                Importar código de replay (FR3-...)
+              </label>
+              <p className="text-xs text-[#a7b0bd]">
+                Valida el formato v3, el checksum y re-simula la partida con DivergenceDetector antes de guardarla y activar su fantasma.
+              </p>
+            </div>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <textarea
+                id="import-replay-code"
+                value={importDraft}
+                onChange={(e) => setImportDraft(e.target.value)}
+                rows={2}
+                placeholder="Pega aquí un código FR3-..."
+                className="flex-1 px-3 py-2 bg-[#141619] border border-[#2e333c] text-xs font-mono-tabular text-[#eaecef] focus:outline-none focus:border-[#22d3ee] resize-y"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  if (onImportReplayCode(importDraft)) {
+                    setImportDraft('');
+                  }
+                }}
+                className="px-4 py-2 border border-[#22d3ee] text-[#22d3ee] hover:bg-[#22d3ee]/10 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <span>Validar e importar</span>
+              </button>
+            </div>
+            {shareFeedback && (
+              <div className={`text-xs font-mono-tabular ${shareFeedback.ok ? 'text-[#22d3ee]' : 'text-[#f59e0b]'}`}>
+                {shareFeedback.text}
+              </div>
+            )}
+          </div>
         </section>
 
         {/* Compatibilidad móvil y accesibilidad (FR-012 / NFR-003) */}

@@ -1,4 +1,5 @@
 import { SeededRandom } from '@arcadekernel/core';
+import { getBiomeById, type BiomeConfig, type BiomeId } from './biomes';
 import { hashSeedToUint32 } from './storage';
 import { FRACTURE_PALETTE } from './palette';
 import { generateFracturePattern } from './voronoi';
@@ -11,11 +12,12 @@ export interface FracturePuddle {
   ry: number;
   rotation: number;
   points: Array<{ x: number; y: number }>;
-  kind: 'oil' | 'coolant';
+  kind: 'oil' | 'coolant' | 'slag' | 'brine';
 }
 
 export interface BakedArenaAssets {
   seedKey: string;
+  biomeId: BiomeId;
   arenaCanvas: HTMLCanvasElement;
   normalCanvas: HTMLCanvasElement;
   roughnessCanvas: HTMLCanvasElement;
@@ -65,7 +67,7 @@ function fbm2D(x: number, y: number, seed: number): number {
  * Genera una baldosa de ruido procedural de hormigón ocre solarizado con grano mineral
  * y microvariación de rugosidad (usada como CanvasPattern y textura de búnkeres).
  */
-function buildConcreteNoiseTile(seed: number, size: number): HTMLCanvasElement {
+function buildConcreteNoiseTile(seed: number, size: number, biome: BiomeConfig): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
@@ -74,10 +76,11 @@ function buildConcreteNoiseTile(seed: number, size: number): HTMLCanvasElement {
 
   const img = ctx.createImageData(size, size);
   const data = img.data;
+  const [br, bg, bb] = biome.floorRgb;
+  const [dr, dg, db] = biome.floorDeltaRgb;
 
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
-      // Envolver periódicamente con proyección trigonométrica simple para suavizar costuras
       const nx = x / 42;
       const ny = y / 42;
       const base = fbm2D(nx, ny, seed);
@@ -85,11 +88,10 @@ function buildConcreteNoiseTile(seed: number, size: number): HTMLCanvasElement {
       const streak = valueNoise2D(x / 88, y / 18, seed + 333) * 0.12;
       const shade = base * 0.74 + grain + streak;
 
-      // Tinte ocre industrial solarizado de baja saturación
       const delta = (shade - 0.5) * 44;
-      const r = Math.max(0, Math.min(255, Math.round(138 + delta * 1.05)));
-      const g = Math.max(0, Math.min(255, Math.round(119 + delta * 0.96)));
-      const b = Math.max(0, Math.min(255, Math.round(93 + delta * 0.8)));
+      const r = Math.max(0, Math.min(255, Math.round(br + delta * dr)));
+      const g = Math.max(0, Math.min(255, Math.round(bg + delta * dg)));
+      const b = Math.max(0, Math.min(255, Math.round(bb + delta * db)));
 
       const idx = (y * size + x) * 4;
       data[idx] = r;
@@ -106,7 +108,7 @@ function buildConcreteNoiseTile(seed: number, size: number): HTMLCanvasElement {
 /**
  * Genera una baldosa de ruido metálico/óxido para techos de búnkeres y pilares.
  */
-function buildConcreteWallTile(seed: number, size: number): HTMLCanvasElement {
+function buildConcreteWallTile(seed: number, size: number, biome: BiomeConfig): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
@@ -115,6 +117,8 @@ function buildConcreteWallTile(seed: number, size: number): HTMLCanvasElement {
 
   const img = ctx.createImageData(size, size);
   const data = img.data;
+  const [wr, wg, wb] = biome.wallRgb;
+  const [rr, rg, rb] = biome.wallRustRgb;
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const f = fbm2D(x / 20, y / 20, seed + 55);
@@ -124,9 +128,9 @@ function buildConcreteWallTile(seed: number, size: number): HTMLCanvasElement {
       const rustMix = rust > 0.68 ? (rust - 0.68) * 1.4 : 0;
 
       const idx = (y * size + x) * 4;
-      data[idx] = Math.max(0, Math.min(255, Math.round(82 + d + rustMix * 38)));
-      data[idx + 1] = Math.max(0, Math.min(255, Math.round(73 + d + rustMix * 12)));
-      data[idx + 2] = Math.max(0, Math.min(255, Math.round(64 + d - rustMix * 12)));
+      data[idx] = Math.max(0, Math.min(255, Math.round(wr + d + rustMix * rr)));
+      data[idx + 1] = Math.max(0, Math.min(255, Math.round(wg + d + rustMix * rg)));
+      data[idx + 2] = Math.max(0, Math.min(255, Math.round(wb + d + rustMix * rb)));
       data[idx + 3] = 255;
     }
   }
@@ -151,14 +155,21 @@ function pointNearObstacle(x: number, y: number, margin: number, obstacles: Frac
 /**
  * Construye charcos irregulares de aceite/refrigerante para reflexión planar selectiva.
  */
-function generatePuddles(seedString: string, width: number, height: number, obstacles: FractureObstacle[]): FracturePuddle[] {
+function generatePuddles(
+  seedString: string,
+  width: number,
+  height: number,
+  obstacles: FractureObstacle[],
+  biome: BiomeConfig,
+): FracturePuddle[] {
   const rng = new SeededRandom(hashSeedToUint32(seedString + '_PUDDLES'));
   const puddles: FracturePuddle[] = [];
+  const pKind = biome.primaryPuddleKind;
   const targets = [
-    { cx: width * 0.36, cy: height * 0.56, kind: 'oil' as const },
+    { cx: width * 0.36, cy: height * 0.56, kind: pKind },
     { cx: width * 0.64, cy: height * 0.44, kind: 'coolant' as const },
-    { cx: width * 0.5, cy: height * 0.28, kind: 'oil' as const },
-    { cx: width * 0.52, cy: height * 0.74, kind: 'oil' as const },
+    { cx: width * 0.5, cy: height * 0.28, kind: pKind },
+    { cx: width * 0.52, cy: height * 0.74, kind: pKind },
   ];
 
   for (const t of targets) {
@@ -472,7 +483,10 @@ export function bakeArenaAssets(
   width: number,
   height: number,
   obstacles: FractureObstacle[],
+  biomeId: BiomeId = 'patio_ocre',
 ): BakedArenaAssets {
+  const biome = getBiomeById(biomeId);
+  const seedKey = `${seedString}:${biome.id}`;
   const seed = hashSeedToUint32(seedString);
   const rng = new SeededRandom(seed);
   const canvas = document.createElement('canvas');
@@ -480,10 +494,11 @@ export function bakeArenaAssets(
   canvas.height = height;
   const ctx = canvas.getContext('2d');
 
-  const puddles = generatePuddles(seedString, width, height, obstacles);
+  const puddles = generatePuddles(seedString, width, height, obstacles, biome);
   if (!ctx) {
     return {
-      seedKey: seedString,
+      seedKey,
+      biomeId: biome.id,
       arenaCanvas: canvas,
       normalCanvas: document.createElement('canvas'),
       roughnessCanvas: document.createElement('canvas'),
@@ -491,8 +506,8 @@ export function bakeArenaAssets(
     };
   }
 
-  // 1. Procedural noise base (hormigón solarizado)
-  const noiseTile = buildConcreteNoiseTile(seed, 256);
+  // 1. Procedural noise base parametrizado por bioma
+  const noiseTile = buildConcreteNoiseTile(seed, 256, biome);
   const pattern = ctx.createPattern(noiseTile, 'repeat');
   ctx.fillStyle = pattern ?? FRACTURE_PALETTE.arenaBase;
   ctx.fillRect(0, 0, width, height);
@@ -524,15 +539,16 @@ export function bakeArenaAssets(
     }
   }
 
-  // 3. Bandas sutiles de polvo arrastrado por el viento (macro-ruido)
+  // 3. Bandas sutiles de polvo/ceniza/sal arrastrado por el viento (macro-ruido)
+  const [dustR, dustG, dustB] = biome.dustRgb;
   for (let i = 0; i < 16; i++) {
     const dx = rng.range(100, width - 100);
     const dy = rng.range(100, height - 100);
     const rx = rng.range(120, 280);
     const ry = rng.range(45, 110);
     const dustGrad = ctx.createRadialGradient(dx, dy, 10, dx, dy, rx);
-    dustGrad.addColorStop(0, 'rgba(204, 184, 148, 0.14)');
-    dustGrad.addColorStop(1, 'rgba(204, 184, 148, 0)');
+    dustGrad.addColorStop(0, `rgba(${dustR}, ${dustG}, ${dustB}, 0.14)`);
+    dustGrad.addColorStop(1, `rgba(${dustR}, ${dustG}, ${dustB}, 0)`);
     ctx.save();
     ctx.translate(dx, dy);
     ctx.scale(1, ry / rx);
@@ -633,18 +649,18 @@ export function bakeArenaAssets(
   }
 
   // 8. Obstáculos brutalistas con textura de ruido, óxido, bisel y Fresnel rim solar
-  const wallTile = buildConcreteWallTile(seed + 19, 128);
+  const wallTile = buildConcreteWallTile(seed + 19, 128, biome);
   const wallPattern = ctx.createPattern(wallTile, 'repeat');
 
   const greebleRng = new SeededRandom(seed ^ 0x47524542);
   for (let oi = 0; oi < obstacles.length; oi++) {
     const obs = obstacles[oi];
-    // Base inferior oscura
-    ctx.fillStyle = FRACTURE_PALETTE.wallBase;
+    // Base inferior oscura del bioma
+    ctx.fillStyle = biome.wallBaseHex;
     ctx.fillRect(obs.x, obs.y, obs.w, obs.h);
 
     // Techo texturizado
-    ctx.fillStyle = wallPattern ?? FRACTURE_PALETTE.wallTop;
+    ctx.fillStyle = wallPattern ?? biome.wallTopHex;
     ctx.fillRect(obs.x + 6, obs.y + 6, obs.w - 12, obs.h - 12);
 
     // Greebling industrial procedural (rejillas, tuberías, escotillas, remaches)
@@ -688,7 +704,7 @@ export function bakeArenaAssets(
   }
 
   // 9. Marco perimetral y señalización industrial
-  ctx.strokeStyle = FRACTURE_PALETTE.wallBase;
+  ctx.strokeStyle = biome.wallBaseHex;
   ctx.lineWidth = 34;
   ctx.strokeRect(0, 0, width, height);
 
@@ -725,7 +741,7 @@ export function bakeArenaAssets(
     puddles,
   );
 
-  return { seedKey: seedString, arenaCanvas: canvas, normalCanvas, roughnessCanvas, puddles };
+  return { seedKey, biomeId: biome.id, arenaCanvas: canvas, normalCanvas, roughnessCanvas, puddles };
 }
 
 function pointInPuddleLocal(

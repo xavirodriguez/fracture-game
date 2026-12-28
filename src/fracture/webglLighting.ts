@@ -1,3 +1,4 @@
+import { getBiomeById } from './biomes';
 import { SUN_DIR_X, SUN_DIR_Y, type BakedArenaAssets } from './proceduralTextures';
 import { computeAdaptiveViewScale } from './renderer';
 import { ARENA_HEIGHT, ARENA_WIDTH, type FractureSimulation } from './simulation';
@@ -36,24 +37,25 @@ uniform vec2 uArenaSize;
 uniform vec2 uSunDir;
 uniform float uTime;
 uniform float uReducedMotion;
+uniform vec3 uSunTint;
+uniform vec3 uHdriZenith;
+uniform vec3 uHdriHorizon;
 
 uniform int uLightCount;
 uniform vec4 uLightPosRad[${MAX_LIGHTS}];   // xy = world pos, z = radius, w = intensity
 uniform vec3 uLightColor[${MAX_LIGHTS}];    // rgb
 
-// Mapa de entorno solarizado procedural tipo HDRI (IBL para charcos y metal cepillado)
+// Mapa de entorno solarizado procedural tipo HDRI (IBL parametrizado por bioma)
 vec3 sampleProceduralHDRI(vec3 R, vec3 sunDir3) {
   float h = clamp(R.z, 0.0, 1.0);
-  vec3 zenith = vec3(0.24, 0.34, 0.44);
-  vec3 horizon = vec3(0.76, 0.62, 0.42);
-  vec3 sky = mix(horizon, zenith, pow(max(h, 0.0001), 0.55));
+  vec3 sky = mix(uHdriHorizon, uHdriZenith, pow(max(h, 0.0001), 0.55));
 
   float gantry = smoothstep(0.88, 0.96, abs(sin(R.x * 9.0 + R.y * 4.5))) * (1.0 - h * 0.7);
   sky *= mix(1.0, 0.55, gantry * 0.45);
 
   float sunAlign = max(dot(R, sunDir3), 0.0001);
-  sky += vec3(1.65, 1.38, 0.92) * pow(sunAlign, 48.0);
-  sky += vec3(0.55, 0.42, 0.24) * pow(sunAlign, 6.0);
+  sky += uSunTint * 1.62 * pow(sunAlign, 48.0);
+  sky += uSunTint * 0.52 * pow(sunAlign, 6.0);
   return sky;
 }
 
@@ -123,7 +125,7 @@ void main() {
   float anisoAy = mix(0.62, 0.44, max(metalMask, wetness * 0.7));
   float anisoSun = anisoSpecular(N, V, Ls, T, B, anisoAx, anisoAy) * max(metalMask * 0.45, wetness * 0.35);
 
-  vec3 lightAccum = vec3(0.99, 0.89, 0.68) * (max(diffSun - 0.5, 0.0) * 0.18 + isoSun * 0.30 + anisoSun * 0.38);
+  vec3 lightAccum = uSunTint * (max(diffSun - 0.5, 0.0) * 0.18 + isoSun * 0.30 + anisoSun * 0.38);
 
   // Micro-oclusión sutil derivada del heightmap (realza profundidad de grietas y juntas)
   float creviceAO = smoothstep(0.08, 0.42, h1);
@@ -132,10 +134,10 @@ void main() {
   // HDRI / IBL procedural reflejado en charcos y biseles metálicos
   vec3 ibl = sampleProceduralHDRI(R, Ls);
   float iblStrength = wetness * (0.28 + fresnel * 0.42) + metalMask * (0.09 + fresnel * 0.22);
-  vec3 iblTint = mix(vec3(1.0, 0.94, 0.84), vec3(0.45, 0.92, 1.0), isCoolant * 0.65);
+  vec3 iblTint = mix(uSunTint, vec3(0.45, 0.92, 1.0), isCoolant * 0.65);
   lightAccum += ibl * iblTint * iblStrength;
 
-  lightAccum += vec3(0.99, 0.91, 0.72) * fresnel * (0.14 + wetness * 0.26);
+  lightAccum += uSunTint * fresnel * (0.14 + wetness * 0.26);
 
   // Luces puntuales dinámicas en HDR + anisotropía + Subsurface Scattering
   for (int i = 0; i < ${MAX_LIGHTS}; i++) {
@@ -225,6 +227,9 @@ uniform float uTime;
 uniform float uReducedMotion;
 uniform vec4 uHeadlight;   // xy = world pos, z = angle, w = active intensity
 uniform vec4 uBossLaser;   // xy = world pos, z = angle, w = active intensity
+uniform vec3 uMieColor;
+uniform vec3 uRayleighColor;
+uniform vec3 uShaftColor;
 
 vec3 softFilmic(vec3 x) {
   return (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14);
@@ -263,15 +268,15 @@ void main() {
   vec2 screenPos = vec2(vUv.x * uViewport.x, (1.0 - vUv.y) * uViewport.y);
   vec2 worldPos = (screenPos - uViewport * 0.5) / uZoom + uCamera - uShake;
 
-  // 1. Atmospheric scattering cenital (Mie cálido solar + Rayleigh frío en sombra + calima en deriva)
+  // 1. Atmospheric scattering cenital parametrizado por bioma
   vec2 screenN = vec2(vUv.x, 1.0 - vUv.y);
   float sunCorner = clamp(1.0 - length(screenN - vec2(0.0, 0.0)) * 0.92, 0.0, 1.0);
   float shadowCorner = clamp(1.0 - length(screenN - vec2(1.0, 1.0)) * 1.15, 0.0, 1.0);
   float drift = uReducedMotion < 0.5 ? uTime * 14.0 : 0.0;
   float hazeNoise = noise2(worldPos * 0.0028 + vec2(drift * 0.015, drift * 0.009));
 
-  vec3 mieScatter = vec3(0.98, 0.78, 0.44) * pow(max(sunCorner, 0.0001), 2.2) * (0.09 + hazeNoise * 0.07);
-  vec3 rayleighScatter = vec3(0.20, 0.34, 0.46) * pow(max(shadowCorner, 0.0001), 2.0) * 0.06;
+  vec3 mieScatter = uMieColor * pow(max(sunCorner, 0.0001), 2.2) * (0.09 + hazeNoise * 0.07);
+  vec3 rayleighScatter = uRayleighColor * pow(max(shadowCorner, 0.0001), 2.0) * 0.06;
   vec3 atmos = mieScatter + rayleighScatter;
 
   // 2. Volumetric light shafts (rayos solares filtrados por vigas aéreas fuera de cámara)
@@ -283,7 +288,7 @@ void main() {
   float beamWave2 = sin(projPerp * 0.023 - 1.4 + uTime * 0.06) * 0.5 + 0.5;
   float shaftMask = smoothstep(0.62, 0.96, beamWave * 0.7 + beamWave2 * 0.35);
   float shaftFade = smoothstep(-250.0, 1200.0, 1600.0 - projAlong) * (0.45 + 0.55 * hazeNoise);
-  vec3 sunShafts = vec3(1.0, 0.86, 0.58) * shaftMask * shaftFade * 0.085 * motionScale;
+  vec3 sunShafts = uShaftColor * shaftMask * shaftFade * 0.085 * motionScale;
 
   // 3. Haces volumétricos de faros del vehículo y láser del jefe
   vec3 localVolumetric = vec3(0.0);
@@ -718,6 +723,9 @@ export class FractureWebGL2Lighting {
       'uSunDir',
       'uTime',
       'uReducedMotion',
+      'uSunTint',
+      'uHdriZenith',
+      'uHdriHorizon',
       'uLightCount',
       'uLightPosRad',
       'uLightColor',
@@ -738,6 +746,9 @@ export class FractureWebGL2Lighting {
       'uReducedMotion',
       'uHeadlight',
       'uBossLaser',
+      'uMieColor',
+      'uRayleighColor',
+      'uShaftColor',
     ]) {
       this.compUniforms[name] = gl.getUniformLocation(compositeProg, name);
     }
@@ -904,6 +915,8 @@ export class FractureWebGL2Lighting {
     gl.clearColor(0, 0, 0, 1);
     gl.clear(gl.COLOR_BUFFER_BIT);
 
+    const biome = getBiomeById(assets.biomeId);
+
     gl.useProgram(this.lightProg);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.normalTex);
@@ -919,6 +932,9 @@ export class FractureWebGL2Lighting {
     gl.uniform2f(this.lightUniforms.uSunDir, SUN_DIR_X, SUN_DIR_Y);
     gl.uniform1f(this.lightUniforms.uTime, sim.tickCount * 0.016);
     gl.uniform1f(this.lightUniforms.uReducedMotion, sim.reducedMotion ? 1.0 : 0.0);
+    gl.uniform3f(this.lightUniforms.uSunTint, biome.sunTint[0], biome.sunTint[1], biome.sunTint[2]);
+    gl.uniform3f(this.lightUniforms.uHdriZenith, biome.hdriZenith[0], biome.hdriZenith[1], biome.hdriZenith[2]);
+    gl.uniform3f(this.lightUniforms.uHdriHorizon, biome.hdriHorizon[0], biome.hdriHorizon[1], biome.hdriHorizon[2]);
     gl.uniform1i(this.lightUniforms.uLightCount, count);
     gl.uniform4fv(this.lightUniforms.uLightPosRad, this.lightPosRad);
     gl.uniform3fv(this.lightUniforms.uLightColor, this.lightColors);
@@ -971,6 +987,9 @@ export class FractureWebGL2Lighting {
       gl.uniform2f(this.compUniforms.uSunDir, SUN_DIR_X, SUN_DIR_Y);
       gl.uniform1f(this.compUniforms.uTime, sim.tickCount * 0.016);
       gl.uniform1f(this.compUniforms.uReducedMotion, sim.reducedMotion ? 1.0 : 0.0);
+      gl.uniform3f(this.compUniforms.uMieColor, biome.mieColor[0], biome.mieColor[1], biome.mieColor[2]);
+      gl.uniform3f(this.compUniforms.uRayleighColor, biome.rayleighColor[0], biome.rayleighColor[1], biome.rayleighColor[2]);
+      gl.uniform3f(this.compUniforms.uShaftColor, biome.shaftColor[0], biome.shaftColor[1], biome.shaftColor[2]);
 
       const headActive = sim.phase === 'PLAYING' || sim.phase === 'REPLAY' ? (p.isTurbo ? 1.35 : 0.85) : 0.0;
       gl.uniform4f(

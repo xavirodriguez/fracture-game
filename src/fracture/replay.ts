@@ -7,10 +7,13 @@ import {
   type Simulation,
   type WorldSnapshot,
 } from '@arcadekernel/core';
+import { z } from 'zod';
+import { sanitizeMutatorIds } from './mutators';
 import { FractureSimulation, type FractureSimulationOptions } from './simulation';
 import { hashSeedToUint32 } from './storage';
 import type {
   ChassisId,
+  ExpeditionMode,
   FractureInput,
   GhostSample,
   ReplayVerificationResult,
@@ -22,6 +25,8 @@ const REPLAY_STORAGE_KEY = 'fracture_arcadekernel_replays_v1';
 const MAX_SAVED_REPLAYS = 5;
 const GHOST_SAMPLE_INTERVAL = 3;
 const REPLAY_DT = 1 / 60;
+const MAX_REPLAY_CODE_LENGTH = 120_000;
+const REPLAY_CODE_PREFIX = 'FR3';
 
 // Bitmask compacto para CompactInputFrame.b (mitiga ECE-002 preservando [aimX, aimY] en .a)
 const BTN_FWD = 1 << 0;
@@ -31,6 +36,85 @@ const BTN_LEFT = 1 << 3;
 const BTN_DRIFT = 1 << 4;
 const BTN_TURBO = 1 << 5;
 const BTN_FIRE = 1 << 6;
+
+const PORTABLE_REPLAY_SCHEMA = z.object({
+  v: z.literal(3),
+  seed: z.string().min(1).max(12).regex(/^[A-Z0-9-]+$/),
+  chassisId: z.enum(['interceptor', 'siege', 'harpoon']),
+  weaponId: z.enum(['cannon', 'rail', 'mortar', 'scatter', 'tesla']),
+  expeditionMode: z.enum(['campaign', 'endless']).default('campaign'),
+  activeMutators: z.array(z.string().min(1).max(40)).max(4).default([]),
+  score: z.number().int().min(0).max(100_000_000),
+  sector: z.number().int().min(1).max(999),
+  durationSec: z.number().min(0).max(36_000),
+  totalTicks: z.number().int().min(1).max(200_000),
+  finalHash: z.string().min(1).max(32).regex(/^[a-zA-Z0-9_-]+$/),
+  routeChoicesByTick: z.record(z.string().regex(/^\d+$/), z.number().int().min(0).max(4)),
+  inputs: z
+    .array(
+      z.object({
+        t: z.number().int().min(0).max(200_000),
+        b: z.number().int().min(0).max(127),
+        a: z.tuple([z.number().int().min(-2000).max(6000), z.number().int().min(-2000).max(6000)]).optional(),
+      }),
+    )
+    .min(1)
+    .max(36_000),
+});
+
+export type ImportReplayResult =
+  | { ok: true; entry: SavedReplayEntry; verified: boolean; divergenceTick: number }
+  | { ok: false; error: string };
+
+function fnv1aHex(str: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
+
+function toBase64Url(input: string): string {
+  if (typeof Buffer !== 'undefined') {
+    return Buffer.from(input, 'utf8')
+      .toString('base64')
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/g, '');
+  }
+  const bytes = new TextEncoder().encode(input);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+function fromBase64Url(input: string): string {
+  const padded = input.replace(/-/g, '+').replace(/_/g, '/');
+  const padLen = (4 - (padded.length % 4)) % 4;
+  const b64 = padded + '='.repeat(padLen);
+  if (typeof Buffer !== 'undefined') {
+    return Buffer.from(b64, 'base64').toString('utf8');
+  }
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new TextDecoder().decode(bytes);
+}
+
+export function buildSeedShareUrl(seed: string): string {
+  const clean = seed.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 12) || 'FR-4026';
+  if (typeof window === 'undefined') {
+    return `?seed=${encodeURIComponent(clean)}`;
+  }
+  const url = new URL(window.location.href);
+  url.searchParams.set('seed', clean);
+  return url.toString();
+}
 
 export function encodeCompactInput(tick: number, input: FractureInput): CompactInputFrame {
   let b = 0;
@@ -69,6 +153,7 @@ interface InitialSnapshotMetadata {
   seed: string;
   chassisId: ChassisId;
   weaponId: WeaponId;
+  expeditionMode?: ExpeditionMode;
   activeMutators: string[];
   routeChoicesByTick: Record<string, number>;
 }
@@ -81,6 +166,7 @@ export class FractureReplayAdapter implements Simulation {
     this.sim = sim;
     this.meta = {
       ...meta,
+      expeditionMode: meta.expeditionMode === 'endless' ? 'endless' : 'campaign',
       activeMutators: [...meta.activeMutators],
       routeChoicesByTick: { ...meta.routeChoicesByTick },
     };
@@ -125,6 +211,7 @@ export class FractureReplayAdapter implements Simulation {
             seed: this.meta.seed,
             chassisId: this.meta.chassisId,
             weaponId: this.meta.weaponId,
+            expeditionMode: this.meta.expeditionMode ?? 'campaign',
             activeMutators: [...this.meta.activeMutators],
             routeChoicesByTick: { ...this.meta.routeChoicesByTick },
           },
@@ -143,6 +230,7 @@ export class FractureReplayAdapter implements Simulation {
         seed: raw.seed,
         chassisId: raw.chassisId,
         weaponId: raw.weaponId,
+        expeditionMode: raw.expeditionMode === 'endless' ? 'endless' : 'campaign',
         activeMutators: Array.isArray(raw.activeMutators) ? [...raw.activeMutators] : [],
         routeChoicesByTick: raw.routeChoicesByTick ? { ...raw.routeChoicesByTick } : {},
       };
@@ -152,6 +240,7 @@ export class FractureReplayAdapter implements Simulation {
       seed: this.meta.seed,
       chassisId: this.meta.chassisId,
       weaponId: this.meta.weaponId,
+      expeditionMode: this.meta.expeditionMode ?? 'campaign',
       activeMutators: this.meta.activeMutators,
       reducedMotion: this.sim.reducedMotion,
       muted: this.sim.muted,
@@ -178,6 +267,7 @@ export class FractureReplaySession {
       seed: options.seed,
       chassisId: options.chassisId,
       weaponId: options.weaponId,
+      expeditionMode: options.expeditionMode === 'endless' ? 'endless' : 'campaign',
       activeMutators: [...(options.activeMutators ?? [])],
       routeChoicesByTick: {},
     };
@@ -202,7 +292,7 @@ export class FractureReplaySession {
     this.recorder.recordFrame(frame);
     this.expectedHashes.push(sim.computeDeterministicHash());
 
-    if (sim.simTick % GHOST_SAMPLE_INTERVAL === 0 || sim.phase === 'GAME_OVER') {
+    if (sim.simTick % GHOST_SAMPLE_INTERVAL === 0 || sim.phase === 'GAME_OVER' || sim.phase === 'VICTORY') {
       this.ghostSamples.push({
         t: sim.simTick,
         x: Math.round(sim.player.x * 10) / 10,
@@ -211,6 +301,8 @@ export class FractureReplaySession {
         turretAngle: Math.round(sim.player.turretAngle * 1000) / 1000,
         isDrifting: sim.player.isDrifting,
         isTurbo: sim.player.isTurbo,
+        chassisId: sim.player.chassis.id,
+        weaponId: sim.player.weapon.id,
       });
     }
   }
@@ -223,8 +315,10 @@ export class FractureReplaySession {
     if (!this.started || !this.recorder || !this.meta || this.expectedHashes.length === 0) return null;
 
     const compiled = this.recorder.compileReplay();
+    const resolvedMode: ExpeditionMode = sim.expeditionMode === 'endless' ? 'endless' : 'campaign';
     const fullMeta: InitialSnapshotMetadata = {
       ...this.meta,
+      expeditionMode: resolvedMode,
       routeChoicesByTick: { ...this.routeChoicesByTick },
     };
 
@@ -248,6 +342,7 @@ export class FractureReplaySession {
       seed: fullMeta.seed,
       chassisId: fullMeta.chassisId,
       weaponId: fullMeta.weaponId,
+      expeditionMode: resolvedMode,
       activeMutators: fullMeta.activeMutators,
       reducedMotion: true,
       muted: true,
@@ -259,10 +354,12 @@ export class FractureReplaySession {
 
     const entry: SavedReplayEntry = {
       id: `rep-${Date.now()}-${finalHash}`,
+      version: 3,
       createdAt: new Date().toISOString(),
       seed: fullMeta.seed,
       chassisId: fullMeta.chassisId,
       weaponId: fullMeta.weaponId,
+      expeditionMode: resolvedMode,
       activeMutators: [...fullMeta.activeMutators],
       score: sim.score,
       sector: sim.sector,
@@ -291,6 +388,176 @@ export class FractureReplaySession {
   }
 }
 
+export function encodeReplayCode(entry: SavedReplayEntry): string {
+  const payload = {
+    v: 3 as const,
+    seed: entry.seed.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 12) || 'FR-4026',
+    chassisId: entry.chassisId,
+    weaponId: entry.weaponId,
+    expeditionMode: entry.expeditionMode === 'endless' ? ('endless' as const) : ('campaign' as const),
+    activeMutators: sanitizeMutatorIds(entry.activeMutators).slice(0, 4),
+    score: Math.max(0, Math.round(entry.score)),
+    sector: Math.max(1, Math.round(entry.sector)),
+    durationSec: Number(Math.max(0, entry.durationSec).toFixed(1)),
+    totalTicks: Math.max(1, entry.inputs.length),
+    finalHash: entry.finalHash,
+    routeChoicesByTick: entry.routeChoicesByTick ?? {},
+    inputs: entry.inputs.map((inp) => ({
+      t: Math.round(inp.t),
+      b: Math.round(inp.b) & 127,
+      ...(inp.a ? { a: [Math.round(inp.a[0]), Math.round(inp.a[1])] as [number, number] } : {}),
+    })),
+  };
+  const json = JSON.stringify(payload);
+  const body = toBase64Url(json);
+  const checksum = fnv1aHex(body);
+  return `${REPLAY_CODE_PREFIX}-${body}-${checksum}`;
+}
+
+export function importReplayCode(raw: string): ImportReplayResult {
+  const trimmed = raw.trim().replace(/\s+/g, '');
+  if (!trimmed) {
+    return { ok: false, error: 'Introduce un código de replay válido.' };
+  }
+  if (trimmed.length > MAX_REPLAY_CODE_LENGTH) {
+    return { ok: false, error: 'El código supera el tamaño máximo permitido.' };
+  }
+  if (trimmed.startsWith('FR1-')) {
+    return {
+      ok: false,
+      error: 'Este código pertenece a la versión v2 y no es compatible con la física v3.',
+    };
+  }
+  const match = trimmed.match(/^FR3-([A-Za-z0-9_-]+)-([0-9a-fA-F]{8})$/);
+  if (!match) {
+    return { ok: false, error: 'Formato inválido. El código debe ser FR3-<datos>-<checksum>.' };
+  }
+  const [, body, checksum] = match;
+  const expectedChecksum = fnv1aHex(body);
+  if (expectedChecksum !== checksum.toLowerCase()) {
+    return { ok: false, error: 'Código alterado o corrupto: el checksum no coincide.' };
+  }
+
+  let parsedJson: unknown;
+  try {
+    parsedJson = JSON.parse(fromBase64Url(body));
+  } catch {
+    return { ok: false, error: 'No se pudo decodificar la carga útil del replay.' };
+  }
+
+  if (
+    typeof parsedJson === 'object' &&
+    parsedJson !== null &&
+    (parsedJson as { v?: number }).v === 2
+  ) {
+    return {
+      ok: false,
+      error: 'Este replay pertenece a la versión v2 y no es compatible con la física v3.',
+    };
+  }
+
+  const parsed = PORTABLE_REPLAY_SCHEMA.safeParse(parsedJson);
+  if (!parsed.success) {
+    return { ok: false, error: 'El replay no cumple el esquema de validación v3.' };
+  }
+
+  const data = parsed.data;
+  const safeMutators = sanitizeMutatorIds(data.activeMutators);
+
+  // Re-simulación determinista completa para reconstruir el fantasma y verificar integridad del hash
+  const verifySim = new FractureSimulation({
+    seed: data.seed,
+    chassisId: data.chassisId,
+    weaponId: data.weaponId,
+    expeditionMode: data.expeditionMode,
+    activeMutators: safeMutators,
+    reducedMotion: true,
+    muted: true,
+  });
+  const meta: InitialSnapshotMetadata = {
+    seed: data.seed,
+    chassisId: data.chassisId,
+    weaponId: data.weaponId,
+    expeditionMode: data.expeditionMode,
+    activeMutators: safeMutators,
+    routeChoicesByTick: data.routeChoicesByTick,
+  };
+  const adapter = new FractureReplayAdapter(verifySim, meta);
+  const ghost: GhostSample[] = [];
+  const hashes: string[] = [];
+
+  adapter.restore(adapter.snapshot());
+  for (let i = 0; i < data.inputs.length; i++) {
+    const inp = data.inputs[i];
+    adapter.step(inp);
+    hashes.push(adapter.hash());
+    if (
+      verifySim.simTick % GHOST_SAMPLE_INTERVAL === 0 ||
+      verifySim.phase === 'GAME_OVER' ||
+      verifySim.phase === 'VICTORY'
+    ) {
+      ghost.push({
+        t: verifySim.simTick,
+        x: Math.round(verifySim.player.x * 10) / 10,
+        y: Math.round(verifySim.player.y * 10) / 10,
+        angle: Math.round(verifySim.player.angle * 1000) / 1000,
+        turretAngle: Math.round(verifySim.player.turretAngle * 1000) / 1000,
+        isDrifting: verifySim.player.isDrifting,
+        isTurbo: verifySim.player.isTurbo,
+        chassisId: data.chassisId,
+        weaponId: data.weaponId,
+      });
+    }
+  }
+
+  const computedFinalHash = hashes[hashes.length - 1] ?? '';
+  const hashMatches = computedFinalHash === data.finalHash;
+
+  // Ejecutar DivergenceDetector para validar consistencia de repetición
+  const detSim = new FractureSimulation({
+    seed: data.seed,
+    chassisId: data.chassisId,
+    weaponId: data.weaponId,
+    expeditionMode: data.expeditionMode,
+    activeMutators: safeMutators,
+    reducedMotion: true,
+    muted: true,
+  });
+  const detAdapter = new FractureReplayAdapter(detSim, meta);
+  const replay: Replay = {
+    version: 1,
+    game: 'fracture',
+    seed: hashSeedToUint32(data.seed),
+    initialSnapshot: detAdapter.snapshot(),
+    inputs: data.inputs,
+  };
+  const detTick = DivergenceDetector.findDivergenceTick(detAdapter, replay, hashes);
+  const divergenceTick = !hashMatches ? data.inputs.length - 1 : detTick;
+  const verified = divergenceTick === -1 && hashMatches;
+
+  const entry: SavedReplayEntry = {
+    id: `imp-${Date.now()}-${data.finalHash}`,
+    version: 3,
+    createdAt: new Date().toISOString(),
+    seed: data.seed,
+    chassisId: data.chassisId,
+    weaponId: data.weaponId,
+    expeditionMode: data.expeditionMode,
+    activeMutators: safeMutators,
+    score: verifySim.score,
+    sector: verifySim.sector,
+    durationSec: Number(verifySim.elapsedSec.toFixed(1)),
+    totalTicks: data.inputs.length,
+    finalHash: computedFinalHash,
+    divergenceTick,
+    routeChoicesByTick: { ...data.routeChoicesByTick },
+    inputs: data.inputs,
+    ghost,
+  };
+
+  return { ok: true, entry, verified, divergenceTick };
+}
+
 export function createReplayPlayer(
   entry: SavedReplayEntry,
   sim: FractureSimulation,
@@ -299,6 +566,7 @@ export function createReplayPlayer(
     seed: entry.seed,
     chassisId: entry.chassisId,
     weaponId: entry.weaponId,
+    expeditionMode: entry.expeditionMode === 'endless' ? 'endless' : 'campaign',
     activeMutators: [...entry.activeMutators],
     routeChoicesByTick: { ...entry.routeChoicesByTick },
   };
@@ -349,6 +617,8 @@ export function sampleGhostAtTick(ghost: GhostSample[], tick: number): GhostSamp
     turretAngle: lerpAngle(a.turretAngle, b.turretAngle, alpha),
     isDrifting: a.isDrifting,
     isTurbo: a.isTurbo,
+    chassisId: a.chassisId ?? b.chassisId,
+    weaponId: a.weaponId ?? b.weaponId,
   };
 }
 

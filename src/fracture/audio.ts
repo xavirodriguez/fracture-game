@@ -77,6 +77,49 @@ const FRACTURE_RECIPES: Record<string, SoundRecipe> = {
       { kind: 'tone', wave: 'sawtooth', pitch: { startHz: 95, endHz: 240, curve: 'exponential' }, level: 0.22, duration: 0.2 },
     ],
   },
+  scatter: {
+    name: 'fracture_scatter_blast',
+    category: 'combat',
+    duration: 0.2,
+    layers: [
+      { kind: 'subBoom', pitch: { startHz: 210, endHz: 52, curve: 'exponential' }, level: 0.72, duration: 0.16 },
+      { kind: 'noise', level: 0.58, duration: 0.12, filter: { type: 'lowpass', minHz: 520, maxHz: 2600, curve: 'exponential' }, envelope: { attack: 0.002, decay: 0.09, sustain: 0, release: 0.02 } },
+    ],
+  },
+  tesla: {
+    name: 'fracture_tesla_arc',
+    category: 'combat',
+    duration: 0.22,
+    layers: [
+      { kind: 'zap', pitch: { startHz: 1680, endHz: 320, curve: 'exponential' }, level: 0.58, duration: 0.17 },
+      { kind: 'noise', level: 0.28, duration: 0.14, filter: { type: 'bandpass', minHz: 1400, q: 2.2 }, envelope: { attack: 0.003, decay: 0.11, sustain: 0, release: 0.02 } },
+    ],
+  },
+  mine: {
+    name: 'fracture_mine_deploy',
+    category: 'combat',
+    duration: 0.16,
+    layers: [
+      { kind: 'tone', wave: 'triangle', pitch: { startHz: 420, endHz: 210, curve: 'exponential' }, level: 0.34, duration: 0.12, envelope: { attack: 0.004, decay: 0.09, sustain: 0, release: 0.02 } },
+    ],
+  },
+  deflect: {
+    name: 'fracture_shield_deflect',
+    category: 'combat',
+    duration: 0.14,
+    layers: [
+      { kind: 'tone', wave: 'sine', pitch: { startHz: 940, endHz: 1420, curve: 'exponential' }, level: 0.38, duration: 0.11, envelope: { attack: 0.002, decay: 0.08, sustain: 0.05, release: 0.02 } },
+    ],
+  },
+  victory: {
+    name: 'fracture_campaign_victory',
+    category: 'progression',
+    duration: 0.65,
+    layers: [
+      { kind: 'tone', wave: 'triangle', pitch: { startHz: 330, endHz: 660, curve: 'linear' }, level: 0.42, duration: 0.48, envelope: { attack: 0.02, decay: 0.18, sustain: 0.18, release: 0.1 } },
+      { kind: 'tone', wave: 'sine', pitch: { startHz: 495, endHz: 990, curve: 'linear' }, level: 0.32, duration: 0.58, envelope: { attack: 0.04, decay: 0.2, sustain: 0.2, release: 0.14 } },
+    ],
+  },
 };
 
 export interface RecipeSummary {
@@ -226,6 +269,22 @@ export class FractureAudioEngine {
         break;
       case 'bossDefeated':
         this.play('explosion', 0.8, 0.58);
+        break;
+      case 'mineDeployed':
+        this.play('mine', 0.28, 1.0);
+        break;
+      case 'shieldDeflect':
+        this.play('deflect', 0.32, 0.94 + Math.random() * 0.14);
+        break;
+      case 'driftGraze':
+        this.play('deflect', 0.28, 1.18 + Math.random() * 0.1);
+        break;
+      case 'campaignVictory':
+      case 'tutorialCompleted':
+        this.play('victory', 0.5, 1.0);
+        break;
+      case 'biomeChanged':
+        this.play('pickup', 0.36, 0.72);
         break;
       default:
         break;

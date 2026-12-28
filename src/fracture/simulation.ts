@@ -16,29 +16,38 @@ import {
   registerHitStopSystem,
   requestHitStop,
 } from '@arcadekernel/gameplay-kit';
+import { getBiomeForSector, type BiomeId } from './biomes';
 import { computeScoreMultiplier, sanitizeMutatorIds } from './mutators';
 import { FRACTURE_PALETTE } from './palette';
 import { hashSeedToUint32 } from './storage';
 import {
+  CAMPAIGN_FINAL_SECTOR,
+  type BossKind,
+  type BossWeakNode,
   type ChassisId,
   type ChassisSpec,
   type EnemyRole,
+  type ExpeditionMode,
   type FractureBarrel,
   type FractureBlastRing,
   type FractureBossState,
+  type FractureElectricZone,
   type FractureEnemy,
   type FractureEventPayload,
   type FractureFloatingText,
   type FractureHudSnapshot,
   type FractureInput,
+  type FractureMine,
   type FractureObstacle,
   type FractureParticle,
   type FracturePickup,
   type FractureProjectile,
   type GamePhase,
   type GhostSample,
+  type LightningArcFX,
   type RouteChoiceOption,
   type SectorModuleId,
+  type TutorialStepState,
   type WeaponId,
   type WeaponSpec,
   getChassisSpec,
@@ -160,6 +169,7 @@ export interface FractureSimulationOptions {
   seed: string;
   chassisId: ChassisId;
   weaponId: WeaponId;
+  expeditionMode?: ExpeditionMode;
   activeMutators?: string[];
   reducedMotion?: boolean;
   bestScore?: number;
@@ -192,6 +202,9 @@ export class FractureSimulation {
   public barrels: FractureBarrel[] = [];
   public pickups: FracturePickup[] = [];
   public enemies: FractureEnemy[] = [];
+  public mines: FractureMine[] = [];
+  public electricZones: FractureElectricZone[] = [];
+  public lightningArcs: LightningArcFX[] = [];
   public projectiles: FractureProjectile[] = [];
   public particles: FractureParticle[] = [];
   public floatingTexts: FractureFloatingText[] = [];
@@ -207,6 +220,9 @@ export class FractureSimulation {
 
   public wave = 1;
   public sector = 1;
+  public expeditionMode: ExpeditionMode = 'campaign';
+  public biomeId: BiomeId = 'patio_ocre';
+  public biomeBannerTimer = 0;
   public activeRouteName = 'Sector inicial';
   public activeModules: Array<{ id: SectorModuleId; name: string }> = [];
   public routeChoices: RouteChoiceOption[] = [];
@@ -235,14 +251,29 @@ export class FractureSimulation {
   private nextEntityId = 1;
   private wasDrifting = false;
   private wasTurbo = false;
+  public driftBonusActive = false;
+  public driftGrazes = 0;
+  private cannonShotCount = 0;
+  private scatterCycle = 0;
   private barrelRespawnTimer = 0;
   private barrelTargetCount = 12;
   private enemyMultiplier = 1;
   private hitStopFallbackTimer = 0;
   private demoAngle = 0;
 
+  // Estado del tutorial interactivo de 4 pasos (solo activo en expeditionMode === 'tutorial')
+  private tutorialIndex = 0;
+  private tutorialDriveDist = 0;
+  private tutorialDriftTime = 0;
+  private tutorialBarrelBoom = false;
+  private tutorialDodgeSawTelegraph = false;
+  private tutorialDodgeTimer = 0;
+  private tutorialFinished = false;
+
   constructor(options: FractureSimulationOptions) {
     this.seedString = options.seed;
+    this.expeditionMode = options.expeditionMode ?? 'campaign';
+    this.biomeId = getBiomeForSector(1).id;
     this.activeMutators = sanitizeMutatorIds(options.activeMutators);
     this.scoreMultiplier = computeScoreMultiplier(this.activeMutators);
     this.reducedMotion = Boolean(options.reducedMotion);
@@ -346,6 +377,7 @@ export class FractureSimulation {
 
   public resetRun(options: FractureSimulationOptions): void {
     this.seedString = options.seed;
+    this.expeditionMode = options.expeditionMode ?? 'campaign';
     this.activeMutators = sanitizeMutatorIds(options.activeMutators);
     this.scoreMultiplier = computeScoreMultiplier(this.activeMutators);
     this.reducedMotion = Boolean(options.reducedMotion);
@@ -361,6 +393,9 @@ export class FractureSimulation {
     this.barrels = [];
     this.pickups = [];
     this.enemies = [];
+    this.mines = [];
+    this.electricZones = [];
+    this.lightningArcs = [];
     this.floatingTexts = [];
     this.blastRings = [];
     this.skidHistory = [];
@@ -375,7 +410,9 @@ export class FractureSimulation {
 
     this.wave = 1;
     this.sector = 1;
-    this.activeRouteName = 'Sector inicial';
+    this.biomeId = getBiomeForSector(1).id;
+    this.biomeBannerTimer = this.expeditionMode === 'tutorial' ? 0 : 2.6;
+    this.activeRouteName = this.expeditionMode === 'tutorial' ? 'Entrenamiento' : 'Sector inicial';
     this.activeModules = [];
     this.routeChoices = [];
     this.boss = null;
@@ -397,20 +434,83 @@ export class FractureSimulation {
     this.lastEventTimer = 0;
     this.wasDrifting = false;
     this.wasTurbo = false;
+    this.driftBonusActive = false;
+    this.driftGrazes = 0;
+    this.cannonShotCount = 0;
+    this.scatterCycle = 0;
     this.barrelRespawnTimer = 0;
     this.barrelTargetCount = 12;
     this.enemyMultiplier = 1;
     this.hitStopFallbackTimer = 0;
     this.nextEntityId = 1;
 
+    this.tutorialIndex = 0;
+    this.tutorialDriveDist = 0;
+    this.tutorialDriftTime = 0;
+    this.tutorialBarrelBoom = false;
+    this.tutorialDodgeSawTelegraph = false;
+    this.tutorialDodgeTimer = 0;
+    this.tutorialFinished = false;
+
     this.player = this.createPlayerState(options.chassisId, options.weaponId);
     this.camera = { x: this.player.x, y: this.player.y, shake: 0 };
 
     this.generateSector();
-    this.spawnWave(1);
-    this.phase = 'PLAYING';
-    this.emit({ type: 'waveStarted', wave: 1 });
-    this.setNotice('Sector activo · Oleada 1');
+    if (this.expeditionMode === 'tutorial') {
+      this.barrels = [];
+      this.spawnBarrelCluster(ARENA_WIDTH / 2, ARENA_HEIGHT / 2 - 110, 3);
+      this.spawnBarrelCluster(ARENA_WIDTH / 2 + 230, ARENA_HEIGHT / 2 + 40, 2);
+      this.phase = 'PLAYING';
+      this.setNotice('Tutorial 1/4 · Conduce por la arena');
+    } else {
+      this.spawnWave(1);
+      this.phase = 'PLAYING';
+      this.emit({ type: 'waveStarted', wave: 1 });
+      this.setNotice(`${getBiomeForSector(1).name} · Sector 1`);
+    }
+  }
+
+  public continueEndless(): void {
+    if (this.phase !== 'VICTORY') return;
+    this.expeditionMode = 'endless';
+    this.openRouteChoice();
+    this.setNotice('Modo infinito desbloqueado · Elige ruta hacia el sector 7');
+  }
+
+  public getTutorialStepState(): TutorialStepState | null {
+    if (this.expeditionMode !== 'tutorial') return null;
+    const steps: Array<{ title: string; instruction: string; progress: number }> = [
+      {
+        title: 'Conducción y giro',
+        instruction: 'Avanza y gira por la arena con WASD, flechas o joystick izquierdo.',
+        progress: clamp(this.tutorialDriveDist / 260, 0, 1),
+      },
+      {
+        title: 'Derrape y recarga de turbo',
+        instruction: 'Mantén Espacio (o botón Derrape) mientras giras para cargar el turbo.',
+        progress: clamp(this.tutorialDriftTime / 1.1, 0, 1),
+      },
+      {
+        title: 'Detonación en cadena',
+        instruction: 'Apunta y dispara a un barril naranja para activar una reacción en cadena.',
+        progress: this.tutorialBarrelBoom ? 1 : 0,
+      },
+      {
+        title: 'Esquiva un ataque telegrafiado',
+        instruction: 'Evita la línea o carril ámbar del hostil y mantén el casco intacto.',
+        progress: clamp(this.tutorialDodgeTimer / 2.2, 0, 1),
+      },
+    ];
+    const safeIdx = Math.min(steps.length - 1, this.tutorialIndex);
+    const cur = steps[safeIdx];
+    return {
+      index: safeIdx + 1,
+      total: steps.length,
+      title: cur.title,
+      instruction: cur.instruction,
+      progress: this.tutorialFinished ? 1 : cur.progress,
+      completed: this.tutorialFinished,
+    };
   }
 
   public setPhase(next: GamePhase): void {
@@ -547,15 +647,19 @@ export class FractureSimulation {
   }
 
   private spawnWave(waveNum: number): void {
-    const drones = 3 + Math.min(8, waveNum * 2);
+    const drones = 3 + Math.min(7, waveNum * 2);
     const turrets = waveNum >= 1 ? Math.min(4, 1 + Math.floor(waveNum / 2)) : 0;
-    const rammers = waveNum >= 2 ? Math.min(4, Math.floor((waveNum + 1) / 2)) : 1;
+    const rammers = waveNum >= 2 ? Math.min(3, Math.floor((waveNum + 1) / 2)) : 1;
     const artilleries = waveNum >= 3 ? Math.min(3, Math.floor((waveNum - 1) / 2)) : 0;
+    const miners = waveNum >= 2 ? Math.min(2, Math.floor(waveNum / 2)) : 0;
+    const shields = waveNum >= 2 ? Math.min(2, Math.floor((waveNum + 1) / 3)) : 0;
 
     for (let i = 0; i < drones; i++) this.spawnEnemy('drone', waveNum);
     for (let i = 0; i < turrets; i++) this.spawnEnemy('turret', waveNum);
     for (let i = 0; i < rammers; i++) this.spawnEnemy('rammer', waveNum);
     for (let i = 0; i < artilleries; i++) this.spawnEnemy('artillery', waveNum);
+    for (let i = 0; i < miners; i++) this.spawnEnemy('miner', waveNum);
+    for (let i = 0; i < shields; i++) this.spawnEnemy('shield', waveNum);
   }
 
   private spawnEnemy(role: EnemyRole, waveNum: number): void {
@@ -586,18 +690,24 @@ export class FractureSimulation {
       turret: 72,
       rammer: 64,
       artillery: 58,
+      miner: 54,
+      shield: 88,
     };
     const radiusMap: Record<EnemyRole, number> = {
       drone: 14,
       turret: 22,
       rammer: 21,
       artillery: 20,
+      miner: 18,
+      shield: 22,
     };
     const scoreMap: Record<EnemyRole, number> = {
       drone: 100,
       turret: 240,
       rammer: 220,
       artillery: 280,
+      miner: 260,
+      shield: 310,
     };
 
     const enemyMutScale = this.hasMutator('fracture_overclock_enemies') ? 1.18 : 1;
@@ -621,6 +731,9 @@ export class FractureSimulation {
       targetY: this.player.y,
       hitFlash: 0,
       scoreValue: scoreMap[role],
+      shieldArc: role === 'shield' ? 1.08 : undefined,
+      dodgeCooldown: this.rng.range(0.25, 0.7),
+      patternIndex: role === 'turret' ? this.rng.rangeInt(0, Math.min(2, Math.max(0, waveNum - 1))) : 0,
     });
   }
 
@@ -634,6 +747,15 @@ export class FractureSimulation {
     }
     if (this.waveBannerTimer > 0) {
       this.waveBannerTimer = Math.max(0, this.waveBannerTimer - safeDt);
+    }
+    if (this.biomeBannerTimer > 0) {
+      this.biomeBannerTimer = Math.max(0, this.biomeBannerTimer - safeDt);
+    }
+
+    // Desvanecer arcos eléctricos Tesla visuales
+    for (let i = this.lightningArcs.length - 1; i >= 0; i--) {
+      this.lightningArcs[i].life -= safeDt;
+      if (this.lightningArcs[i].life <= 0) this.lightningArcs.splice(i, 1);
     }
 
     // Escena viva de fondo en el menú inicial
@@ -685,12 +807,18 @@ export class FractureSimulation {
     this.updatePlayer(safeDt, input);
     this.updateProjectiles(safeDt);
     this.updateEnemies(safeDt);
+    this.updateMines(safeDt);
+    this.updateElectricZones(safeDt);
     this.updateBoss(safeDt);
     this.updatePickups(safeDt);
     this.updateParticles(safeDt);
     this.updateBlastRings(safeDt);
     this.updateFloatingTexts(safeDt);
     this.updateCamera(safeDt, input);
+
+    if (this.expeditionMode === 'tutorial') {
+      this.updateTutorial(safeDt);
+    }
 
     // Desvanecimiento suave de marcas de derrape
     for (let i = this.skidHistory.length - 1; i >= 0; i--) {
@@ -701,9 +829,9 @@ export class FractureSimulation {
       this.skidHistory.splice(0, this.skidHistory.length - 260);
     }
 
-    // Reponer barriles reactivos si quedan pocos
+    // Reponer barriles reactivos si quedan pocos (fuera de tutorial terminado)
     const aliveBarrels = this.barrels.filter((b) => !b.destroyed).length;
-    if (aliveBarrels < 4) {
+    if (this.expeditionMode !== 'tutorial' && aliveBarrels < 4) {
       this.barrelRespawnTimer += safeDt;
       if (this.barrelRespawnTimer > 9) {
         this.barrelRespawnTimer = 0;
@@ -714,7 +842,7 @@ export class FractureSimulation {
     }
 
     // Progresión de sector: encrucijada de 2 rutas bifurcadas (GDR-005)
-    if (this.enemies.length === 0 && !this.boss) {
+    if (this.expeditionMode !== 'tutorial' && this.enemies.length === 0 && !this.boss) {
       this.waveClearTimer += safeDt;
       if (this.waveClearTimer > 1.15) {
         this.waveClearTimer = 0;
@@ -724,6 +852,66 @@ export class FractureSimulation {
 
     for (const b of this.barrels) {
       if (b.flashTimer > 0) b.flashTimer = Math.max(0, b.flashTimer - safeDt);
+    }
+  }
+
+  private updateTutorial(dt: number): void {
+    if (this.tutorialFinished) return;
+    const p = this.player;
+    const speed = Math.hypot(p.vx, p.vy);
+
+    if (this.tutorialIndex === 0) {
+      this.tutorialDriveDist += speed * dt;
+      if (this.tutorialDriveDist >= 260) {
+        this.tutorialIndex = 1;
+        this.setNotice('Tutorial 2/4 · Mantén Espacio al girar para derrapar');
+        this.addFloatingText(p.x, p.y - 36, 'Paso 1 completado', FRACTURE_PALETTE.cyan);
+      }
+    } else if (this.tutorialIndex === 1) {
+      if (p.isDrifting && Math.abs(p.slipAngle) > 0.16) {
+        this.tutorialDriftTime += dt;
+      }
+      if (this.tutorialDriftTime >= 1.1) {
+        this.tutorialIndex = 2;
+        if (this.barrels.filter((b) => !b.destroyed).length === 0) {
+          this.spawnBarrelCluster(clamp(p.x + 220, 200, ARENA_WIDTH - 200), clamp(p.y - 90, 200, ARENA_HEIGHT - 200), 3);
+        }
+        this.setNotice('Tutorial 3/4 · Dispara a un barril naranja');
+        this.addFloatingText(p.x, p.y - 36, 'Turbo recargado', FRACTURE_PALETTE.cyan);
+      }
+    } else if (this.tutorialIndex === 2) {
+      if (this.tutorialBarrelBoom) {
+        this.tutorialIndex = 3;
+        // Invocar una torreta telegrafiada para enseñar lectura de peligro
+        this.enemies = [];
+        this.spawnEnemy('turret', 1);
+        const t = this.enemies[0];
+        if (t) {
+          t.x = clamp(p.x + 320, 180, ARENA_WIDTH - 180);
+          t.y = clamp(p.y - 160, 180, ARENA_HEIGHT - 180);
+          t.hp = 60;
+          t.maxHp = 60;
+          t.stateTimer = 0.25;
+        }
+        this.tutorialDodgeSawTelegraph = false;
+        this.tutorialDodgeTimer = 0;
+        this.setNotice('Tutorial 4/4 · Esquiva la línea láser ámbar');
+        this.addFloatingText(p.x, p.y - 36, 'Cadena activada', FRACTURE_PALETTE.amber);
+      }
+    } else if (this.tutorialIndex === 3) {
+      if (this.enemies.some((e) => e.state === 'telegraph' || e.state === 'attack')) {
+        this.tutorialDodgeSawTelegraph = true;
+      }
+      if (this.tutorialDodgeSawTelegraph) {
+        this.tutorialDodgeTimer += dt;
+      }
+      if (this.tutorialDodgeTimer >= 2.2 || this.enemies.length === 0) {
+        this.tutorialFinished = true;
+        this.enemies = [];
+        this.setNotice('Tutorial completado · Listo para la campaña');
+        this.addFloatingText(p.x, p.y - 36, 'Entrenamiento completado', FRACTURE_PALETTE.repair);
+        this.emit({ type: 'tutorialCompleted', x: p.x, y: p.y });
+      }
     }
   }
 
@@ -749,17 +937,20 @@ export class FractureSimulation {
     let vLateral = p.vx * rx + p.vy * ry;
     const speed = Math.hypot(p.vx, p.vy);
 
-    // Turbo (Shift) con posible módulo Overdrive
+    // Turbo (Shift) con curva propia por chasis y posible módulo Overdrive
     const hasOverdrive = this.hasModule('overdrive_turbo');
-    const wantsTurbo = input.turbo && p.turbo > 4 && (input.throttle >= 0 || speed > 50);
+    const minThreshold = c.turboMinThreshold;
+    const wantsTurbo = input.turbo && p.turbo > minThreshold && (input.throttle >= 0 || speed > 50);
     p.isTurbo = wantsTurbo;
     if (wantsTurbo) {
-      p.turbo = Math.max(0, p.turbo - dt * (hasOverdrive ? 28 : 34));
+      const drain = c.turboDrainRate * (hasOverdrive ? 0.82 : 1);
+      p.turbo = Math.max(0, p.turbo - dt * drain);
       if (!this.wasTurbo) {
         this.emit({ type: 'turboStart', x: p.x, y: p.y });
       }
     } else {
-      p.turbo = Math.min(p.turboMax, p.turbo + dt * (hasOverdrive ? 15.5 : 11));
+      const regen = c.turboRegenRate * (hasOverdrive ? 1.4 : 1);
+      p.turbo = Math.min(p.turboMax, p.turbo + dt * regen);
     }
     this.wasTurbo = wantsTurbo;
 
@@ -818,8 +1009,9 @@ export class FractureSimulation {
 
     p.slipAngle = speed > 45 ? Math.atan2(vLateral, Math.max(40, Math.abs(vForward))) : 0;
 
-    // Cargar turbo al derrapar con ángulo significativo
-    if (drifting && Math.abs(p.slipAngle) > 0.22) {
+    // Cargar turbo y activar bono ofensivo al derrapar con ángulo significativo
+    this.driftBonusActive = drifting && Math.abs(p.slipAngle) > 0.22;
+    if (this.driftBonusActive) {
       const driftCharge = c.turboDriftCharge * (this.hasMutator('fracture_hyper_drift') ? 1.25 : 1);
       p.turbo = Math.min(p.turboMax, p.turbo + driftCharge * dt);
     }
@@ -941,40 +1133,293 @@ export class FractureSimulation {
     const rapidMul = this.hasModule('rapid_loader') ? 0.78 : 1;
     const extraPierce = (this.hasModule('pierce_rounds') ? 1 : 0) + (this.hasMutator('fracture_plasma_pierce') ? 1 : 0);
     const blastMul = this.hasModule('blast_expander') ? 1.28 : 1;
+    const driftDmgMul = this.driftBonusActive ? 1.2 : 1;
 
     p.fireCooldown = w.cooldown * rapidMul;
     p.muzzleFlash = 0.08;
 
     const muzzleDist = p.radius + 14;
-    const mx = p.x + Math.cos(p.turretAngle) * muzzleDist;
-    const my = p.y + Math.sin(p.turretAngle) * muzzleDist;
+    const cosT = Math.cos(p.turretAngle);
+    const sinT = Math.sin(p.turretAngle);
+    const perpX = -sinT;
+    const perpY = cosT;
+    const mx = p.x + cosT * muzzleDist;
+    const my = p.y + sinT * muzzleDist;
 
-    const spreadOffset = this.rng.range(-w.spread, w.spread);
-    const shotAngle = p.turretAngle + spreadOffset;
+    if (w.id === 'tesla') {
+      const bonusJump = this.driftBonusActive ? 1 : 0;
+      const dmg = Math.round(w.damage * driftDmgMul);
+      this.fireTeslaArc(mx, my, p.turretAngle, dmg, 3 + Math.min(2, extraPierce) + bonusJump);
+      if (!this.reducedMotion) this.camera.shake = Math.max(this.camera.shake, 2.2);
+      this.spawnParticle(mx, my, cosT * 160, sinT * 160, 6.5, 0.14, FRACTURE_PALETTE.cyanCore, 'circle');
+      this.emit({ type: 'playerFired', weapon: w.id, x: mx, y: my });
+      return;
+    }
 
-    this.spawnProjectile({
-      owner: 'player',
-      weapon: w.id,
-      x: mx,
-      y: my,
-      vx: Math.cos(shotAngle) * w.projectileSpeed,
-      vy: Math.sin(shotAngle) * w.projectileSpeed,
-      radius: w.projectileRadius,
-      damage: w.damage,
-      pierceLeft: w.pierce + extraPierce,
-      blastRadius: w.blastRadius > 0 ? Math.round(w.blastRadius * blastMul) : 0,
-      ttl: w.ttl,
-      targetX: mx + Math.cos(shotAngle) * 280,
-      targetY: my + Math.sin(shotAngle) * 280,
-    });
+    if (w.id === 'cannon') {
+      // Ráfaga alterna de doble cañón lateral; cada 3er tiro es de cierre más veloz y preciso
+      this.cannonShotCount++;
+      const isFinisher = this.cannonShotCount % 3 === 0;
+      const lateralOffset = isFinisher ? 0 : (this.cannonShotCount % 2 === 0 ? 5.2 : -5.2);
+      const sx = mx + perpX * lateralOffset;
+      const sy = my + perpY * lateralOffset;
+      const spreadRange = isFinisher ? w.spread * 0.35 : w.spread;
+      const shotAngle = p.turretAngle + this.rng.range(-spreadRange, spreadRange);
+      const speedMul = isFinisher ? 1.18 : 1;
+      const shotDmg = Math.round(w.damage * driftDmgMul * (isFinisher ? 1.2 : 1));
+
+      this.spawnProjectile({
+        owner: 'player',
+        weapon: w.id,
+        x: sx,
+        y: sy,
+        vx: Math.cos(shotAngle) * w.projectileSpeed * speedMul,
+        vy: Math.sin(shotAngle) * w.projectileSpeed * speedMul,
+        radius: isFinisher ? w.projectileRadius * 1.18 : w.projectileRadius,
+        damage: shotDmg,
+        pierceLeft: w.pierce + extraPierce,
+        blastRadius: 0,
+        ttl: w.ttl,
+        targetX: sx + Math.cos(shotAngle) * 280,
+        targetY: sy + Math.sin(shotAngle) * 280,
+      });
+    } else if (w.id === 'rail') {
+      // Lanza de arco: rastro ionizado y perforación extra durante derrape activo
+      const shotAngle = p.turretAngle + this.rng.range(-w.spread, w.spread);
+      const driftPierce = this.driftBonusActive ? 1 : 0;
+      this.spawnProjectile({
+        owner: 'player',
+        weapon: w.id,
+        x: mx,
+        y: my,
+        vx: Math.cos(shotAngle) * w.projectileSpeed,
+        vy: Math.sin(shotAngle) * w.projectileSpeed,
+        radius: this.driftBonusActive ? w.projectileRadius * 1.15 : w.projectileRadius,
+        damage: Math.round(w.damage * driftDmgMul),
+        pierceLeft: w.pierce + extraPierce + driftPierce,
+        blastRadius: 0,
+        ttl: w.ttl,
+        targetX: mx + Math.cos(shotAngle) * 380,
+        targetY: my + Math.sin(shotAngle) * 380,
+      });
+      if (!this.reducedMotion) {
+        for (let k = 1; k <= 3; k++) {
+          this.spawnParticle(
+            mx + Math.cos(shotAngle) * (k * 16),
+            my + Math.sin(shotAngle) * (k * 16),
+            Math.cos(shotAngle) * 90 + this.rng.range(-30, 30),
+            Math.sin(shotAngle) * 90 + this.rng.range(-30, 30),
+            2.8,
+            0.16,
+            FRACTURE_PALETTE.cyanCore,
+            'shard',
+          );
+        }
+      }
+    } else if (w.id === 'scatter') {
+      // Escopeta de escoria: alterna entre abanico cerrado penetrante y abanico ancho
+      this.scatterCycle++;
+      const isTight = this.scatterCycle % 2 === 1;
+      const effectiveSpread = isTight ? w.spread * 0.62 : w.spread * 1.18;
+      const burst = Math.max(1, w.burstCount);
+      for (let i = 0; i < burst; i++) {
+        const fanOffset =
+          ((i / (burst - 1)) - 0.5) * effectiveSpread + this.rng.range(-0.02, 0.02);
+        const shotAngle = p.turretAngle + fanOffset;
+        const spdMul = isTight ? this.rng.range(1.0, 1.12) : this.rng.range(0.88, 1.02);
+        this.spawnProjectile({
+          owner: 'player',
+          weapon: w.id,
+          x: mx,
+          y: my,
+          vx: Math.cos(shotAngle) * w.projectileSpeed * spdMul,
+          vy: Math.sin(shotAngle) * w.projectileSpeed * spdMul,
+          radius: isTight ? w.projectileRadius * 1.08 : w.projectileRadius,
+          damage: Math.round(w.damage * driftDmgMul * (isTight ? 1.08 : 0.96)),
+          pierceLeft: w.pierce + extraPierce + (isTight && i === Math.floor(burst / 2) ? 1 : 0),
+          blastRadius: 0,
+          ttl: isTight ? w.ttl * 1.08 : w.ttl * 0.94,
+          targetX: mx + Math.cos(shotAngle) * 240,
+          targetY: my + Math.sin(shotAngle) * 240,
+        });
+      }
+      p.vx -= cosT * (isTight ? 36 : 28);
+      p.vy -= sinT * (isTight ? 36 : 28);
+    } else {
+      // Mortero (y fallback genérico): al detonar libera 3 submuniciones cortas
+      const shotAngle = p.turretAngle + this.rng.range(-w.spread, w.spread);
+      this.spawnProjectile({
+        owner: 'player',
+        weapon: w.id,
+        x: mx,
+        y: my,
+        vx: Math.cos(shotAngle) * w.projectileSpeed,
+        vy: Math.sin(shotAngle) * w.projectileSpeed,
+        radius: w.projectileRadius,
+        damage: Math.round(w.damage * driftDmgMul),
+        pierceLeft: w.pierce + extraPierce,
+        blastRadius: w.blastRadius > 0 ? Math.round(w.blastRadius * blastMul) : 0,
+        ttl: w.ttl,
+        targetX: mx + Math.cos(shotAngle) * 280,
+        targetY: my + Math.sin(shotAngle) * 280,
+        submunition: false,
+      });
+    }
 
     // Retroceso visual mínimo de cámara y partículas de boca de cañón
     if (!this.reducedMotion) {
-      this.camera.shake = Math.max(this.camera.shake, w.id === 'rail' ? 5.2 : w.id === 'mortar' ? 4.4 : 1.6);
+      this.camera.shake = Math.max(
+        this.camera.shake,
+        w.id === 'rail' ? 5.2 : w.id === 'mortar' ? 4.4 : w.id === 'scatter' ? 3.8 : 1.6,
+      );
     }
-    this.spawnParticle(mx, my, Math.cos(shotAngle) * 140, Math.sin(shotAngle) * 140, w.id === 'rail' ? 7 : 4.5, 0.12, w.id === 'rail' ? FRACTURE_PALETTE.cyanCore : FRACTURE_PALETTE.amberHot, 'circle');
+    this.spawnParticle(
+      mx,
+      my,
+      cosT * 140,
+      sinT * 140,
+      w.id === 'rail' ? 7 : w.id === 'scatter' ? 6 : 4.5,
+      0.12,
+      w.id === 'rail' || this.driftBonusActive ? FRACTURE_PALETTE.cyanCore : FRACTURE_PALETTE.amberHot,
+      'circle',
+    );
 
     this.emit({ type: 'playerFired', weapon: w.id, x: mx, y: my });
+  }
+
+  private spawnMortarSubmunitions(x: number, y: number, baseDamage: number): void {
+    const baseAngle = this.rng.range(0, Math.PI * 2);
+    const blastMul = this.hasModule('blast_expander') ? 1.2 : 1;
+    for (let k = 0; k < 3; k++) {
+      const ang = baseAngle + (Math.PI * 2 * k) / 3 + this.rng.range(-0.18, 0.18);
+      const spd = this.rng.range(185, 240);
+      this.spawnProjectile({
+        owner: 'player',
+        weapon: 'mortar',
+        x,
+        y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        radius: 4.5,
+        damage: Math.max(8, Math.round(baseDamage * 0.42)),
+        pierceLeft: 0,
+        blastRadius: Math.round(48 * blastMul),
+        ttl: 0.34,
+        targetX: x + Math.cos(ang) * 75,
+        targetY: y + Math.sin(ang) * 75,
+        submunition: true,
+      });
+    }
+  }
+
+  private fireTeslaArc(mx: number, my: number, angle: number, baseDamage: number, maxJumps: number): void {
+    const dirX = Math.cos(angle);
+    const dirY = Math.sin(angle);
+    const range = 390;
+    const hitEnemyIds = new Set<number>();
+    const hitBarrelIds = new Set<number>();
+    const points: Array<{ x: number; y: number }> = [{ x: mx, y: my }];
+
+    let curX = mx;
+    let curY = my;
+    let dmg = baseDamage;
+    let hitBoss = false;
+
+    for (let jump = 0; jump < maxJumps; jump++) {
+      let bestDist = jump === 0 ? range : 210;
+      let targetKind: 'enemy' | 'barrel' | 'boss' | null = null;
+      let bestEnemy: FractureEnemy | null = null;
+      let bestBarrel: FractureBarrel | null = null;
+
+      for (const e of this.enemies) {
+        if (hitEnemyIds.has(e.id)) continue;
+        const dx = e.x - curX;
+        const dy = e.y - curY;
+        const d = Math.hypot(dx, dy);
+        if (d > bestDist || d < 1) continue;
+        if (jump === 0) {
+          const align = (dx * dirX + dy * dirY) / d;
+          if (align < 0.72) continue;
+        }
+        bestDist = d;
+        targetKind = 'enemy';
+        bestEnemy = e;
+      }
+
+      for (const b of this.barrels) {
+        if (b.destroyed || hitBarrelIds.has(b.id)) continue;
+        const dx = b.x - curX;
+        const dy = b.y - curY;
+        const d = Math.hypot(dx, dy);
+        if (d > bestDist || d < 1) continue;
+        if (jump === 0) {
+          const align = (dx * dirX + dy * dirY) / d;
+          if (align < 0.78) continue;
+        }
+        bestDist = d;
+        targetKind = 'barrel';
+        bestBarrel = b;
+        bestEnemy = null;
+      }
+
+      if (this.boss && !hitBoss) {
+        const dx = this.boss.x - curX;
+        const dy = this.boss.y - curY;
+        const d = Math.hypot(dx, dy);
+        if (d <= bestDist + this.boss.radius && d > 1) {
+          if (jump > 0 || (dx * dirX + dy * dirY) / d >= 0.72) {
+            bestDist = d;
+            targetKind = 'boss';
+            bestEnemy = null;
+            bestBarrel = null;
+          }
+        }
+      }
+
+      if (!targetKind) {
+        if (jump === 0) {
+          points.push({ x: mx + dirX * 260, y: my + dirY * 260 });
+        }
+        break;
+      }
+
+      if (targetKind === 'enemy' && bestEnemy) {
+        hitEnemyIds.add(bestEnemy.id);
+        curX = bestEnemy.x;
+        curY = bestEnemy.y;
+        points.push({ x: curX, y: curY });
+        // La bobina Tesla ignora escudos frontales
+        this.damageEnemy(bestEnemy, Math.round(dmg), 0, 0);
+        this.spawnImpactSparks(curX, curY, FRACTURE_PALETTE.cyanCore, 5);
+      } else if (targetKind === 'barrel' && bestBarrel) {
+        hitBarrelIds.add(bestBarrel.id);
+        curX = bestBarrel.x;
+        curY = bestBarrel.y;
+        points.push({ x: curX, y: curY });
+        bestBarrel.hp -= Math.round(dmg);
+        bestBarrel.flashTimer = 0.08;
+        if (bestBarrel.hp <= 0) this.detonateBarrel(bestBarrel, 'Arco');
+      } else if (targetKind === 'boss' && this.boss) {
+        hitBoss = true;
+        curX = this.boss.x;
+        curY = this.boss.y;
+        points.push({ x: curX, y: curY });
+        this.damageBoss(Math.round(dmg));
+        this.spawnImpactSparks(curX, curY, FRACTURE_PALETTE.cyanCore, 6);
+      }
+      dmg *= 0.76;
+    }
+
+    // Añadir un quiebre determinista intermedio por segmento para estética eléctrica
+    const jagged: Array<{ x: number; y: number }> = [points[0]];
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1];
+      const b = points[i];
+      const mxSeg = (a.x + b.x) * 0.5 + this.rng.range(-14, 14);
+      const mySeg = (a.y + b.y) * 0.5 + this.rng.range(-14, 14);
+      jagged.push({ x: mxSeg, y: mySeg }, b);
+    }
+    this.lightningArcs.push({ points: jagged, life: 0.14, maxLife: 0.14 });
   }
 
   private updateProjectiles(dt: number): void {
@@ -995,6 +1440,9 @@ export class FractureSimulation {
       ) {
         if (proj.blastRadius > 0) {
           this.triggerExplosion(proj.x, proj.y, proj.blastRadius, proj.damage, proj.owner === 'player');
+          if (proj.owner === 'player' && proj.weapon === 'mortar' && !proj.submunition) {
+            this.spawnMortarSubmunitions(proj.x, proj.y, proj.damage);
+          }
         }
         proj.active = false;
         continue;
@@ -1016,6 +1464,9 @@ export class FractureSimulation {
       if (hitWall) {
         if (proj.blastRadius > 0) {
           this.triggerExplosion(proj.x, proj.y, proj.blastRadius, proj.damage, proj.owner === 'player');
+          if (proj.owner === 'player' && proj.weapon === 'mortar' && !proj.submunition) {
+            this.spawnMortarSubmunitions(proj.x, proj.y, proj.damage);
+          }
         } else {
           this.spawnImpactSparks(proj.x, proj.y, proj.owner === 'player' ? FRACTURE_PALETTE.cyan : FRACTURE_PALETTE.amber, 5);
         }
@@ -1036,6 +1487,9 @@ export class FractureSimulation {
             }
             if (proj.blastRadius > 0) {
               this.triggerExplosion(proj.x, proj.y, proj.blastRadius, proj.damage, true);
+              if (proj.weapon === 'mortar' && !proj.submunition) {
+                this.spawnMortarSubmunitions(proj.x, proj.y, proj.damage);
+              }
               consumed = true;
               break;
             }
@@ -1059,8 +1513,23 @@ export class FractureSimulation {
             proj.hitIds.push(e.id);
             if (proj.blastRadius > 0) {
               this.triggerExplosion(proj.x, proj.y, proj.blastRadius, proj.damage, true);
+              if (proj.weapon === 'mortar' && !proj.submunition) {
+                this.spawnMortarSubmunitions(proj.x, proj.y, proj.damage);
+              }
               proj.active = false;
               break;
+            }
+            // Escudo de choque: bloquea impactos frontales sin perforación
+            if (e.role === 'shield' && e.shieldArc && proj.weapon !== 'rail' && proj.pierceLeft <= 0) {
+              const incomingAngle = Math.atan2(proj.y - e.y, proj.x - e.x);
+              const diff = Math.abs(normalizeAngle(incomingAngle - e.angle));
+              if (diff <= e.shieldArc) {
+                this.spawnImpactSparks(proj.x, proj.y, FRACTURE_PALETTE.cyanCore, 5);
+                this.addFloatingText(e.x, e.y - e.radius - 10, 'Bloqueado', FRACTURE_PALETTE.trimSteel);
+                this.emit({ type: 'shieldDeflect', x: proj.x, y: proj.y });
+                proj.active = false;
+                break;
+              }
             }
             this.damageEnemy(e, proj.damage, proj.vx * 0.1, proj.vy * 0.1);
             this.spawnImpactSparks(proj.x, proj.y, proj.weapon === 'rail' ? FRACTURE_PALETTE.cyan : FRACTURE_PALETTE.amber, 6);
@@ -1072,20 +1541,44 @@ export class FractureSimulation {
           }
         }
 
-        // Jefe Núcleo Dragador Mk-III
-        if (proj.active && this.boss && !proj.hitIds.includes(this.boss.id)) {
-          if (Math.hypot(proj.x - this.boss.x, proj.y - this.boss.y) <= proj.radius + this.boss.radius) {
-            proj.hitIds.push(this.boss.id);
-            if (proj.blastRadius > 0) {
-              this.triggerExplosion(proj.x, proj.y, proj.blastRadius, proj.damage, true);
-              proj.active = false;
-            } else {
-              this.damageBoss(proj.damage);
-              this.spawnImpactSparks(proj.x, proj.y, proj.weapon === 'rail' ? FRACTURE_PALETTE.cyan : FRACTURE_PALETTE.amber, 7);
-              if (proj.pierceLeft <= 0) {
+        // Jefe del sector y nodos vulnerables destructibles (Soberano de Escoria Mk-V)
+        if (proj.active && this.boss) {
+          let hitNode = false;
+          if (this.boss.weakNodes.length > 0) {
+            for (const node of this.boss.weakNodes) {
+              if (node.destroyed) continue;
+              const nx = this.boss.x + Math.cos(node.angle) * (this.boss.radius + 14);
+              const ny = this.boss.y + Math.sin(node.angle) * (this.boss.radius + 14);
+              if (Math.hypot(proj.x - nx, proj.y - ny) <= proj.radius + 15) {
+                this.damageBossWeakNode(node, proj.damage);
+                this.spawnImpactSparks(nx, ny, FRACTURE_PALETTE.cyanCore, 8);
+                hitNode = true;
+                if (proj.pierceLeft <= 0) {
+                  proj.active = false;
+                } else {
+                  proj.pierceLeft--;
+                }
+                break;
+              }
+            }
+          }
+          if (!hitNode && proj.active && !proj.hitIds.includes(this.boss.id)) {
+            if (Math.hypot(proj.x - this.boss.x, proj.y - this.boss.y) <= proj.radius + this.boss.radius) {
+              proj.hitIds.push(this.boss.id);
+              if (proj.blastRadius > 0) {
+                this.triggerExplosion(proj.x, proj.y, proj.blastRadius, proj.damage, true);
+                if (proj.weapon === 'mortar' && !proj.submunition) {
+                  this.spawnMortarSubmunitions(proj.x, proj.y, proj.damage);
+                }
                 proj.active = false;
               } else {
-                proj.pierceLeft--;
+                this.damageBoss(proj.damage);
+                this.spawnImpactSparks(proj.x, proj.y, proj.weapon === 'rail' ? FRACTURE_PALETTE.cyan : FRACTURE_PALETTE.amber, 7);
+                if (proj.pierceLeft <= 0) {
+                  proj.active = false;
+                } else {
+                  proj.pierceLeft--;
+                }
               }
             }
           }
@@ -1106,9 +1599,76 @@ export class FractureSimulation {
     }
   }
 
+  private computeObstacleAwareAngle(e: FractureEnemy, desiredAngle: number, probeDist: number): number {
+    const candidates = [0, 0.55, -0.55, 1.05, -1.05, 1.55, -1.55, Math.PI];
+    const margin = e.radius + 18;
+    for (const offset of candidates) {
+      const a = desiredAngle + offset;
+      const px = e.x + Math.cos(a) * probeDist;
+      const py = e.y + Math.sin(a) * probeDist;
+      if (px < margin || px > ARENA_WIDTH - margin || py < margin || py > ARENA_HEIGHT - margin) {
+        continue;
+      }
+      if (!this.pointInsideAnyObstacle(px, py, e.radius + 10)) {
+        return a;
+      }
+    }
+    return desiredAngle;
+  }
+
+  private applyAgileDodge(e: FractureEnemy, dt: number): void {
+    e.dodgeCooldown = Math.max(0, (e.dodgeCooldown ?? 0) - dt);
+    if (e.dodgeCooldown > 0) return;
+
+    let bestDist = 210;
+    let dodgeX = 0;
+    let dodgeY = 0;
+    for (const proj of this.projectiles) {
+      if (!proj.active || proj.owner !== 'player') continue;
+      const pSpd = Math.hypot(proj.vx, proj.vy);
+      if (pSpd < 120) continue;
+      const relX = e.x - proj.x;
+      const relY = e.y - proj.y;
+      const d = Math.hypot(relX, relY);
+      if (d > bestDist || d < 8) continue;
+      const dirX = proj.vx / pSpd;
+      const dirY = proj.vy / pSpd;
+      const forwardDot = relX * dirX + relY * dirY;
+      if (forwardDot <= 0) continue;
+      const perpDist = relX * -dirY + relY * dirX;
+      if (Math.abs(perpDist) > e.radius + 36) continue;
+      bestDist = d;
+      const side = perpDist >= 0 ? 1 : -1;
+      dodgeX = -dirY * side;
+      dodgeY = dirX * side;
+    }
+
+    if (dodgeX !== 0 || dodgeY !== 0) {
+      const impulse = e.role === 'drone' ? 132 : e.role === 'miner' ? 102 : 112;
+      e.vx += dodgeX * impulse;
+      e.vy += dodgeY * impulse;
+      e.dodgeCooldown = e.role === 'drone' ? 0.85 : 1.15;
+    }
+  }
+
   private updateEnemies(dt: number): void {
     const p = this.player;
     const playerSpeed = Math.hypot(p.vx, p.vy);
+
+    // Precalcular ranuras angulares equidistantes para drones activos (flanqueo real coordinado)
+    const droneSlots = new Map<number, number>();
+    const activeDrones = this.enemies
+      .filter((en) => en.role === 'drone')
+      .sort(
+        (a, b) =>
+          Math.atan2(a.y - p.y, a.x - p.x) - Math.atan2(b.y - p.y, b.x - p.x),
+      );
+    if (activeDrones.length > 0) {
+      const anchorAng = Math.atan2(activeDrones[0].y - p.y, activeDrones[0].x - p.x);
+      for (let idx = 0; idx < activeDrones.length; idx++) {
+        droneSlots.set(activeDrones[idx].id, anchorAng + (Math.PI * 2 * idx) / activeDrones.length);
+      }
+    }
 
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
@@ -1120,25 +1680,38 @@ export class FractureSimulation {
       const dirToPlayer = Math.atan2(dy, dx);
 
       if (e.role === 'drone') {
-        // Flanqueo ágil en grupo
-        const flankOffset = (e.id % 2 === 0 ? 1 : -1) * (dist > 220 ? 0.35 : 0.72);
-        const moveAng = dirToPlayer + flankOffset;
+        // Flanqueo coordinado angularmente respecto al resto del grupo
         const enemySpdMul = this.hasMutator('fracture_overclock_enemies') ? 1.18 : 1;
         const speed = (155 + Math.min(70, this.wave * 8)) * enemySpdMul;
-        e.vx += (Math.cos(moveAng) * speed - e.vx) * Math.min(1, dt * 4);
-        e.vy += (Math.sin(moveAng) * speed - e.vy) * Math.min(1, dt * 4);
+        const slotAng = droneSlots.get(e.id);
+        let moveAng = dirToPlayer;
+        if (slotAng !== undefined && activeDrones.length >= 2) {
+          const desiredRing = dist > 260 ? Math.max(150, dist - 140) : 130;
+          const targetX = p.x + Math.cos(slotAng) * desiredRing;
+          const targetY = p.y + Math.sin(slotAng) * desiredRing;
+          moveAng = Math.atan2(targetY - e.y, targetX - e.x);
+        } else {
+          const angSweep = Math.sin(this.elapsedSec * 1.1 + e.id) * 0.45;
+          moveAng = dirToPlayer + angSweep;
+        }
+        e.vx += (Math.cos(moveAng) * speed - e.vx) * Math.min(1, dt * 4.2);
+        e.vy += (Math.sin(moveAng) * speed - e.vy) * Math.min(1, dt * 4.2);
+        this.applyAgileDodge(e, dt);
         e.angle = dirToPlayer;
       } else if (e.role === 'turret') {
-        // Telegrafiado láser con predicción real (computeLeadAngle)
+        // Telegrafiado láser con predicción real y patrones variados según oleada/ciclo
         e.vx *= 0.8;
         e.vy *= 0.8;
         e.stateTimer -= dt;
-        const leadAng = computeLeadAngle(e.x, e.y, p.x, p.y, p.vx, p.vy, 520);
+        const patternCount = this.wave >= 3 ? 3 : this.wave >= 2 ? 2 : 1;
+        const curPattern = (e.patternIndex ?? 0) % patternCount;
+        const shotSpeed = curPattern === 2 ? 640 : 520;
+        const leadAng = computeLeadAngle(e.x, e.y, p.x, p.y, p.vx, p.vy, shotSpeed);
         if (e.state === 'idle') {
           e.angle = leadAng;
           if (e.stateTimer <= 0 && dist < 820) {
             e.state = 'telegraph';
-            e.telegraphDuration = 0.75;
+            e.telegraphDuration = curPattern === 2 ? 0.62 : curPattern === 1 ? 0.86 : 0.75;
             e.stateTimer = e.telegraphDuration;
             e.telegraphAngle = leadAng;
             this.emit({ type: 'enemyTelegraph', role: 'turret', x: e.x, y: e.y });
@@ -1150,17 +1723,23 @@ export class FractureSimulation {
           if (e.stateTimer <= 0) {
             e.state = 'attack';
             e.stateTimer = 0.25;
-            for (const off of [-0.06, 0, 0.06]) {
+            const offsets =
+              curPattern === 1
+                ? [-0.22, -0.11, 0, 0.11, 0.22]
+                : curPattern === 2
+                  ? [-0.035, 0.035]
+                  : [-0.06, 0, 0.06];
+            for (const off of offsets) {
               const a = e.telegraphAngle + off;
               this.spawnProjectile({
                 owner: 'enemy',
                 weapon: 'enemy_bolt',
                 x: e.x + Math.cos(a) * 26,
                 y: e.y + Math.sin(a) * 26,
-                vx: Math.cos(a) * 520,
-                vy: Math.sin(a) * 520,
-                radius: 5.5,
-                damage: 11,
+                vx: Math.cos(a) * shotSpeed,
+                vy: Math.sin(a) * shotSpeed,
+                radius: curPattern === 2 ? 5 : 5.5,
+                damage: curPattern === 1 ? 9 : curPattern === 2 ? 13 : 11,
                 pierceLeft: 0,
                 blastRadius: 0,
                 ttl: 1.9,
@@ -1168,6 +1747,7 @@ export class FractureSimulation {
                 targetY: p.y,
               });
             }
+            e.patternIndex = (curPattern + 1) % patternCount;
           }
         } else {
           if (e.stateTimer <= 0) {
@@ -1176,12 +1756,13 @@ export class FractureSimulation {
           }
         }
       } else if (e.role === 'rammer') {
-        // Carga hidráulica con carril de aviso en suelo
+        // Carga hidráulica con carril de aviso en suelo y evasión lateral moderada fuera de carga
         e.stateTimer -= dt;
         if (e.state === 'idle') {
           const approachSpeed = 95 * (this.hasMutator('fracture_overclock_enemies') ? 1.18 : 1);
           e.vx += (Math.cos(dirToPlayer) * approachSpeed - e.vx) * Math.min(1, dt * 3);
           e.vy += (Math.sin(dirToPlayer) * approachSpeed - e.vy) * Math.min(1, dt * 3);
+          this.applyAgileDodge(e, dt);
           e.angle = dirToPlayer;
           if (e.stateTimer <= 0 && dist < 560) {
             e.state = 'telegraph';
@@ -1213,18 +1794,36 @@ export class FractureSimulation {
         } else {
           e.vx *= 0.9;
           e.vy *= 0.9;
+          this.applyAgileDodge(e, dt);
           if (e.stateTimer <= 0) {
             e.state = 'idle';
             e.stateTimer = 0.9;
           }
         }
       } else if (e.role === 'artillery') {
-        // Mantiene distancia y niega área con mortero telegráfico
+        // Mantiene distancia esquivando obstáculos/muros mediante sondas angulares
         const desiredDist = 420;
-        const radial = dist > desiredDist + 40 ? 1 : dist < desiredDist - 40 ? -0.7 : 0;
-        const artSpd = 90 * (this.hasMutator('fracture_overclock_enemies') ? 1.18 : 1);
-        e.vx += (Math.cos(dirToPlayer) * artSpd * radial - e.vx) * Math.min(1, dt * 3);
-        e.vy += (Math.sin(dirToPlayer) * artSpd * radial - e.vy) * Math.min(1, dt * 3);
+        const artSpd = 98 * (this.hasMutator('fracture_overclock_enemies') ? 1.18 : 1);
+        let rawAng = dirToPlayer;
+        let moveMul = 0;
+        if (dist > desiredDist + 40) {
+          rawAng = dirToPlayer;
+          moveMul = 1;
+        } else if (dist < desiredDist - 40) {
+          rawAng = dirToPlayer + Math.PI;
+          moveMul = 0.95;
+        } else {
+          rawAng = dirToPlayer + (e.id % 2 === 0 ? Math.PI * 0.5 : -Math.PI * 0.5);
+          moveMul = 0.55;
+        }
+        if (moveMul > 0) {
+          const safeAng = this.computeObstacleAwareAngle(e, rawAng, 92);
+          e.vx += (Math.cos(safeAng) * artSpd * moveMul - e.vx) * Math.min(1, dt * 3.4);
+          e.vy += (Math.sin(safeAng) * artSpd * moveMul - e.vy) * Math.min(1, dt * 3.4);
+        } else {
+          e.vx *= 0.9;
+          e.vy *= 0.9;
+        }
         e.angle = dirToPlayer;
         e.stateTimer -= dt;
         if (e.state === 'idle' && e.stateTimer <= 0 && dist < 860) {
@@ -1254,6 +1853,67 @@ export class FractureSimulation {
           e.state = 'idle';
           e.stateTimer = 2.4;
         }
+      } else if (e.role === 'miner') {
+        // Minador de escoria: orbita a media distancia, evade moderado y despliega minas
+        const orbitAngle = dirToPlayer + (e.id % 2 === 0 ? 1.1 : -1.1);
+        const moveAng = dist < 240 ? dirToPlayer + Math.PI : dist > 440 ? dirToPlayer : orbitAngle;
+        const speed = 112 * (this.hasMutator('fracture_overclock_enemies') ? 1.18 : 1);
+        e.vx += (Math.cos(moveAng) * speed - e.vx) * Math.min(1, dt * 3.5);
+        e.vy += (Math.sin(moveAng) * speed - e.vy) * Math.min(1, dt * 3.5);
+        this.applyAgileDodge(e, dt);
+        e.angle = Math.atan2(e.vy, e.vx);
+        e.stateTimer -= dt;
+        if (e.stateTimer <= 0 && this.mines.length < 14) {
+          e.stateTimer = 3.1;
+          this.mines.push({
+            id: this.nextEntityId++,
+            x: e.x,
+            y: e.y,
+            radius: 13,
+            blastRadius: 92,
+            armTimer: 0.75,
+            fuseTimer: 0.65,
+            maxFuse: 0.65,
+            triggered: false,
+            ttl: 13,
+          });
+          this.emit({ type: 'mineDeployed', x: e.x, y: e.y });
+        }
+      } else if (e.role === 'shield') {
+        // Escudo de choque: gira despacio hacia el jugador para que el derrape flanquee su placa frontal
+        const diff = normalizeAngle(dirToPlayer - e.angle);
+        e.angle = normalizeAngle(e.angle + clamp(diff, -dt * 1.45, dt * 1.45));
+        const approachSpd = (dist > 150 ? 92 : 36) * (this.hasMutator('fracture_overclock_enemies') ? 1.18 : 1);
+        e.vx += (Math.cos(dirToPlayer) * approachSpd - e.vx) * Math.min(1, dt * 3);
+        e.vy += (Math.sin(dirToPlayer) * approachSpd - e.vy) * Math.min(1, dt * 3);
+        e.stateTimer -= dt;
+        if (e.state === 'idle' && e.stateTimer <= 0 && dist < 440) {
+          e.state = 'telegraph';
+          e.telegraphDuration = 0.65;
+          e.stateTimer = e.telegraphDuration;
+          e.telegraphAngle = e.angle;
+        } else if (e.state === 'telegraph' && e.stateTimer <= 0) {
+          e.state = 'idle';
+          e.stateTimer = 2.15;
+          for (const off of [-0.14, 0.14]) {
+            const a = e.angle + off;
+            this.spawnProjectile({
+              owner: 'enemy',
+              weapon: 'enemy_bolt',
+              x: e.x + Math.cos(a) * 24,
+              y: e.y + Math.sin(a) * 24,
+              vx: Math.cos(a) * 440,
+              vy: Math.sin(a) * 440,
+              radius: 5.5,
+              damage: 11,
+              pierceLeft: 0,
+              blastRadius: 0,
+              ttl: 1.5,
+              targetX: p.x,
+              targetY: p.y,
+            });
+          }
+        }
       }
 
       // Separación entre enemigos para evitar apilamiento
@@ -1274,13 +1934,29 @@ export class FractureSimulation {
         }
       }
 
+      // Separación enemigo-jefe para evitar solapamientos (especialmente escoltas recién invocadas)
+      if (this.boss) {
+        const bdx = e.x - this.boss.x;
+        const bdy = e.y - this.boss.y;
+        const bd = Math.hypot(bdx, bdy);
+        const minBossD = e.radius + this.boss.radius + 10;
+        if (bd < minBossD) {
+          const nx = bd > 0.001 ? bdx / bd : Math.cos(e.id);
+          const ny = bd > 0.001 ? bdy / bd : Math.sin(e.id);
+          e.x = this.boss.x + nx * minBossD;
+          e.y = this.boss.y + ny * minBossD;
+          e.vx += nx * 40;
+          e.vy += ny * 40;
+        }
+      }
+
       e.x = clamp(e.x + e.vx * dt, 40, ARENA_WIDTH - 40);
       e.y = clamp(e.y + e.vy * dt, 40, ARENA_HEIGHT - 40);
       for (const obs of this.obstacles) {
         this.resolveCircleRect(e, obs, 0.25);
       }
 
-      // Contacto enemigo-jugador (recompensa embestida con turbo o chasis pesado)
+      // Contacto enemigo-jugador (recompensa embestida con turbo o roce lateral en derrape)
       const cd = Math.hypot(p.x - e.x, p.y - e.y);
       if (cd < p.radius + e.radius) {
         const nx = cd > 0.001 ? (p.x - e.x) / cd : 1;
@@ -1298,7 +1974,20 @@ export class FractureSimulation {
           p.vy += ny * 80;
         } else {
           const contactDmg = e.role === 'rammer' && e.state === 'attack' ? 22 : 12;
-          this.damagePlayer(contactDmg);
+          const isDriftGraze = p.isDrifting && Math.abs(p.slipAngle) > 0.28;
+          if (isDriftGraze) {
+            const reducedDmg = Math.max(1, Math.round(contactDmg * 0.55));
+            this.driftGrazes++;
+            this.damagePlayer(reducedDmg);
+            // Desvío lateral suave para mantener el flujo de derrape
+            p.vx += (-ny * (p.slipAngle >= 0 ? 1 : -1) + nx * 0.6) * 95;
+            p.vy += (nx * (p.slipAngle >= 0 ? 1 : -1) + ny * 0.6) * 95;
+            this.spawnImpactSparks(p.x - nx * p.radius, p.y - ny * p.radius, FRACTURE_PALETTE.cyanCore, 7);
+            this.addFloatingText(p.x, p.y - 38, 'ROCE', FRACTURE_PALETTE.cyanCore);
+            this.emit({ type: 'driftGraze', x: p.x, y: p.y });
+          } else {
+            this.damagePlayer(contactDmg);
+          }
           this.damageEnemy(e, 8, -nx * 140, -ny * 140);
         }
       }
@@ -1318,6 +2007,11 @@ export class FractureSimulation {
       this.kills++;
       this.combo = Math.min(25, this.combo + 1);
       this.comboTimer = 3.2;
+      if (this.driftBonusActive) {
+        // Recompensa activa por eliminar hostiles en pleno derrape
+        this.player.turbo = Math.min(this.player.turboMax, this.player.turbo + 3.5);
+        this.comboTimer = Math.min(4.0, this.comboTimer + 0.5);
+      }
       const gained = this.addScore(enemy.scoreValue * Math.max(1, Math.min(6, 1 + Math.floor(this.combo / 3))));
       this.addFloatingText(enemy.x, enemy.y - 12, `+${gained}`, FRACTURE_PALETTE.amberHot);
 
@@ -1350,6 +2044,48 @@ export class FractureSimulation {
     }
   }
 
+  private updateMines(dt: number): void {
+    const p = this.player;
+    for (let i = this.mines.length - 1; i >= 0; i--) {
+      const m = this.mines[i];
+      m.ttl -= dt;
+      if (m.armTimer > 0) {
+        m.armTimer = Math.max(0, m.armTimer - dt);
+      } else if (!m.triggered && Math.hypot(p.x - m.x, p.y - m.y) < m.blastRadius * 0.72) {
+        m.triggered = true;
+        this.emit({ type: 'enemyTelegraph', role: 'miner', x: m.x, y: m.y });
+      }
+
+      if (m.triggered) {
+        m.fuseTimer -= dt;
+        if (m.fuseTimer <= 0) {
+          this.triggerExplosion(m.x, m.y, m.blastRadius, 22, false);
+          this.mines.splice(i, 1);
+          continue;
+        }
+      } else if (m.ttl <= 0) {
+        this.mines.splice(i, 1);
+      }
+    }
+  }
+
+  private updateElectricZones(dt: number): void {
+    const p = this.player;
+    for (let i = this.electricZones.length - 1; i >= 0; i--) {
+      const z = this.electricZones[i];
+      z.life -= dt;
+      z.tickTimer -= dt;
+      if (z.life <= 0) {
+        this.electricZones.splice(i, 1);
+        continue;
+      }
+      if (z.tickTimer <= 0 && Math.hypot(p.x - z.x, p.y - z.y) <= z.radius + p.radius * 0.45) {
+        z.tickTimer = 0.55;
+        this.damagePlayer(10);
+      }
+    }
+  }
+
   private detonateBarrel(barrel: FractureBarrel, label: string): void {
     if (barrel.destroyed) return;
 
@@ -1362,6 +2098,7 @@ export class FractureSimulation {
     );
 
     barrel.destroyed = true;
+    this.tutorialBarrelBoom = true;
     for (const blast of blasts) {
       for (const other of this.barrels) {
         if (!other.destroyed && Math.hypot(other.x - blast.x, other.y - blast.y) < 4) {
@@ -1424,9 +2161,47 @@ export class FractureSimulation {
     }
   }
 
+  private getBossSpecForSector(sector: number): { kind: BossKind; name: string; radius: number; hpBase: number; phase1Label: string } {
+    if (sector === 6) {
+      return {
+        kind: 'slag_sovereign',
+        name: 'Soberano de Escoria Mk-V',
+        radius: 54,
+        hpBase: 1450,
+        phase1Label: 'Doble barrido y nodos',
+      };
+    }
+    if (sector >= 9 && (sector / 3) % 2 === 1) {
+      return {
+        kind: 'voltaic_guardian',
+        name: 'Guardiana Voltáica K-9',
+        radius: 40,
+        hpBase: 1320,
+        phase1Label: 'Embestida eléctrica',
+      };
+    }
+    if (sector >= 12 && (sector / 3) % 2 === 0) {
+      return {
+        kind: 'slag_sovereign',
+        name: 'Soberano de Escoria Mk-V',
+        radius: 54,
+        hpBase: 1550,
+        phase1Label: 'Doble barrido y nodos',
+      };
+    }
+    return {
+      kind: 'dredger_mk3',
+      name: 'Núcleo Dragador Mk-III',
+      radius: 48,
+      hpBase: 900,
+      phase1Label: 'Barrido láser',
+    };
+  }
+
   private openRouteChoice(): void {
     const nextSector = this.sector + 1;
     const nextIsBoss = nextSector % 3 === 0;
+    const nextBossName = nextIsBoss ? this.getBossSpecForSector(nextSector).name : undefined;
     const unowned = MODULE_CATALOG.filter((m) => !this.hasModule(m.id));
     const pool = unowned.length >= 2 ? unowned : MODULE_CATALOG;
 
@@ -1460,6 +2235,7 @@ export class FractureSimulation {
         barrelCount: 14,
         enemyMultiplier: Number((nextMulBase + 0.18).toFixed(2)),
         nextIsBoss,
+        nextBossName,
       },
       {
         id: `route-safe-${nextSector}`,
@@ -1475,6 +2251,7 @@ export class FractureSimulation {
         barrelCount: 9,
         enemyMultiplier: Number(nextMulBase.toFixed(2)),
         nextIsBoss,
+        nextBossName,
       },
     ];
 
@@ -1496,7 +2273,6 @@ export class FractureSimulation {
     if (!this.hasModule(choice.moduleId)) {
       this.activeModules.push({ id: choice.moduleId, name: choice.moduleName });
     } else {
-      // Bonus adicional si ya poseía el módulo
       this.scrap += 60;
     }
 
@@ -1506,7 +2282,17 @@ export class FractureSimulation {
     this.enemyMultiplier = Math.max(this.enemyMultiplier, choice.enemyMultiplier);
     this.barrelTargetCount = choice.barrelCount;
     this.routeChoices = [];
+    this.mines = [];
+    this.electricZones = [];
     this.waveBannerTimer = 2.6;
+
+    // Actualizar bioma visual al cambiar de franja de sector
+    const nextBiome = getBiomeForSector(this.sector);
+    if (nextBiome.id !== this.biomeId) {
+      this.biomeId = nextBiome.id;
+      this.biomeBannerTimer = 3.2;
+      this.emit({ type: 'biomeChanged', biomeId: nextBiome.id });
+    }
 
     // Reponer barriles reactivos según la ruta elegida
     const aliveBarrels = this.barrels.filter((b) => !b.destroyed).length;
@@ -1520,12 +2306,13 @@ export class FractureSimulation {
 
     if (this.sector % 3 === 0) {
       this.spawnBoss();
-      this.addFloatingText(this.player.x, this.player.y - 36, `Jefe: Núcleo Dragador Mk-III · +${heal} casco`, FRACTURE_PALETTE.amber);
-      this.setNotice('Alerta: Núcleo Dragador Mk-III en el sector');
+      const bossName = this.boss?.name ?? 'Jefe de sector';
+      this.addFloatingText(this.player.x, this.player.y - 36, `Jefe: ${bossName} · +${heal} casco`, FRACTURE_PALETTE.amber);
+      this.setNotice(`Alerta: ${bossName} en el sector`);
     } else {
       this.spawnWave(this.wave);
-      this.addFloatingText(this.player.x, this.player.y - 36, `Sector ${this.sector} · +${heal} casco`, FRACTURE_PALETTE.cyan);
-      this.setNotice(`Sector ${this.sector} · ${choice.routeName}`);
+      this.addFloatingText(this.player.x, this.player.y - 36, `${nextBiome.name} · S${this.sector} · +${heal} casco`, FRACTURE_PALETTE.cyan);
+      this.setNotice(`${nextBiome.name} · Sector ${this.sector}`);
     }
 
     this.phase = 'PLAYING';
@@ -1533,29 +2320,53 @@ export class FractureSimulation {
     this.emit({ type: 'waveStarted', wave: this.wave });
   }
 
-  public spawnBoss(): void {
+  public spawnBoss(overrideKind?: BossKind): void {
+    const spec = overrideKind
+      ? overrideKind === 'slag_sovereign'
+        ? { kind: 'slag_sovereign' as BossKind, name: 'Soberano de Escoria Mk-V', radius: 54, hpBase: 1450, phase1Label: 'Doble barrido y nodos' }
+        : overrideKind === 'voltaic_guardian'
+          ? { kind: 'voltaic_guardian' as BossKind, name: 'Guardiana Voltáica K-9', radius: 40, hpBase: 1320, phase1Label: 'Embestida eléctrica' }
+          : { kind: 'dredger_mk3' as BossKind, name: 'Núcleo Dragador Mk-III', radius: 48, hpBase: 900, phase1Label: 'Barrido láser' }
+      : this.getBossSpecForSector(this.sector);
+
     const tier = Math.max(1, Math.floor(this.sector / 3));
-    const maxHp = Math.round(900 * (1 + (tier - 1) * 0.45));
+    const maxHp = Math.round(spec.hpBase * (1 + Math.max(0, tier - 2) * 0.28));
+    const weakNodes: BossWeakNode[] =
+      spec.kind === 'slag_sovereign'
+        ? [0, (Math.PI * 2) / 3, (Math.PI * 4) / 3].map((angle) => ({
+            angle,
+            hp: 150,
+            maxHp: 150,
+            destroyed: false,
+            hitFlash: 0,
+          }))
+        : [];
+
     this.boss = {
       id: this.nextEntityId++,
-      name: 'Núcleo Dragador Mk-III',
+      kind: spec.kind,
+      name: spec.name,
       x: ARENA_WIDTH / 2,
       y: 230,
       vx: 0,
       vy: 0,
-      radius: 48,
+      radius: spec.radius,
       hp: maxHp,
       maxHp,
       phase: 1,
-      phaseLabel: 'Barrido láser',
+      phaseLabel: spec.phase1Label,
       state: 'idle',
       stateTimer: 1.2,
       laserAngle: Math.PI / 2,
       laserSweepDir: 1,
-      summonTimer: 5.5,
+      dashTargetX: ARENA_WIDTH / 2,
+      dashTargetY: ARENA_HEIGHT / 2,
+      summonTimer: 6.0,
       mortarTimer: 3.4,
+      ringTimer: 4.5,
       hitFlash: 0,
-      weakNodesActive: 2,
+      weakNodesActive: spec.kind === 'slag_sovereign' ? 3 : 2,
+      weakNodes,
       transitionFlash: 0.9,
     };
     this.blastRings.push({
@@ -1565,119 +2376,193 @@ export class FractureSimulation {
       maxRadius: 210,
       life: 0.5,
       maxLife: 0.5,
-      color: FRACTURE_PALETTE.amber,
+      color: spec.kind === 'voltaic_guardian' ? FRACTURE_PALETTE.cyan : FRACTURE_PALETTE.amber,
     });
-    this.emit({ type: 'bossPhase', x: this.boss.x, y: this.boss.y, count: 1 });
+    this.emit({ type: 'bossPhase', bossKind: spec.kind, x: this.boss.x, y: this.boss.y, count: 1 });
+  }
+
+  private damageBossWeakNode(node: BossWeakNode, rawDmg: number): void {
+    if (!this.boss || node.destroyed) return;
+    node.hp = Math.max(0, node.hp - rawDmg);
+    node.hitFlash = 0.09;
+    this.damageBoss(Math.round(rawDmg * 0.6));
+    if (node.hp <= 0 && this.boss) {
+      node.destroyed = true;
+      this.boss.weakNodesActive = Math.max(0, this.boss.weakNodes.filter((n) => !n.destroyed).length);
+      this.addFloatingText(this.boss.x, this.boss.y - this.boss.radius - 18, 'Nodo destruido · Blindaje reducido', FRACTURE_PALETTE.cyan);
+      this.triggerHitStop(60, HitStopPriority.HIGH);
+      this.spawnExplosionParticles(
+        this.boss.x + Math.cos(node.angle) * (this.boss.radius + 12),
+        this.boss.y + Math.sin(node.angle) * (this.boss.radius + 12),
+        16,
+        FRACTURE_PALETTE.cyan,
+      );
+      this.damageBoss(110);
+    }
   }
 
   private updateBoss(dt: number): void {
     const b = this.boss;
     if (!b) return;
     const p = this.player;
+    const rage = clamp(1 - b.hp / Math.max(1, b.maxHp), 0, 1);
 
     if (b.hitFlash > 0) b.hitFlash = Math.max(0, b.hitFlash - dt);
     if (b.transitionFlash > 0) b.transitionFlash = Math.max(0, b.transitionFlash - dt);
-
-    // Patrulla lateral suave en la franja superior-central de la arena
-    const patrolSpeed = b.phase === 1 ? 0.55 : b.phase === 2 ? 0.85 : 1.15;
-    const targetX = ARENA_WIDTH / 2 + Math.sin(this.elapsedSec * patrolSpeed) * 380;
-    const targetY = 235 + Math.sin(this.elapsedSec * patrolSpeed * 1.6) * 55;
-    b.vx = (targetX - b.x) * 1.6;
-    b.vy = (targetY - b.y) * 1.6;
-    b.x = clamp(b.x + b.vx * dt, 180, ARENA_WIDTH - 180);
-    b.y = clamp(b.y + b.vy * dt, 140, 420);
-
-    // Invocación de drones escolta (tope de 4 simultáneos)
-    b.summonTimer -= dt;
-    if (b.summonTimer <= 0) {
-      b.summonTimer = b.phase === 3 ? 6.5 : 8.5;
-      const aliveDrones = this.enemies.filter((e) => e.role === 'drone').length;
-      if (aliveDrones < 4) {
-        const spawnCount = Math.min(b.phase === 1 ? 1 : 2, 4 - aliveDrones);
-        for (let i = 0; i < spawnCount; i++) {
-          this.spawnEnemy('drone', this.wave);
-          const spawned = this.enemies[this.enemies.length - 1];
-          spawned.x = clamp(b.x + (i === 0 ? -90 : 90), 120, ARENA_WIDTH - 120);
-          spawned.y = clamp(b.y + 70, 120, ARENA_HEIGHT - 120);
-        }
-      }
+    for (const n of b.weakNodes) {
+      n.angle = normalizeAngle(n.angle + dt * (0.72 + rage * 0.5));
+      if (n.hitFlash > 0) n.hitFlash = Math.max(0, n.hitFlash - dt);
     }
 
-    // Descarga de morteros perimetrales en fases 2 y 3
-    if (b.phase >= 2) {
-      b.mortarTimer -= dt;
-      if (b.mortarTimer <= 0) {
-        b.mortarTimer = b.phase === 3 ? 2.5 : 3.8;
-        const shells = b.phase === 3 ? 4 : 3;
-        for (let i = 0; i < shells; i++) {
-          const offsetAng = (Math.PI * 2 * i) / shells + this.rng.range(-0.35, 0.35);
-          const spread = i === 0 ? 45 : this.rng.range(110, 210);
-          const tx = clamp(p.x + p.vx * 0.25 + Math.cos(offsetAng) * spread, 120, ARENA_WIDTH - 120);
-          const ty = clamp(p.y + p.vy * 0.25 + Math.sin(offsetAng) * spread, 120, ARENA_HEIGHT - 120);
-          const flightTime = 0.92;
-          this.spawnProjectile({
-            owner: 'enemy',
-            weapon: 'enemy_mortar',
+    if (b.kind === 'voltaic_guardian') {
+      this.updateVoltaicBoss(b, dt, rage);
+    } else {
+      // Patrulla lateral con escalado continuo según HP perdida
+      const patrolSpeed = 0.55 + rage * 0.62;
+      const targetX = ARENA_WIDTH / 2 + Math.sin(this.elapsedSec * patrolSpeed) * 380;
+      const targetY = 235 + Math.sin(this.elapsedSec * patrolSpeed * 1.6) * 55;
+      b.vx = (targetX - b.x) * 1.6;
+      b.vy = (targetY - b.y) * 1.6;
+      b.x = clamp(b.x + b.vx * dt, 180, ARENA_WIDTH - 180);
+      b.y = clamp(b.y + b.vy * dt, 140, 420);
+
+      // Invocación de drones escolta (tope de 4 simultáneos) con separación segura
+      b.summonTimer -= dt;
+      if (b.summonTimer <= 0) {
+        b.summonTimer = 9.0 - rage * 2.8;
+        const aliveDrones = this.enemies.filter((e) => e.role === 'drone').length;
+        if (aliveDrones < 4) {
+          const spawnCount = Math.min(b.phase === 1 ? 1 : 2, 4 - aliveDrones);
+          for (let i = 0; i < spawnCount; i++) {
+            this.spawnEnemy('drone', this.wave);
+            const spawned = this.enemies[this.enemies.length - 1];
+            const safeDist = b.radius + spawned.radius + 36;
+            const baseAng = i === 0 ? Math.PI * 0.72 : Math.PI * 0.28;
+            let sx = clamp(b.x + Math.cos(baseAng) * safeDist, 120, ARENA_WIDTH - 120);
+            let sy = clamp(b.y + Math.sin(baseAng) * safeDist, 120, ARENA_HEIGHT - 120);
+            for (let attempt = 0; attempt < 6; attempt++) {
+              const ang = baseAng + attempt * 0.45 * (i === 0 ? 1 : -1);
+              const cx = clamp(b.x + Math.cos(ang) * (safeDist + attempt * 14), 120, ARENA_WIDTH - 120);
+              const cy = clamp(b.y + Math.sin(ang) * (safeDist + attempt * 14), 120, ARENA_HEIGHT - 120);
+              const overlapsEnemy = this.enemies.some(
+                (other) => other !== spawned && Math.hypot(other.x - cx, other.y - cy) < other.radius + spawned.radius + 16,
+              );
+              if (!overlapsEnemy && !this.pointInsideAnyObstacle(cx, cy, spawned.radius + 12)) {
+                sx = cx;
+                sy = cy;
+                break;
+              }
+            }
+            spawned.x = sx;
+            spawned.y = sy;
+          }
+        }
+      }
+
+      // Anillo de choque térmico exclusivo del Soberano de Escoria Mk-V
+      if (b.kind === 'slag_sovereign') {
+        b.ringTimer -= dt;
+        if (b.ringTimer <= 0) {
+          b.ringTimer = 4.9 - rage * 1.8;
+          this.blastRings.push({
             x: b.x,
             y: b.y,
-            vx: (tx - b.x) / flightTime,
-            vy: (ty - b.y) / flightTime,
-            radius: 8,
-            damage: 18,
-            pierceLeft: 0,
-            blastRadius: 84,
-            ttl: flightTime,
-            targetX: tx,
-            targetY: ty,
+            radius: b.radius,
+            maxRadius: 290,
+            life: 0.65,
+            maxLife: 0.65,
+            color: FRACTURE_PALETTE.rust,
           });
+          if (Math.hypot(p.x - b.x, p.y - b.y) < 280) {
+            this.damagePlayer(14);
+          }
+          this.emit({ type: 'enemyTelegraph', role: 'artillery', x: b.x, y: b.y });
         }
-        this.emit({ type: 'enemyTelegraph', role: 'artillery', x: b.x, y: b.y });
       }
-    }
 
-    // Máquina de estados de ataque principal
-    b.stateTimer -= dt;
-    if (b.state === 'idle' || b.state === 'barrage' || b.state === 'overdrive') {
-      if (b.stateTimer <= 0) {
-        b.state = 'telegraph_laser';
-        b.stateTimer = b.phase === 1 ? 0.85 : b.phase === 2 ? 0.68 : 0.56;
-        const toPlayer = Math.atan2(p.y - b.y, p.x - b.x);
-        b.laserSweepDir = this.rng.nextBoolean() ? 1 : -1;
-        b.laserAngle = toPlayer - b.laserSweepDir * 0.58;
-        this.emit({ type: 'enemyTelegraph', role: 'turret', x: b.x, y: b.y });
+      // Descarga de morteros perimetrales en fases 2 y 3 (cadencia interpolada por rage)
+      if (b.phase >= 2) {
+        b.mortarTimer -= dt;
+        if (b.mortarTimer <= 0) {
+          b.mortarTimer = 4.0 - rage * 1.7;
+          const shells = b.kind === 'slag_sovereign' ? (b.phase === 3 ? 5 : 4) : (b.phase === 3 ? 4 : 3);
+          for (let i = 0; i < shells; i++) {
+            const offsetAng = (Math.PI * 2 * i) / shells + this.rng.range(-0.35, 0.35);
+            const spread = i === 0 ? 45 : this.rng.range(110, 210);
+            const tx = clamp(p.x + p.vx * 0.25 + Math.cos(offsetAng) * spread, 120, ARENA_WIDTH - 120);
+            const ty = clamp(p.y + p.vy * 0.25 + Math.sin(offsetAng) * spread, 120, ARENA_HEIGHT - 120);
+            const flightTime = 0.92;
+            this.spawnProjectile({
+              owner: 'enemy',
+              weapon: 'enemy_mortar',
+              x: b.x,
+              y: b.y,
+              vx: (tx - b.x) / flightTime,
+              vy: (ty - b.y) / flightTime,
+              radius: 8,
+              damage: 18,
+              pierceLeft: 0,
+              blastRadius: 84,
+              ttl: flightTime,
+              targetX: tx,
+              targetY: ty,
+            });
+          }
+          this.emit({ type: 'enemyTelegraph', role: 'artillery', x: b.x, y: b.y });
+        }
       }
-      if (b.phase === 3 && this.tickCount % 3 === 0 && !this.reducedMotion) {
-        const ang = this.rng.range(0, Math.PI * 2);
-        this.spawnParticle(
-          b.x + Math.cos(ang) * (b.radius - 4),
-          b.y + Math.sin(ang) * (b.radius - 4),
-          Math.cos(ang) * 140,
-          Math.sin(ang) * 140,
-          4,
-          0.25,
-          FRACTURE_PALETTE.amberHot,
-          'shard',
-        );
-      }
-    } else if (b.state === 'telegraph_laser') {
-      if (b.stateTimer <= 0) {
-        b.state = 'laser';
-        b.stateTimer = b.phase === 1 ? 1.35 : b.phase === 2 ? 1.2 : 1.05;
-        if (!this.reducedMotion) this.camera.shake = Math.max(this.camera.shake, 5);
-      }
-    } else if (b.state === 'laser') {
-      const sweepSpeed = b.phase === 1 ? 0.92 : b.phase === 2 ? 1.15 : 1.38;
-      b.laserAngle += b.laserSweepDir * sweepSpeed * dt;
-      const beamLen = 960;
-      const ex = b.x + Math.cos(b.laserAngle) * beamLen;
-      const ey = b.y + Math.sin(b.laserAngle) * beamLen;
-      const distToBeam = pointToSegmentDist(p.x, p.y, b.x, b.y, ex, ey);
-      if (distToBeam < p.radius + 11) {
-        this.damagePlayer(b.phase === 3 ? 20 : 16);
-      }
-      if (b.stateTimer <= 0) {
-        b.state = b.phase === 2 ? 'barrage' : b.phase === 3 ? 'overdrive' : 'idle';
-        b.stateTimer = b.phase === 1 ? 1.55 : b.phase === 2 ? 1.25 : 0.95;
+
+      // Máquina de estados de ataque principal con interpolación continua por rage
+      b.stateTimer -= dt;
+      if (b.state === 'idle' || b.state === 'barrage' || b.state === 'overdrive') {
+        if (b.stateTimer <= 0) {
+          b.state = 'telegraph_laser';
+          b.stateTimer = 0.88 - rage * 0.32;
+          const toPlayer = Math.atan2(p.y - b.y, p.x - b.x);
+          b.laserSweepDir = this.rng.nextBoolean() ? 1 : -1;
+          b.laserAngle = toPlayer - b.laserSweepDir * 0.58;
+          this.emit({ type: 'enemyTelegraph', role: 'turret', x: b.x, y: b.y });
+        }
+        if (b.phase === 3 && this.tickCount % 3 === 0 && !this.reducedMotion) {
+          const ang = this.rng.range(0, Math.PI * 2);
+          this.spawnParticle(
+            b.x + Math.cos(ang) * (b.radius - 4),
+            b.y + Math.sin(ang) * (b.radius - 4),
+            Math.cos(ang) * 140,
+            Math.sin(ang) * 140,
+            4,
+            0.25,
+            FRACTURE_PALETTE.amberHot,
+            'shard',
+          );
+        }
+      } else if (b.state === 'telegraph_laser') {
+        if (b.stateTimer <= 0) {
+          b.state = 'laser';
+          b.stateTimer = 1.38 - rage * 0.34;
+          if (!this.reducedMotion) this.camera.shake = Math.max(this.camera.shake, 5);
+        }
+      } else if (b.state === 'laser') {
+        const sweepSpeed = 0.88 + rage * 0.52;
+        b.laserAngle += b.laserSweepDir * sweepSpeed * dt;
+        const beamLen = 960;
+        const ex = b.x + Math.cos(b.laserAngle) * beamLen;
+        const ey = b.y + Math.sin(b.laserAngle) * beamLen;
+        let hitBeam = pointToSegmentDist(p.x, p.y, b.x, b.y, ex, ey) < p.radius + 11;
+        // Soberano de Escoria Mk-V barre con un segundo láser opuesto en ángulo
+        if (b.kind === 'slag_sovereign') {
+          const secondAng = b.laserAngle + (1.15 - rage * 0.35);
+          const ex2 = b.x + Math.cos(secondAng) * beamLen;
+          const ey2 = b.y + Math.sin(secondAng) * beamLen;
+          if (pointToSegmentDist(p.x, p.y, b.x, b.y, ex2, ey2) < p.radius + 11) hitBeam = true;
+        }
+        if (hitBeam) {
+          this.damagePlayer(Math.round(15 + rage * 5));
+        }
+        if (b.stateTimer <= 0) {
+          b.state = b.phase === 2 ? 'barrage' : b.phase === 3 ? 'overdrive' : 'idle';
+          b.stateTimer = 1.58 - rage * 0.62;
+        }
       }
     }
 
@@ -1700,19 +2585,73 @@ export class FractureSimulation {
     }
   }
 
+  private updateVoltaicBoss(b: FractureBossState, dt: number, rage: number): void {
+    const p = this.player;
+    b.stateTimer -= dt;
+    b.ringTimer -= dt;
+
+    if (b.state === 'idle' || b.state === 'barrage' || b.state === 'overdrive') {
+      const ang = Math.atan2(p.y - b.y, p.x - b.x) + Math.PI * 0.35;
+      const spd = 150 + rage * 65;
+      b.vx += (Math.cos(ang) * spd - b.vx) * Math.min(1, dt * 3);
+      b.vy += (Math.sin(ang) * spd - b.vy) * Math.min(1, dt * 3);
+      b.x = clamp(b.x + b.vx * dt, 150, ARENA_WIDTH - 150);
+      b.y = clamp(b.y + b.vy * dt, 150, ARENA_HEIGHT - 150);
+      b.laserAngle = Math.atan2(p.y - b.y, p.x - b.x);
+      if (b.stateTimer <= 0) {
+        b.state = 'telegraph_dash';
+        b.stateTimer = 0.74 - rage * 0.22;
+        b.dashTargetX = clamp(p.x + p.vx * 0.25, 160, ARENA_WIDTH - 160);
+        b.dashTargetY = clamp(p.y + p.vy * 0.25, 160, ARENA_HEIGHT - 160);
+        b.laserAngle = Math.atan2(b.dashTargetY - b.y, b.dashTargetX - b.x);
+        this.emit({ type: 'enemyTelegraph', role: 'rammer', x: b.x, y: b.y });
+      }
+    } else if (b.state === 'telegraph_dash') {
+      b.vx *= 0.8;
+      b.vy *= 0.8;
+      if (b.stateTimer <= 0) {
+        b.state = 'dash';
+        b.stateTimer = 0.52;
+        const speed = 600 + rage * 150;
+        b.vx = Math.cos(b.laserAngle) * speed;
+        b.vy = Math.sin(b.laserAngle) * speed;
+      }
+    } else if (b.state === 'dash') {
+      b.x = clamp(b.x + b.vx * dt, 120, ARENA_WIDTH - 120);
+      b.y = clamp(b.y + b.vy * dt, 120, ARENA_HEIGHT - 120);
+      if (b.ringTimer <= 0 && this.electricZones.length < 12) {
+        b.ringTimer = 0.14;
+        this.electricZones.push({
+          id: this.nextEntityId++,
+          x: b.x,
+          y: b.y,
+          radius: 50 + rage * 16,
+          life: 4.5,
+          maxLife: 4.5,
+          tickTimer: 0.25,
+        });
+      }
+      if (b.stateTimer <= 0) {
+        b.state = 'idle';
+        b.stateTimer = 1.68 - rage * 0.54;
+      }
+    }
+  }
+
   public damageBoss(rawDmg: number): void {
     const b = this.boss;
     if (!b) return;
+    const nodeArmor = b.weakNodes.some((n) => !n.destroyed) ? 0.62 : 1;
     // En Fase 3 (núcleo expuesto), el jefe recibe daño aumentado
-    const dmg = b.phase === 3 ? Math.round(rawDmg * 1.35) : rawDmg;
+    const dmg = Math.max(1, Math.round(rawDmg * nodeArmor * (b.phase === 3 ? 1.35 : 1)));
     b.hp = Math.max(0, b.hp - dmg);
     b.hitFlash = 0.08;
 
     const ratio = b.hp / b.maxHp;
     if (b.phase === 1 && ratio <= 0.66 && b.hp > 0) {
       b.phase = 2;
-      b.phaseLabel = 'Bombardeo perimetral';
-      b.weakNodesActive = 1;
+      b.phaseLabel = b.kind === 'voltaic_guardian' ? 'Descargas en cadena' : 'Bombardeo perimetral';
+      b.weakNodesActive = Math.max(0, b.weakNodes.filter((n) => !n.destroyed).length || 1);
       b.transitionFlash = 0.85;
       b.state = 'barrage';
       b.stateTimer = 1.4;
@@ -1723,16 +2662,16 @@ export class FractureSimulation {
         maxRadius: 230,
         life: 0.45,
         maxLife: 0.45,
-        color: FRACTURE_PALETTE.amber,
+        color: b.kind === 'voltaic_guardian' ? FRACTURE_PALETTE.cyan : FRACTURE_PALETTE.amber,
       });
-      this.addFloatingText(b.x, b.y - b.radius - 16, 'Fase 2 · Bombardeo perimetral', FRACTURE_PALETTE.amber);
-      this.setNotice('Núcleo Dragador Mk-III · Fase 2');
+      this.addFloatingText(b.x, b.y - b.radius - 16, `Fase 2 · ${b.phaseLabel}`, FRACTURE_PALETTE.amber);
+      this.setNotice(`${b.name} · Fase 2`);
       this.triggerHitStop(70, HitStopPriority.HIGH);
-      this.emit({ type: 'bossPhase', x: b.x, y: b.y, count: 2 });
+      this.emit({ type: 'bossPhase', bossKind: b.kind, x: b.x, y: b.y, count: 2 });
     } else if (b.phase === 2 && ratio <= 0.33 && b.hp > 0) {
       b.phase = 3;
       b.phaseLabel = 'Sobrecarga crítica';
-      b.weakNodesActive = 0;
+      b.weakNodesActive = Math.max(0, b.weakNodes.filter((n) => !n.destroyed).length);
       b.transitionFlash = 1.0;
       b.state = 'overdrive';
       b.stateTimer = 1.05;
@@ -1743,21 +2682,25 @@ export class FractureSimulation {
         maxRadius: 280,
         life: 0.55,
         maxLife: 0.55,
-        color: FRACTURE_PALETTE.rust,
+        color: b.kind === 'voltaic_guardian' ? FRACTURE_PALETTE.cyan : FRACTURE_PALETTE.rust,
       });
       this.addFloatingText(b.x, b.y - b.radius - 16, 'Fase 3 · Núcleo expuesto (+35% daño)', FRACTURE_PALETTE.amberHot);
-      this.setNotice('Núcleo Dragador Mk-III · Sobrecarga crítica');
+      this.setNotice(`${b.name} · Sobrecarga crítica`);
       this.triggerHitStop(90, HitStopPriority.CRITICAL);
-      this.emit({ type: 'bossPhase', x: b.x, y: b.y, count: 3 });
+      this.emit({ type: 'bossPhase', bossKind: b.kind, x: b.x, y: b.y, count: 3 });
     }
 
     if (b.hp <= 0) {
       const bx = b.x;
       const by = b.y;
+      const defeatedKind = b.kind;
+      const defeatedName = b.name;
       this.boss = null;
+      this.electricZones = [];
+      this.mines = [];
       this.kills++;
-      const bossBonus = this.addScore(2500);
-      this.addFloatingText(bx, by - 20, `Núcleo desmantelado · +${bossBonus}`, FRACTURE_PALETTE.amberHot);
+      const bossBonus = this.addScore(defeatedKind === 'slag_sovereign' ? 4000 : 2500);
+      this.addFloatingText(bx, by - 20, `${defeatedName} desmantelado · +${bossBonus}`, FRACTURE_PALETTE.amberHot);
       this.setNotice('Jefe neutralizado · Sector despejado');
       this.triggerHitStop(120, HitStopPriority.CRITICAL);
       if (!this.reducedMotion) this.camera.shake = Math.max(this.camera.shake, 16);
@@ -1770,10 +2713,10 @@ export class FractureSimulation {
           maxRadius: 140 + i * 50,
           life: 0.4 + i * 0.12,
           maxLife: 0.4 + i * 0.12,
-          color: i % 2 === 0 ? FRACTURE_PALETTE.amberHot : FRACTURE_PALETTE.rust,
+          color: defeatedKind === 'voltaic_guardian' ? FRACTURE_PALETTE.cyan : i % 2 === 0 ? FRACTURE_PALETTE.amberHot : FRACTURE_PALETTE.rust,
         });
       }
-      this.spawnExplosionParticles(bx, by, 38, FRACTURE_PALETTE.amber);
+      this.spawnExplosionParticles(bx, by, 38, defeatedKind === 'voltaic_guardian' ? FRACTURE_PALETTE.cyan : FRACTURE_PALETTE.amber);
 
       for (let i = 0; i < 6; i++) this.spawnPickup(bx, by, 'scrap', 20);
       this.spawnPickup(bx, by, 'repair', 32);
@@ -1781,14 +2724,21 @@ export class FractureSimulation {
       this.spawnPickup(bx, by, 'turbo', 60);
       this.spawnPickup(bx, by, 'turbo', 60);
 
-      // Desmantelar drones escolta restantes para celebrar el despeje
       for (const e of [...this.enemies]) {
         this.spawnExplosionParticles(e.x, e.y, 10, FRACTURE_PALETTE.amber);
         this.kills++;
       }
       this.enemies = [];
 
-      this.emit({ type: 'bossDefeated', x: bx, y: by });
+      this.emit({ type: 'bossDefeated', bossKind: defeatedKind, x: bx, y: by });
+
+      // Cierre de campaña en Sector 6: Victoria con opción de modo infinito
+      if (this.expeditionMode === 'campaign' && this.sector >= CAMPAIGN_FINAL_SECTOR && this.phase === 'PLAYING') {
+        this.phase = 'VICTORY';
+        if (this.score > this.bestScore) this.bestScore = this.score;
+        if (this.wave > this.bestWave) this.bestWave = this.wave;
+        this.emit({ type: 'campaignVictory', bossKind: defeatedKind, x: bx, y: by });
+      }
     }
   }
 
@@ -1901,6 +2851,7 @@ export class FractureSimulation {
     slot.hitIds.length = 0;
     slot.targetX = data.targetX;
     slot.targetY = data.targetY;
+    slot.submunition = Boolean(data.submunition);
   }
 
   private spawnParticle(
@@ -2079,6 +3030,8 @@ export class FractureSimulation {
       speedKmh: Math.round(Math.hypot(p.vx, p.vy) * 0.34),
       isDrifting: p.isDrifting,
       isTurbo: p.isTurbo,
+      driftBonusActive: this.driftBonusActive,
+      driftGrazes: this.driftGrazes,
       slipDeg: Math.round(Math.abs((p.slipAngle * 180) / Math.PI)),
       scrap: this.scrap,
       score: this.score,
@@ -2105,17 +3058,25 @@ export class FractureSimulation {
       waveBannerTimer: this.waveBannerTimer,
       integrityAlert: hpRatio <= 0.28,
       sector: this.sector,
+      expeditionMode: this.expeditionMode,
+      biomeId: this.biomeId,
+      biomeName: getBiomeForSector(this.sector).name,
+      biomeSubtitle: getBiomeForSector(this.sector).subtitle,
+      biomeBannerTimer: this.biomeBannerTimer,
       activeRouteName: this.activeRouteName,
       activeModules: this.activeModules,
       routeChoices: this.routeChoices,
+      tutorialStep: this.getTutorialStepState(),
       boss: this.boss
         ? {
+            kind: this.boss.kind,
             name: this.boss.name,
             hp: Math.ceil(this.boss.hp),
             maxHp: this.boss.maxHp,
             phase: this.boss.phase,
             phaseLabel: this.boss.phaseLabel,
             state: this.boss.state,
+            weakNodesAlive: this.boss.weakNodes.filter((n) => !n.destroyed).length,
           }
         : null,
       scoreMultiplier: this.scoreMultiplier,

@@ -118,12 +118,19 @@ export function sanitizeMutatorIds(raw: unknown): string[] {
 }
 
 export function computePilotAchievements(progress: FractureStoredProgress): PilotAchievement[] {
+  const usedNewWeapons =
+    progress.newWeaponsUsed.includes('scatter') && progress.newWeaponsUsed.includes('tesla');
+  const defeatedAllBosses =
+    progress.bossKindsDefeated.includes('dredger_mk3') &&
+    progress.bossKindsDefeated.includes('slag_sovereign') &&
+    progress.bossKindsDefeated.includes('voltaic_guardian');
+
   return [
     {
       id: 'first_run',
       title: 'Primera expedición',
       description: 'Completa una expedición en cualquier semilla.',
-      unlocked: progress.runsCompleted >= 1,
+      unlocked: progress.runsCompleted >= 1 || progress.campaignWins >= 1,
     },
     {
       id: 'chain_master',
@@ -134,14 +141,38 @@ export function computePilotAchievements(progress: FractureStoredProgress): Pilo
     {
       id: 'boss_slayer',
       title: 'Verdugo del Dragador',
-      description: 'Desmantela al jefe Núcleo Dragador Mk-III.',
-      unlocked: progress.bossesDefeated >= 1,
+      description: 'Desmantela al jefe Núcleo Dragador Mk-III (sector 3).',
+      unlocked: progress.bossesDefeated >= 1 || progress.bossKindsDefeated.includes('dredger_mk3'),
+    },
+    {
+      id: 'campaign_clear',
+      title: 'Campaña cerrada',
+      description: 'Derrota al Soberano de Escoria Mk-V en el sector 6.',
+      unlocked: progress.campaignWins >= 1 || progress.bossKindsDefeated.includes('slag_sovereign'),
+    },
+    {
+      id: 'all_biomes',
+      title: 'Cartógrafo industrial',
+      description: 'Recorre Patio Ocre, Fundición Ceniza y Salar Industrial.',
+      unlocked: progress.biomesVisited.length >= 3,
+    },
+    {
+      id: 'arsenal_master',
+      title: 'Arsenales avanzados',
+      description: 'Combate con Escopeta de escoria y Bobina Tesla.',
+      unlocked: usedNewWeapons,
+    },
+    {
+      id: 'apex_hunter',
+      title: 'Cazador de los tres núcleos',
+      description: 'Derrota a Mk-III, Soberano Mk-V y Guardiana Voltáica K-9.',
+      unlocked: defeatedAllBosses,
     },
     {
       id: 'verified_pilot',
       title: 'Piloto determinista',
-      description: 'Guarda y verifica un replay con 0 divergencias.',
-      unlocked: progress.verifiedReplaysCount >= 1,
+      description: 'Verifica un replay con 0 divergencias o importa uno compartido.',
+      unlocked: progress.verifiedReplaysCount >= 1 || progress.importedReplaysCount >= 1,
     },
   ];
 }

@@ -38,7 +38,7 @@ export function GuideView() {
               {
                 name: 'Dron enjambre',
                 signal: 'Silueta triangular rápida',
-                desc: 'Flanquea en grupo para castigar quedarse quieto. Ideal barrerlo con el Cañón rotativo o en derrape.',
+                desc: 'Flanquea en grupo para castigar quedarse quieto. Ideal barrerlo con el Cañón rotativo, Escopeta o en derrape.',
               },
               {
                 name: 'Torreta de pivote',
@@ -55,6 +55,16 @@ export function GuideView() {
                 signal: 'Anillo expansivo en tierra',
                 desc: 'Dispara morteros lentos que obligan a cambiar de trazada y despejar el punto marcado antes del impacto.',
               },
+              {
+                name: 'Minador de escoria',
+                signal: 'Chasis hexagonal · anillo punteado',
+                desc: 'Deposita minas de proximidad armadas que detonan al acercarte o al ser alcanzadas por fuego y cadenas de barriles.',
+              },
+              {
+                name: 'Escudo de choque',
+                signal: 'Arco frontal metálico grueso',
+                desc: 'Desvía disparos frontales estándar. Flanquea hacia su núcleo trasero cian o atravesarlo con Lanza de arco, explosiones o Bobina Tesla.',
+              },
             ].map((enemy) => (
               <div key={enemy.name} className="border border-[#2e333c] bg-[#1c1f24] p-5 space-y-2">
                 <div className="text-xs font-mono-tabular text-[#f59e0b]">{enemy.signal}</div>
@@ -66,22 +76,22 @@ export function GuideView() {
         </section>
 
         <section className="space-y-3">
-          <h2 className="font-display text-2xl font-semibold text-[#eaecef]">03. Riesgo, recompensa y cadenas</h2>
+          <h2 className="font-display text-2xl font-semibold text-[#eaecef]">03. Campaña, biomas y jefes</h2>
           <ul className="space-y-2.5 text-sm text-[#a7b0bd] leading-relaxed list-disc pl-5">
+            <li><span className="text-[#eaecef] font-semibold">Campaña de 6 sectores + modo infinito:</span> Sectores 1–2 en <span className="text-[#eaecef]">Patio Ocre</span>, 3–4 en <span className="text-[#eaecef]">Fundición Ceniza</span> y 5–6 en <span className="text-[#eaecef]">Salar Industrial</span>. Al vencer el sector 6 se cierra la campaña con pantalla de victoria y acceso opcional al modo infinito (rotando biomas desde el sector 7).</li>
+            <li><span className="text-[#eaecef] font-semibold">Tres jefes de sector:</span> <span className="text-[#f59e0b]">Núcleo Dragador Mk-III</span> (S3), <span className="text-[#f59e0b]">Soberano de Escoria Mk-V</span> (S6, doble láser y 3 nodos débiles destructibles) y <span className="text-[#22d3ee]">Guardiana Voltáica K-9</span> (S9+ en infinito, embestidas rápidas y zonas electrificadas).</li>
+            <li><span className="text-[#eaecef] font-semibold">Cinco armas de torreta:</span> Cañón rotativo, Lanza de arco perforante, Mortero de fragmentación, <span className="text-[#eaecef]">Escopeta de escoria</span> (abanico de 5 postas) y <span className="text-[#eaecef]">Bobina Tesla</span> (arco en cadena que ignora escudos frontales).</li>
             <li>Los barriles reactivos marcados con triángulo ámbar detonan en cadena mediante <span className="font-mono-tabular text-[#eaecef]">computeChainDetonations</span> de <span className="font-mono-tabular text-[#eaecef]">@arcadekernel/gameplay-kit</span>.</li>
-            <li>Derrapar con ángulo amplio recarga energía de turbo más rápido (especialmente con el chasis Arponero V-2).</li>
-            <li>La chatarra, los kits de reparación y las cargas de turbo son atraídos automáticamente al acercarte.</li>
-            <li>Todas las señales críticas combinan forma, movimiento y texto/cifra para no depender únicamente del color.</li>
           </ul>
         </section>
 
         <section className="space-y-3">
-          <h2 className="font-display text-2xl font-semibold text-[#eaecef]">04. Móvil y accesibilidad</h2>
+          <h2 className="font-display text-2xl font-semibold text-[#eaecef]">04. Tutorial, replays portables y accesibilidad</h2>
           <ul className="space-y-2.5 text-sm text-[#a7b0bd] leading-relaxed list-disc pl-5">
-            <li>La cámara aplica zoom adaptativo sincronizado entre Canvas 2D y la iluminación PBR WebGL2 para conservar campo visual en pantallas estrechas.</li>
-            <li>Desde el botón <span className="font-mono-tabular text-[#eaecef]">Táctil</span> del HUD o en <span className="font-mono-tabular text-[#eaecef]">Garaje → 07</span> puedes fijar los controles táctiles en Automático, Siempre u Ocultar.</li>
-            <li>El ajuste de <span className="font-mono-tabular text-[#eaecef]">Movimiento reducido</span> (persistido localmente y respetando la preferencia del sistema) atenúa sacudidas, destellos y ondas en charcos.</li>
-            <li>La geometría de estelas se extrae de forma agnóstica en <span className="font-mono-tabular text-[#eaecef]">src/fracture/trailParity.ts</span> como puente de paridad hacia Skia (<span className="font-mono-tabular text-[#eaecef]">ECE-004</span>).</li>
+            <li>Desde la pantalla inicial o <span className="font-mono-tabular text-[#eaecef]">Garaje</span> puedes lanzar el <span className="text-[#eaecef]">Tutorial rápido (4 pasos)</span> para practicar conducción, derrape, disparo y cadenas de barriles, con opción de omitir en cualquier momento.</li>
+            <li>Cada replay verificado puede exportarse como código portable <span className="font-mono-tabular text-[#22d3ee]">FR1-...</span> con checksum y validación estricta, o compartirse la semilla mediante enlace <span className="font-mono-tabular text-[#eaecef]">?seed=</span>.</li>
+            <li>La cámara aplica zoom adaptativo sincronizado entre Canvas 2D y la iluminación PBR WebGL2, y el minimapa táctico se reposiciona automáticamente en pantallas estrechas para no estorbar a los controles táctiles.</li>
+            <li>El ajuste de <span className="font-mono-tabular text-[#eaecef]">Movimiento reducido</span> (persistido localmente y respetando la preferencia del sistema) atenúa sacudidas, destellos, blur y ondas en charcos.</li>
           </ul>
         </section>
       </div>

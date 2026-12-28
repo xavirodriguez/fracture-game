@@ -1,5 +1,18 @@
-export type GamePhase = 'TITLE_MENU' | 'PLAYING' | 'PAUSED' | 'CHOICE' | 'REPLAY' | 'GAME_OVER';
+import type { BiomeId } from './biomes';
+
+export type GamePhase =
+  | 'TITLE_MENU'
+  | 'PLAYING'
+  | 'PAUSED'
+  | 'CHOICE'
+  | 'REPLAY'
+  | 'VICTORY'
+  | 'GAME_OVER';
+export type ExpeditionMode = 'campaign' | 'endless' | 'tutorial';
 export type AppView = 'play' | 'garage' | 'contracts' | 'guide';
+export type BossKind = 'dredger_mk3' | 'slag_sovereign' | 'voltaic_guardian';
+
+export const CAMPAIGN_FINAL_SECTOR = 6;
 
 export type SectorModuleId =
   | 'overdrive_turbo'
@@ -23,10 +36,20 @@ export interface RouteChoiceOption {
   barrelCount: number;
   enemyMultiplier: number;
   nextIsBoss: boolean;
+  nextBossName?: string;
+}
+
+export interface BossWeakNode {
+  angle: number;
+  hp: number;
+  maxHp: number;
+  destroyed: boolean;
+  hitFlash: number;
 }
 
 export interface FractureBossState {
   id: number;
+  kind: BossKind;
   name: string;
   x: number;
   y: number;
@@ -37,20 +60,62 @@ export interface FractureBossState {
   maxHp: number;
   phase: 1 | 2 | 3;
   phaseLabel: string;
-  state: 'idle' | 'telegraph_laser' | 'laser' | 'barrage' | 'overdrive';
+  state: 'idle' | 'telegraph_laser' | 'laser' | 'barrage' | 'overdrive' | 'telegraph_dash' | 'dash' | 'shock_ring';
   stateTimer: number;
   laserAngle: number;
   laserSweepDir: 1 | -1;
+  dashTargetX: number;
+  dashTargetY: number;
   summonTimer: number;
   mortarTimer: number;
+  ringTimer: number;
   hitFlash: number;
   weakNodesActive: number;
+  weakNodes: BossWeakNode[];
   transitionFlash: number;
 }
 
+export interface FractureMine {
+  id: number;
+  x: number;
+  y: number;
+  radius: number;
+  blastRadius: number;
+  armTimer: number;
+  fuseTimer: number;
+  maxFuse: number;
+  triggered: boolean;
+  ttl: number;
+}
+
+export interface FractureElectricZone {
+  id: number;
+  x: number;
+  y: number;
+  radius: number;
+  life: number;
+  maxLife: number;
+  tickTimer: number;
+}
+
+export interface LightningArcFX {
+  points: Array<{ x: number; y: number }>;
+  life: number;
+  maxLife: number;
+}
+
+export interface TutorialStepState {
+  index: number;
+  total: number;
+  title: string;
+  instruction: string;
+  progress: number;
+  completed: boolean;
+}
+
 export type ChassisId = 'interceptor' | 'siege' | 'harpoon';
-export type WeaponId = 'cannon' | 'rail' | 'mortar';
-export type EnemyRole = 'drone' | 'turret' | 'rammer' | 'artillery';
+export type WeaponId = 'cannon' | 'rail' | 'mortar' | 'scatter' | 'tesla';
+export type EnemyRole = 'drone' | 'turret' | 'rammer' | 'artillery' | 'miner' | 'shield';
 export type EnemyState = 'idle' | 'telegraph' | 'attack' | 'recover';
 
 export interface ChassisSpec {
@@ -69,6 +134,9 @@ export interface ChassisSpec {
   turboPower: number;
   turboMax: number;
   turboDriftCharge: number;
+  turboDrainRate: number;
+  turboRegenRate: number;
+  turboMinThreshold: number;
   radius: number;
   ramDamage: number;
   stats: {
@@ -119,6 +187,9 @@ export const CHASSIS_LIST: ChassisSpec[] = [
     turboPower: 1.48,
     turboMax: 100,
     turboDriftCharge: 26,
+    turboDrainRate: 27,
+    turboRegenRate: 14.5,
+    turboMinThreshold: 3,
     radius: 19,
     ramDamage: 18,
     stats: { speed: 94, drift: 92, armor: 52, turbo: 84 },
@@ -136,9 +207,12 @@ export const CHASSIS_LIST: ChassisSpec[] = [
     turnRate: 2.55,
     driftGrip: 2.05,
     normalGrip: 6.4,
-    turboPower: 1.38,
-    turboMax: 115,
+    turboPower: 1.42,
+    turboMax: 120,
     turboDriftCharge: 20,
+    turboDrainRate: 44,
+    turboRegenRate: 9.2,
+    turboMinThreshold: 8,
     radius: 23,
     ramDamage: 42,
     stats: { speed: 68, drift: 62, armor: 96, turbo: 72 },
@@ -158,7 +232,10 @@ export const CHASSIS_LIST: ChassisSpec[] = [
     normalGrip: 7.0,
     turboPower: 1.44,
     turboMax: 110,
-    turboDriftCharge: 38,
+    turboDriftCharge: 42,
+    turboDrainRate: 33,
+    turboRegenRate: 11.2,
+    turboMinThreshold: 4,
     radius: 21,
     ramDamage: 28,
     stats: { speed: 82, drift: 86, armor: 72, turbo: 95 },
@@ -219,6 +296,42 @@ export const WEAPON_LIST: WeaponSpec[] = [
     ttl: 1.35,
     telegraphCharge: 0,
     stats: { damage: 84, cadence: 38, control: 96 },
+  },
+  {
+    id: 'scatter',
+    name: 'Escopeta de escoria',
+    shortName: 'Escopeta',
+    role: 'Abanico pesado a corta distancia',
+    description: 'Dispara 5 postas incandescentes en cono cerrado con alto empuje y castigo letal en derrape cercano.',
+    cooldown: 0.48,
+    damage: 14,
+    projectileSpeed: 690,
+    projectileRadius: 4.5,
+    spread: 0.34,
+    burstCount: 5,
+    pierce: 0,
+    blastRadius: 0,
+    ttl: 0.46,
+    telegraphCharge: 0,
+    stats: { damage: 90, cadence: 58, control: 82 },
+  },
+  {
+    id: 'tesla',
+    name: 'Bobina Tesla',
+    shortName: 'Tesla',
+    role: 'Arco eléctrico en cadena',
+    description: 'Lanza un arco instantáneo que salta entre hasta 3 hostiles o barriles próximos e ignora blindajes frontales.',
+    cooldown: 0.42,
+    damage: 28,
+    projectileSpeed: 980,
+    projectileRadius: 5,
+    spread: 0.02,
+    burstCount: 1,
+    pierce: 2,
+    blastRadius: 0,
+    ttl: 0.45,
+    telegraphCharge: 0,
+    stats: { damage: 76, cadence: 64, control: 92 },
   },
 ];
 
@@ -291,6 +404,12 @@ export interface FractureEnemy {
   targetY: number;
   hitFlash: number;
   scoreValue: number;
+  /** Escudo direccional opcional para el arquetipo Escudo de choque */
+  shieldArc?: number;
+  /** Enfriamiento interno de evasión lateral para roles ágiles */
+  dodgeCooldown?: number;
+  /** Índice de patrón de ataque para torretas (0: abanico 3, 1: abanico 5, 2: par rápido) */
+  patternIndex?: number;
 }
 
 export interface FractureProjectile {
@@ -313,6 +432,7 @@ export interface FractureProjectile {
   hitIds: number[];
   targetX: number;
   targetY: number;
+  submunition?: boolean;
 }
 
 export interface FractureParticle {
@@ -358,6 +478,8 @@ export interface FractureHudSnapshot {
   speedKmh: number;
   isDrifting: boolean;
   isTurbo: boolean;
+  driftBonusActive?: boolean;
+  driftGrazes?: number;
   slipDeg: number;
   scrap: number;
   score: number;
@@ -381,16 +503,24 @@ export interface FractureHudSnapshot {
   waveBannerTimer: number;
   integrityAlert: boolean;
   sector: number;
+  expeditionMode: ExpeditionMode;
+  biomeId: BiomeId;
+  biomeName: string;
+  biomeSubtitle: string;
+  biomeBannerTimer: number;
   activeRouteName: string;
   activeModules: Array<{ id: SectorModuleId; name: string }>;
   routeChoices: RouteChoiceOption[];
+  tutorialStep: TutorialStepState | null;
   boss: {
+    kind: BossKind;
     name: string;
     hp: number;
     maxHp: number;
     phase: 1 | 2 | 3;
     phaseLabel: string;
     state: FractureBossState['state'];
+    weakNodesAlive: number;
   } | null;
   scoreMultiplier: number;
   activeMutators: string[];
@@ -408,6 +538,8 @@ export interface GhostSample {
   turretAngle: number;
   isDrifting: boolean;
   isTurbo: boolean;
+  chassisId?: ChassisId;
+  weaponId?: WeaponId;
 }
 
 export interface ReplayVerificationResult {
@@ -419,10 +551,12 @@ export interface ReplayVerificationResult {
 
 export interface SavedReplayEntry {
   id: string;
+  version?: 1 | 2 | 3;
   createdAt: string;
   seed: string;
   chassisId: ChassisId;
   weaponId: WeaponId;
+  expeditionMode?: ExpeditionMode;
   activeMutators: string[];
   score: number;
   sector: number;
@@ -459,7 +593,13 @@ export interface FractureStoredProgress {
   bestWave: number;
   totalScrap: number;
   runsCompleted: number;
+  campaignWins: number;
   bossesDefeated: number;
+  bossKindsDefeated: BossKind[];
+  biomesVisited: BiomeId[];
+  newWeaponsUsed: WeaponId[];
+  importedReplaysCount: number;
+  tutorialCompleted: boolean;
   maxChainSeen: number;
   verifiedReplaysCount: number;
   selectedChassis: ChassisId;
@@ -479,13 +619,19 @@ export type FractureEventName =
   | 'playerHit'
   | 'chainBlast'
   | 'barrelExploded'
+  | 'mineDeployed'
+  | 'shieldDeflect'
+  | 'driftGraze'
   | 'pickupCollected'
   | 'driftStart'
   | 'turboStart'
   | 'waveStarted'
   | 'routeSelected'
+  | 'biomeChanged'
   | 'bossPhase'
   | 'bossDefeated'
+  | 'campaignVictory'
+  | 'tutorialCompleted'
   | 'gameOver';
 
 export interface FractureEventPayload {
@@ -494,6 +640,8 @@ export interface FractureEventPayload {
   y?: number;
   weapon?: WeaponId;
   role?: EnemyRole;
+  bossKind?: BossKind;
+  biomeId?: BiomeId;
   count?: number;
   kind?: 'scrap' | 'repair' | 'turbo';
   intensity?: number;

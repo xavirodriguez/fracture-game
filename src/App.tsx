@@ -9,8 +9,11 @@ import type { DeterministicReplayPlayer } from '@arcadekernel/core';
 import { FractureAudioEngine } from './fracture/audio';
 import {
   FractureReplaySession,
+  buildSeedShareUrl,
   createReplayPlayer,
   deleteSavedReplay,
+  encodeReplayCode,
+  importReplayCode,
   loadSavedReplays,
   sampleGhostAtTick,
   saveReplayEntry,
@@ -43,13 +46,29 @@ function generateRandomSeed(): string {
   return `FR-${suffix}`;
 }
 
+function getInitialSeed(fallbackSeed: string): string {
+  if (typeof window === 'undefined') return fallbackSeed;
+  try {
+    const param = new URLSearchParams(window.location.search).get('seed');
+    if (param && param.trim().length > 0) {
+      return sanitizeSeed(param);
+    }
+  } catch {
+    // Ignorar fallo de lectura de query string
+  }
+  return fallbackSeed;
+}
+
 export default function App() {
   const [progress, setProgress] = useState<FractureStoredProgress>(() => loadProgress());
   const [savedReplays, setSavedReplays] = useState<SavedReplayEntry[]>(() => loadSavedReplays());
   const [replayVerification, setReplayVerification] = useState<ReplayVerificationResult | null>(null);
   const [canSaveReplay, setCanSaveReplay] = useState<boolean>(false);
+  const [exportedCode, setExportedCode] = useState<string | null>(null);
+  const [shareNotice, setShareNotice] = useState<string | null>(null);
+  const [shareFeedback, setShareFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [activeView, setActiveView] = useState<AppView>('play');
-  const [seedInput, setSeedInput] = useState<string>(() => loadProgress().lastSeed);
+  const [seedInput, setSeedInput] = useState<string>(() => getInitialSeed(loadProgress().lastSeed));
   const [pbrEnabled, setPbrEnabled] = useState<boolean>(true);
   const [isTouchOrNarrow, setIsTouchOrNarrow] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -66,12 +85,14 @@ export default function App() {
   const replayPlayerRef = useRef<DeterministicReplayPlayer | null>(null);
   const replayAdapterRef = useRef<FractureReplayAdapter | null>(null);
   const activeGhostRef = useRef<SavedReplayEntry | null>(null);
+  const lastSavedReplayRef = useRef<SavedReplayEntry | null>(null);
 
   if (!simRef.current) {
     simRef.current = new FractureSimulation({
-      seed: progress.lastSeed,
+      seed: seedInput,
       chassisId: progress.selectedChassis,
       weaponId: progress.selectedWeapon,
+      expeditionMode: 'campaign',
       activeMutators: progress.activeMutators,
       reducedMotion: progress.reducedMotion,
       bestScore: progress.bestScore,
@@ -154,16 +175,54 @@ export default function App() {
     inputRef.current.fire = false;
   }, []);
 
+  const copyTextWithFallback = useCallback((text: string, label: string) => {
+    setExportedCode(text);
+    const showFallback = () => {
+      const msg = `${label} listo en el campo de selección manual.`;
+      setShareNotice(msg);
+      setShareFeedback({ ok: true, text: msg });
+    };
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(text).then(
+        () => {
+          const msg = `${label} copiado al portapapeles.`;
+          setShareNotice(msg);
+          setShareFeedback({ ok: true, text: msg });
+        },
+        showFallback,
+      );
+    } else {
+      showFallback();
+    }
+  }, []);
+
   const startExpedition = useCallback(() => {
     const sim = simRef.current!;
     const audio = audioRef.current!;
     const cleanSeed = sanitizeSeed(seedInput);
     setSeedInput(cleanSeed);
-    syncProgress((p) => ({ ...p, lastSeed: cleanSeed }));
+    syncProgress((p) => {
+      const isNewWeapon = p.selectedWeapon === 'scatter' || p.selectedWeapon === 'tesla';
+      const nextWeapons = isNewWeapon && !p.newWeaponsUsed.includes(p.selectedWeapon)
+        ? [...p.newWeaponsUsed, p.selectedWeapon]
+        : p.newWeaponsUsed;
+      const nextBiomes = p.biomesVisited.includes('patio_ocre')
+        ? p.biomesVisited
+        : [...p.biomesVisited, 'patio_ocre' as const];
+      return {
+        ...p,
+        lastSeed: cleanSeed,
+        newWeaponsUsed: nextWeapons,
+        biomesVisited: nextBiomes,
+      };
+    });
 
     replayPlayerRef.current = null;
     replayAdapterRef.current = null;
+    lastSavedReplayRef.current = null;
     setReplayVerification(null);
+    setExportedCode(null);
+    setShareNotice(null);
 
     const matchingGhost =
       savedReplays.find((r) => r.id === progress.activeGhostId && r.seed === cleanSeed) ?? null;
@@ -175,6 +234,7 @@ export default function App() {
       seed: cleanSeed,
       chassisId: progress.selectedChassis,
       weaponId: progress.selectedWeapon,
+      expeditionMode: 'campaign' as const,
       activeMutators: progress.activeMutators,
       reducedMotion: progress.reducedMotion,
       bestScore: progress.bestScore,
@@ -189,6 +249,54 @@ export default function App() {
     setHud(sim.getHudSnapshot());
     canvasRef.current?.focus();
   }, [clearInputs, progress, savedReplays, seedInput, syncProgress]);
+
+  const startTutorial = useCallback(() => {
+    const sim = simRef.current!;
+    const audio = audioRef.current!;
+    replayPlayerRef.current = null;
+    replayAdapterRef.current = null;
+    activeGhostRef.current = null;
+    lastSavedReplayRef.current = null;
+    setReplayVerification(null);
+    setExportedCode(null);
+    setShareNotice(null);
+    setCanSaveReplay(false);
+    void audio.unlock();
+    clearInputs();
+    sim.resetRun({
+      seed: 'FR-TUTOR',
+      chassisId: progress.selectedChassis,
+      weaponId: progress.selectedWeapon,
+      expeditionMode: 'tutorial',
+      activeMutators: [],
+      reducedMotion: progress.reducedMotion,
+      bestScore: progress.bestScore,
+      bestWave: progress.bestWave,
+      muted: progress.muted,
+    });
+    sim.ghostActive = false;
+    setActiveView('play');
+    setHud(sim.getHudSnapshot());
+    canvasRef.current?.focus();
+  }, [clearInputs, progress]);
+
+  const skipTutorial = useCallback(() => {
+    startExpedition();
+  }, [startExpedition]);
+
+  const continueEndless = useCallback(() => {
+    const sim = simRef.current!;
+    if (sim.phase !== 'VICTORY') return;
+    void audioRef.current?.unlock();
+    clearInputs();
+    sim.continueEndless();
+    setReplayVerification(null);
+    setExportedCode(null);
+    setShareNotice(null);
+    setCanSaveReplay(true);
+    setHud(sim.getHudSnapshot());
+    canvasRef.current?.focus();
+  }, [clearInputs]);
 
   const togglePause = useCallback(() => {
     const sim = simRef.current!;
@@ -281,13 +389,17 @@ export default function App() {
 
   const handleSaveReplay = useCallback(() => {
     const sim = simRef.current!;
-    if (!replaySessionRef.current.hasData()) return;
+    if (!replaySessionRef.current.hasData() || sim.expeditionMode === 'tutorial') return;
     const compiled = replaySessionRef.current.compileAndVerify(sim);
     if (!compiled) return;
     const updated = saveReplayEntry(compiled.entry);
+    lastSavedReplayRef.current = compiled.entry;
     setSavedReplays(updated);
     setReplayVerification(compiled.result);
     setCanSaveReplay(false);
+    const code = encodeReplayCode(compiled.entry);
+    setExportedCode(code);
+    setShareNotice('Replay guardado y código FR1 generado.');
     if (compiled.result.verified) {
       syncProgress((p) => ({
         ...p,
@@ -296,6 +408,65 @@ export default function App() {
       }));
     }
   }, [syncProgress]);
+
+  const handleExportLastReplayCode = useCallback(() => {
+    const target = lastSavedReplayRef.current ?? savedReplays[0];
+    if (!target) return;
+    const code = encodeReplayCode(target);
+    copyTextWithFallback(code, 'Código de replay');
+  }, [copyTextWithFallback, savedReplays]);
+
+  const handleExportReplayCode = useCallback((id: string) => {
+    const target = savedReplays.find((r) => r.id === id);
+    if (!target) return;
+    const code = encodeReplayCode(target);
+    copyTextWithFallback(code, 'Código de replay');
+  }, [copyTextWithFallback, savedReplays]);
+
+  const handleImportReplayCode = useCallback((raw: string): boolean => {
+    const result = importReplayCode(raw);
+    if (!result.ok) {
+      setShareFeedback({ ok: false, text: result.error });
+      return false;
+    }
+    const updated = saveReplayEntry(result.entry);
+    setSavedReplays(updated);
+    setSeedInput(result.entry.seed);
+    syncProgress((p) => ({
+      ...p,
+      lastSeed: result.entry.seed,
+      activeGhostId: result.entry.id,
+      importedReplaysCount: result.verified ? p.importedReplaysCount + 1 : p.importedReplaysCount,
+      verifiedReplaysCount: result.verified ? p.verifiedReplaysCount + 1 : p.verifiedReplaysCount,
+    }));
+    const text = result.verified
+      ? `Replay importado y verificado (0 divergencias) · Semilla ${result.entry.seed} · Fantasma activado.`
+      : `Replay importado con aviso de divergencia en tick ${result.divergenceTick}.`;
+    setShareFeedback({ ok: result.verified, text });
+    return true;
+  }, [syncProgress]);
+
+  const handleCopySeedLink = useCallback(() => {
+    const url = buildSeedShareUrl(sanitizeSeed(seedInput));
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(url).then(
+        () => {
+          const msg = `Enlace de semilla ${sanitizeSeed(seedInput)} copiado.`;
+          setShareNotice(msg);
+          setShareFeedback({ ok: true, text: msg });
+        },
+        () => {
+          const msg = `Enlace listo: ${url}`;
+          setShareNotice(msg);
+          setShareFeedback({ ok: true, text: msg });
+        },
+      );
+    } else {
+      const msg = `Enlace listo: ${url}`;
+      setShareNotice(msg);
+      setShareFeedback({ ok: true, text: msg });
+    }
+  }, [seedInput]);
 
   const handlePlayReplay = useCallback((id: string) => {
     const entry = savedReplays.find((r) => r.id === id);
@@ -420,16 +591,47 @@ export default function App() {
       if (sim.phase === 'REPLAY') return;
 
       if (payload.type === 'bossDefeated') {
+        syncProgress((prev) => {
+          const nextKinds =
+            payload.bossKind && !prev.bossKindsDefeated.includes(payload.bossKind)
+              ? [...prev.bossKindsDefeated, payload.bossKind]
+              : prev.bossKindsDefeated;
+          return {
+            ...prev,
+            bossesDefeated: prev.bossesDefeated + 1,
+            bossKindsDefeated: nextKinds,
+          };
+        });
+      } else if (payload.type === 'biomeChanged' && payload.biomeId) {
+        const biomeId = payload.biomeId;
         syncProgress((prev) => ({
           ...prev,
-          bossesDefeated: prev.bossesDefeated + 1,
+          biomesVisited: prev.biomesVisited.includes(biomeId)
+            ? prev.biomesVisited
+            : [...prev.biomesVisited, biomeId],
+        }));
+      } else if (payload.type === 'tutorialCompleted') {
+        syncProgress((prev) => ({
+          ...prev,
+          tutorialCompleted: true,
         }));
       } else if (payload.type === 'chainBlast' && typeof payload.count === 'number') {
         syncProgress((prev) => ({
           ...prev,
           maxChainSeen: Math.max(prev.maxChainSeen, payload.count ?? 0),
         }));
-      } else if (payload.type === 'gameOver') {
+      } else if (payload.type === 'campaignVictory') {
+        syncProgress((prev) => ({
+          ...prev,
+          campaignWins: prev.campaignWins + 1,
+          bestScore: Math.max(prev.bestScore, sim.score),
+          bestTimeSec: Math.max(prev.bestTimeSec, sim.elapsedSec),
+          bestWave: Math.max(prev.bestWave, sim.wave),
+          totalScrap: prev.totalScrap + sim.scrap,
+          runsCompleted: prev.runsCompleted + 1,
+          maxChainSeen: Math.max(prev.maxChainSeen, sim.chainDetonations),
+        }));
+      } else if (payload.type === 'gameOver' && sim.expeditionMode !== 'tutorial') {
         syncProgress((prev) => ({
           ...prev,
           bestScore: Math.max(prev.bestScore, sim.score),
@@ -597,7 +799,7 @@ export default function App() {
           } else {
             const wasPlaying = sim.phase === 'PLAYING';
             sim.step(FIXED_DT, inputRef.current);
-            if (wasPlaying) {
+            if (wasPlaying && sim.expeditionMode !== 'tutorial') {
               replaySessionRef.current.recordStep(sim, inputRef.current);
               sim.ghostState = activeGhostRef.current
                 ? sampleGhostAtTick(activeGhostRef.current.ghost, sim.simTick)
@@ -697,6 +899,8 @@ export default function App() {
             showTouchControls={showTouchControls}
             replayVerification={replayVerification}
             canSaveReplay={canSaveReplay}
+            exportedCode={exportedCode}
+            shareNotice={shareNotice}
             onTogglePbr={() => setPbrEnabled((v) => !v)}
             onToggleTouchControls={handleToggleTouchControls}
             onMoveStick={handleMoveStick}
@@ -704,12 +908,17 @@ export default function App() {
             onDriftChange={handleDriftChange}
             onTurboChange={handleTurboChange}
             onStart={startExpedition}
+            onStartTutorial={startTutorial}
+            onSkipTutorial={skipTutorial}
+            onContinueEndless={continueEndless}
             onResume={togglePause}
             onOpenGarage={() => handleSelectView('garage')}
             onToggleMute={toggleMute}
             onTogglePause={togglePause}
             onSelectRoute={handleSelectRoute}
             onSaveReplay={handleSaveReplay}
+            onExportLastReplayCode={handleExportLastReplayCode}
+            onCopySeedLink={handleCopySeedLink}
             onToggleReplaySpeed={handleToggleReplaySpeed}
             onExitReplay={handleExitReplay}
           />
@@ -724,6 +933,8 @@ export default function App() {
             savedReplays={savedReplays}
             seed={seedInput}
             progress={progress}
+            exportedCode={exportedCode}
+            shareFeedback={shareFeedback}
             onSelectChassis={handleSelectChassis}
             onSelectWeapon={handleSelectWeapon}
             onToggleMutator={handleToggleMutator}
@@ -731,10 +942,14 @@ export default function App() {
             onToggleReducedMotion={handleToggleReducedMotion}
             onChangeSeed={(v) => setSeedInput(v.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 12))}
             onRandomSeed={() => setSeedInput(generateRandomSeed())}
+            onCopySeedLink={handleCopySeedLink}
             onPlayReplay={handlePlayReplay}
+            onExportReplayCode={handleExportReplayCode}
+            onImportReplayCode={handleImportReplayCode}
             onToggleGhost={handleToggleGhost}
             onDeleteReplay={handleDeleteReplay}
             onStartExpedition={startExpedition}
+            onStartTutorial={startTutorial}
           />
         )}
 
