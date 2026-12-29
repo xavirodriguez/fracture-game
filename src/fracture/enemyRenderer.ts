@@ -21,16 +21,83 @@ function traceRegularPoly(ctx: CanvasRenderingContext2D, sides: number, r: numbe
 }
 
 /**
- * Dibuja franjas industriales de advertencia (ámbar / negro) recortadas al rectángulo indicado.
+ * Traza la silueta principal del enemigo en coordenadas locales (usada para contornos de telegrafiado y pruebas de silueta).
  */
-function drawHazardStripes(
+export function traceEnemySilhouette(
+  ctx: CanvasRenderingContext2D,
+  role: FractureEnemy['role'],
+  r: number,
+  shieldArc = 1.25,
+): void {
+  ctx.beginPath();
+  if (role === 'drone') {
+    ctx.moveTo(r + 5, 0);
+    ctx.lineTo(r * 0.24, -r * 0.54);
+    ctx.lineTo(-r * 0.28, -r * 1.04);
+    ctx.lineTo(-r * 0.98, -r * 0.7);
+    ctx.lineTo(-r * 0.58, -r * 0.24);
+    ctx.lineTo(-r * 0.8, 0);
+    ctx.lineTo(-r * 0.58, r * 0.24);
+    ctx.lineTo(-r * 0.98, r * 0.7);
+    ctx.lineTo(-r * 0.28, r * 1.04);
+    ctx.lineTo(r * 0.24, r * 0.54);
+    ctx.closePath();
+  } else if (role === 'turret') {
+    const cr = r * 0.94;
+    ctx.moveTo(-cr + 4, -cr);
+    ctx.lineTo(cr - 4, -cr);
+    ctx.lineTo(cr, -cr + 4);
+    ctx.lineTo(cr, cr - 4);
+    ctx.lineTo(cr - 4, cr);
+    ctx.lineTo(-cr + 4, cr);
+    ctx.lineTo(-cr, cr - 4);
+    ctx.lineTo(-cr, -cr + 4);
+    ctx.closePath();
+  } else if (role === 'rammer') {
+    ctx.moveTo(r + 14, 0);
+    ctx.lineTo(r * 0.34, -r * 1.02);
+    ctx.lineTo(-r * 0.96, -r * 0.84);
+    ctx.lineTo(-r * 1.12, -r * 0.32);
+    ctx.lineTo(-r * 0.88, 0);
+    ctx.lineTo(-r * 1.12, r * 0.32);
+    ctx.lineTo(-r * 0.96, r * 0.84);
+    ctx.lineTo(r * 0.34, r * 1.02);
+    ctx.closePath();
+  } else if (role === 'miner') {
+    for (let i = 0; i < 6; i++) {
+      const a = (Math.PI * 2 * i) / 6;
+      const x = Math.cos(a) * r * 1.05;
+      const y = Math.sin(a) * r * 1.05;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+  } else if (role === 'shield') {
+    const sr = r + 7;
+    const halfArc = shieldArc * 0.5;
+    ctx.arc(0, 0, sr, -halfArc, halfArc);
+    ctx.lineTo(-r * 0.68, r * 0.72);
+    ctx.lineTo(-r * 1.04, r * 0.44);
+    ctx.lineTo(-r * 1.04, -r * 0.44);
+    ctx.lineTo(-r * 0.68, -r * 0.72);
+    ctx.closePath();
+  } else {
+    ctx.arc(0, 0, r * 1.02, 0, Math.PI * 2);
+  }
+}
+
+/**
+ * Dibuja franjas industriales de advertencia (ámbar / negro) recortadas al rectángulo indicado.
+ * Debe reservarse para amenazas activas (estado telegraph o attack).
+ */
+export function drawHazardStripes(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
   w: number,
   h: number,
   stripeColor: string,
-  darkColor: string,
+  darkColor: string = FRACTURE_PALETTE.hazardDark,
   pitch = 6,
 ): void {
   ctx.save();
@@ -55,71 +122,126 @@ function drawHazardStripes(
 /**
  * Remache metálico sutil con brillo superior izquierdo.
  */
-function drawRivet(ctx: CanvasRenderingContext2D, x: number, y: number, r = 1.4): void {
-  ctx.fillStyle = 'rgba(17, 19, 23, 0.85)';
+export function drawRivet(ctx: CanvasRenderingContext2D, x: number, y: number, r = 1.4): void {
+  ctx.fillStyle = FRACTURE_PALETTE.rivetShadow;
   ctx.beginPath();
   ctx.arc(x, y, r, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = 'rgba(226, 232, 240, 0.65)';
+  ctx.fillStyle = FRACTURE_PALETTE.rivetGlint;
   ctx.beginPath();
   ctx.arc(x - r * 0.25, y - r * 0.25, r * 0.45, 0, Math.PI * 2);
   ctx.fill();
 }
 
 /**
- * Superposición de desgaste/daño estructural según porcentaje de HP.
+ * Superposición compartida de desgaste/daño estructural según porcentaje de HP.
+ * Incluye hollín (<72%), chispas/humo (<55%) y muesca de blindaje desprendido (<30%).
  */
-function drawBattleDamageOverlay(
+export function drawBattleDamageOverlay(
   ctx: CanvasRenderingContext2D,
   r: number,
   hpRatio: number,
   tick: number,
   seedId: number,
+  reducedMotion = false,
 ): void {
   if (hpRatio >= 0.72) return;
-  const critical = hpRatio < 0.38;
+  const heavy = hpRatio < 0.55;
+  const critical = hpRatio < 0.3;
   const phase = (seedId * 1.37) % (Math.PI * 2);
-  const pulse = critical ? 0.55 + Math.sin(tick * 0.28 + seedId) * 0.35 : 0.42;
+  const pulse = critical
+    ? reducedMotion
+      ? 0.78
+      : 0.55 + Math.sin(tick * 0.28 + seedId) * 0.35
+    : 0.46;
 
   ctx.save();
   // Mancha de hollín / impacto
-  const scorch = ctx.createRadialGradient(
-    Math.cos(phase) * r * 0.28,
-    Math.sin(phase) * r * 0.28,
-    1,
-    Math.cos(phase) * r * 0.28,
-    Math.sin(phase) * r * 0.28,
-    r * 0.62,
-  );
-  scorch.addColorStop(0, 'rgba(12, 10, 9, 0.58)');
-  scorch.addColorStop(1, 'rgba(12, 10, 9, 0)');
+  const sx = Math.cos(phase) * r * 0.28;
+  const sy = Math.sin(phase) * r * 0.28;
+  const scorch = ctx.createRadialGradient(sx, sy, 1, sx, sy, r * (critical ? 0.76 : 0.62));
+  scorch.addColorStop(0, FRACTURE_PALETTE.scorchCore);
+  scorch.addColorStop(1, FRACTURE_PALETTE.scorchFade);
   ctx.fillStyle = scorch;
   ctx.beginPath();
   ctx.arc(0, 0, r * 0.9, 0, Math.PI * 2);
   ctx.fill();
 
   // Grietas calientes internas
-  const cracks = critical ? 3 : 2;
+  const cracks = critical ? 4 : heavy ? 3 : 2;
   ctx.strokeStyle = critical
-    ? `rgba(254, 243, 199, ${pulse.toFixed(2)})`
-    : 'rgba(245, 158, 11, 0.55)';
-  ctx.lineWidth = critical ? 1.5 : 1.05;
+    ? FRACTURE_PALETTE.amberHot
+    : heavy
+      ? FRACTURE_PALETTE.amber
+      : FRACTURE_PALETTE.rust;
+  ctx.globalAlpha = critical ? pulse : 0.62;
+  ctx.lineWidth = critical ? 1.55 : 1.05;
   ctx.lineCap = 'round';
   for (let i = 0; i < cracks; i++) {
     const a = phase + i * 2.15;
     ctx.beginPath();
     ctx.moveTo(Math.cos(a) * r * 0.08, Math.sin(a) * r * 0.08);
     ctx.lineTo(Math.cos(a + 0.22) * r * 0.44, Math.sin(a + 0.22) * r * 0.44);
-    ctx.lineTo(Math.cos(a - 0.14) * r * 0.74, Math.sin(a - 0.14) * r * 0.74);
+    ctx.lineTo(Math.cos(a - 0.14) * r * 0.76, Math.sin(a - 0.14) * r * 0.76);
     ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+
+  // Volutas de humo y chispas por daño medio-alto (<55%)
+  if (heavy) {
+    const puffCount = critical ? 3 : 2;
+    for (let i = 0; i < puffCount; i++) {
+      const cycle = reducedMotion ? 0.45 : ((tick * 0.045 + i * 0.37 + seedId * 0.11) % 1);
+      const pa = phase + 1.4 + i * 1.9;
+      const px = Math.cos(pa) * r * (0.28 + cycle * 0.32);
+      const py = Math.sin(pa) * r * (0.28 + cycle * 0.32) - (reducedMotion ? 0 : cycle * 6);
+      const pr = 2.8 + cycle * (critical ? 5.2 : 3.6);
+      ctx.globalAlpha = (1 - cycle * 0.75) * (critical ? 0.68 : 0.48);
+      ctx.fillStyle = critical ? FRACTURE_PALETTE.smokeDark : FRACTURE_PALETTE.smokeLight;
+      ctx.beginPath();
+      ctx.arc(px, py, pr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // Chispas intermitentes en el borde dañado
+    const sparkOn = reducedMotion || Math.sin(tick * 0.55 + seedId * 3.1) > 0.2;
+    if (sparkOn) {
+      const sa = phase + (reducedMotion ? 0.5 : (Math.floor(tick / 4) * 1.7 + seedId));
+      const spx = Math.cos(sa) * r * 0.48;
+      const spy = Math.sin(sa) * r * 0.48;
+      ctx.fillStyle = FRACTURE_PALETTE.amberHot;
+      ctx.beginPath();
+      ctx.arc(spx, spy, critical ? 2.1 : 1.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Etapa final (<30%): placa / muesca desprendida con reborde caliente
+  if (critical) {
+    const notchA = phase + Math.PI * 0.65;
+    ctx.save();
+    ctx.rotate(notchA);
+    ctx.fillStyle = FRACTURE_PALETTE.enemyCavityDark;
+    ctx.strokeStyle = FRACTURE_PALETTE.rust;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(r * 0.52, -4.5);
+    ctx.lineTo(r * 0.88, -2.5);
+    ctx.lineTo(r * 0.84, 5);
+    ctx.lineTo(r * 0.48, 3.2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
   }
   ctx.restore();
 }
 
 /**
- * Paleta de blindaje metálico solarizado por rol y nivel de veterano (waveTier).
+ * Paleta de blindaje metálico solarizado compartida entre jugador, enemigos y jefes.
  */
-function createHullGradient(
+export function createHullGradient(
   ctx: CanvasRenderingContext2D,
   r: number,
   topHex: string,
@@ -129,7 +251,7 @@ function createHullGradient(
 ): CanvasGradient {
   const grad = ctx.createLinearGradient(-r * 0.5, -r, r * 0.6, r);
   if (hitFlash > 0) {
-    grad.addColorStop(0, '#FFFFFF');
+    grad.addColorStop(0, FRACTURE_PALETTE.pureWhite);
     grad.addColorStop(0.5, FRACTURE_PALETTE.amberHot);
     grad.addColorStop(1, FRACTURE_PALETTE.amber);
   } else {
@@ -138,6 +260,13 @@ function createHullGradient(
     grad.addColorStop(1, bottomHex);
   }
   return grad;
+}
+
+export interface ShieldDeflectWaveFX {
+  /** Progreso 0..1 de expansión de la onda de impacto en el escudo. */
+  progress: number;
+  /** Ángulo local (radianes) del impacto respecto al frente del escudo. */
+  angle: number;
 }
 
 /**
@@ -150,6 +279,7 @@ export function drawDetailedEnemyBody(
   waveTier: number,
   bounce: number,
   reducedMotion: boolean,
+  shieldDeflectWave?: ShieldDeflectWaveFX,
 ): void {
   const r = e.radius;
   const hpRatio = clamp(e.hp / Math.max(1, e.maxHp), 0, 1);
@@ -161,7 +291,7 @@ export function drawDetailedEnemyBody(
       : bounce > 0.15
         ? FRACTURE_PALETTE.amber
         : elite
-          ? '#FDE68A'
+          ? FRACTURE_PALETTE.eliteStroke
           : FRACTURE_PALETTE.inkDark;
 
   // Aura sutil bajo amenazas activas o en telegrafiado (pop táctico inmediato sobre el ocre)
@@ -194,19 +324,20 @@ export function drawDetailedEnemyBody(
   } else if (e.role === 'miner') {
     drawMiner(ctx, e, r, tick, waveTier, strokeColor, reducedMotion);
   } else if (e.role === 'shield') {
-    drawShield(ctx, e, r, tick, waveTier, strokeColor, reducedMotion);
+    drawShield(ctx, e, r, tick, waveTier, strokeColor, reducedMotion, shieldDeflectWave);
   } else {
     drawArtillery(ctx, e, r, tick, waveTier, strokeColor, reducedMotion);
   }
 
-  // Daño de batalla progresivo común a todos los enemigos
-  drawBattleDamageOverlay(ctx, r, hpRatio, tick, e.id);
+  // Daño de batalla progresivo común a todos los enemigos (respeta reducedMotion)
+  drawBattleDamageOverlay(ctx, r, hpRatio, tick, e.id, reducedMotion);
 
   // Ventana visual de aturdimiento (1.4x daño)
   if (e.state === 'stun') {
     const pulse = reducedMotion ? 0.85 : 0.6 + Math.sin(tick * 0.35 + e.id) * 0.35;
     ctx.save();
-    ctx.strokeStyle = `rgba(61, 220, 151, ${pulse.toFixed(2)})`;
+    ctx.strokeStyle = FRACTURE_PALETTE.repair;
+    ctx.globalAlpha = pulse;
     ctx.lineWidth = 2.4;
     ctx.setLineDash([7, 5]);
     ctx.lineDashOffset = reducedMotion ? 0 : -tick * 1.4;
@@ -219,7 +350,7 @@ export function drawDetailedEnemyBody(
 
   // Insignia veterana discreta en blindaje dorsal (tier >= 2)
   if (veteran && e.hitFlash <= 0) {
-    ctx.strokeStyle = elite ? '#FFFFFF' : FRACTURE_PALETTE.amberHot;
+    ctx.strokeStyle = elite ? FRACTURE_PALETTE.pureWhite : FRACTURE_PALETTE.amberHot;
     ctx.lineWidth = elite ? 1.8 : 1.4;
     ctx.beginPath();
     ctx.moveTo(-4, -r * 0.62);
@@ -282,29 +413,23 @@ function drawDrone(
   ctx.fill();
   ctx.stroke();
 
-  // Fuselaje principal ala delta escalonada
-  const topTone = waveTier >= 3 ? '#52443E' : waveTier >= 1 ? '#473B33' : '#3C322B';
-  ctx.fillStyle = createHullGradient(ctx, r, topTone, '#2A221D', '#181412', e.hitFlash);
+  // Fuselaje principal ala delta escalonada (silueta compartida con telegrafiado)
+  const topTone =
+    waveTier >= 3
+      ? FRACTURE_PALETTE.enemyDroneTopElite
+      : waveTier >= 1
+        ? FRACTURE_PALETTE.enemyDroneTopMid
+        : FRACTURE_PALETTE.enemyDroneTop;
+  ctx.fillStyle = createHullGradient(ctx, r, topTone, FRACTURE_PALETTE.enemyBody, FRACTURE_PALETTE.enemyPlateDark, e.hitFlash);
   ctx.strokeStyle = strokeColor;
   ctx.lineWidth = 2.1;
-  ctx.beginPath();
-  ctx.moveTo(r + 4, 0);
-  ctx.lineTo(r * 0.25, -r * 0.56);
-  ctx.lineTo(-r * 0.25, -r * 0.98);
-  ctx.lineTo(-r * 0.95, -r * 0.66);
-  ctx.lineTo(-r * 0.58, -r * 0.24);
-  ctx.lineTo(-r * 0.76, 0);
-  ctx.lineTo(-r * 0.58, r * 0.24);
-  ctx.lineTo(-r * 0.95, r * 0.66);
-  ctx.lineTo(-r * 0.25, r * 0.98);
-  ctx.lineTo(r * 0.25, r * 0.56);
-  ctx.closePath();
+  traceEnemySilhouette(ctx, 'drone', r);
   ctx.fill();
   ctx.stroke();
 
   // Panel dorsal elevado con arista metálica
   if (e.hitFlash <= 0) {
-    ctx.fillStyle = '#4A3F37';
+    ctx.fillStyle = FRACTURE_PALETTE.enemyDroneTopMid;
     ctx.beginPath();
     ctx.moveTo(r * 0.72, 0);
     ctx.lineTo(-r * 0.12, -r * 0.34);
@@ -313,55 +438,68 @@ function drawDrone(
     ctx.lineTo(-r * 0.12, r * 0.34);
     ctx.closePath();
     ctx.fill();
-    ctx.strokeStyle = 'rgba(17, 19, 23, 0.7)';
+    ctx.strokeStyle = FRACTURE_PALETTE.seamDark;
     ctx.lineWidth = 1.1;
     ctx.stroke();
 
     // Brillo Fresnel direccional en borde superior de ataque
-    ctx.strokeStyle = waveTier >= 2 ? 'rgba(254, 243, 199, 0.85)' : 'rgba(253, 230, 138, 0.62)';
+    ctx.strokeStyle = waveTier >= 2 ? FRACTURE_PALETTE.amberHot : FRACTURE_PALETTE.eliteStroke;
+    ctx.globalAlpha = waveTier >= 2 ? 0.85 : 0.62;
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.moveTo(r + 2.5, 0);
-    ctx.lineTo(r * 0.25, -r * 0.52);
-    ctx.lineTo(-r * 0.26, -r * 0.9);
+    ctx.moveTo(r + 3, 0);
+    ctx.lineTo(r * 0.24, -r * 0.5);
+    ctx.lineTo(-r * 0.28, -r * 0.96);
     ctx.stroke();
+    ctx.globalAlpha = 1;
 
     // Franjas de ala
     ctx.fillStyle = waveTier >= 1 ? FRACTURE_PALETTE.amber : FRACTURE_PALETTE.rust;
     ctx.beginPath();
-    ctx.moveTo(-r * 0.18, -r * 0.8);
-    ctx.lineTo(-r * 0.45, -r * 0.68);
-    ctx.lineTo(-r * 0.38, -r * 0.42);
-    ctx.lineTo(-r * 0.12, -r * 0.54);
+    ctx.moveTo(-r * 0.18, -r * 0.84);
+    ctx.lineTo(-r * 0.45, -r * 0.72);
+    ctx.lineTo(-r * 0.38, -r * 0.44);
+    ctx.lineTo(-r * 0.12, -r * 0.56);
     ctx.closePath();
     ctx.fill();
     ctx.beginPath();
-    ctx.moveTo(-r * 0.18, r * 0.8);
-    ctx.lineTo(-r * 0.45, r * 0.68);
-    ctx.lineTo(-r * 0.38, r * 0.42);
-    ctx.lineTo(-r * 0.12, r * 0.54);
+    ctx.moveTo(-r * 0.18, r * 0.84);
+    ctx.lineTo(-r * 0.45, r * 0.72);
+    ctx.lineTo(-r * 0.38, r * 0.44);
+    ctx.lineTo(-r * 0.12, r * 0.56);
     ctx.closePath();
     ctx.fill();
 
     // Rejillas de escape laterales
-    ctx.fillStyle = '#141210';
+    ctx.fillStyle = FRACTURE_PALETTE.enemyCavityDark;
     ctx.fillRect(-r * 0.72, -r * 0.45, 4.5, 2.8);
     ctx.fillRect(-r * 0.72, r * 0.45 - 2.8, 4.5, 2.8);
   }
 
-  // Visor óptico doble con resplandor
-  const eyePulse = 0.78 + Math.sin(tick * 0.2 + e.id) * 0.22;
-  const eyeGlow = ctx.createRadialGradient(r * 0.24, 0, 1, r * 0.24, 0, 7.5);
-  eyeGlow.addColorStop(0, `rgba(254, 243, 199, ${eyePulse.toFixed(2)})`);
-  eyeGlow.addColorStop(0.55, 'rgba(245, 158, 11, 0.7)');
+  // Visor óptico / núcleo emisivo reactivo al detectar o atacar al jugador
+  const engaged = Boolean(e.hasAttackToken) || e.state === 'telegraph' || e.state === 'attack';
+  const eyePulse = reducedMotion
+    ? engaged
+      ? 1
+      : 0.82
+    : engaged
+      ? 0.72 + Math.sin(tick * 0.58 + e.id * 1.7) * 0.28
+      : 0.68 + Math.sin(tick * 0.18 + e.id) * 0.2;
+  const glowR = engaged ? 11.5 : 7.5;
+  const eyeGlow = ctx.createRadialGradient(r * 0.24, 0, 1, r * 0.24, 0, glowR);
+  eyeGlow.addColorStop(0, engaged ? FRACTURE_PALETTE.pureWhite : FRACTURE_PALETTE.amberHot);
+  eyeGlow.addColorStop(0.5, engaged ? FRACTURE_PALETTE.threatPulse : FRACTURE_PALETTE.amber);
   eyeGlow.addColorStop(1, 'rgba(234, 88, 12, 0)');
+  ctx.save();
+  ctx.globalAlpha = eyePulse;
   ctx.fillStyle = eyeGlow;
   ctx.beginPath();
-  ctx.arc(r * 0.24, 0, 7.5, 0, Math.PI * 2);
+  ctx.arc(r * 0.24, 0, glowR, 0, Math.PI * 2);
   ctx.fill();
+  ctx.restore();
 
-  ctx.fillStyle = FRACTURE_PALETTE.amberHot;
-  ctx.fillRect(r * 0.16, -2.6, 5.2, 5.2);
+  ctx.fillStyle = engaged ? FRACTURE_PALETTE.pureWhite : FRACTURE_PALETTE.amberHot;
+  ctx.fillRect(r * 0.15, engaged ? -3.1 : -2.6, engaged ? 6.2 : 5.2, engaged ? 6.2 : 5.2);
 }
 
 function drawTurret(
@@ -443,35 +581,39 @@ function drawTurret(
   ctx.strokeRect(-r * 0.62, r * 1.12 - 6.5, r * 0.88, 6.5);
 
   // Cúpula blindada biselada
-  const cTop = waveTier >= 3 ? '#6E3B2B' : '#5E3426';
-  ctx.fillStyle = createHullGradient(ctx, r, cTop, '#42241B', '#21130F', e.hitFlash);
+  const cTop = waveTier >= 3 ? FRACTURE_PALETTE.enemyTurretTopElite : FRACTURE_PALETTE.enemyTurretTop;
+  ctx.fillStyle = createHullGradient(ctx, r, cTop, FRACTURE_PALETTE.enemyHeavy, FRACTURE_PALETTE.enemyPlateDark, e.hitFlash);
   ctx.strokeStyle = strokeColor;
   ctx.lineWidth = 2.3;
-  const cr = r * 0.9;
-  ctx.beginPath();
-  ctx.moveTo(-cr + 4, -cr);
-  ctx.lineTo(cr - 4, -cr);
-  ctx.lineTo(cr, -cr + 4);
-  ctx.lineTo(cr, cr - 4);
-  ctx.lineTo(cr - 4, cr);
-  ctx.lineTo(-cr + 4, cr);
-  ctx.lineTo(-cr, cr - 4);
-  ctx.lineTo(-cr, -cr + 4);
-  ctx.closePath();
+  const cr = r * 0.94;
+  traceEnemySilhouette(ctx, 'turret', r);
   ctx.fill();
   ctx.stroke();
 
   if (e.hitFlash <= 0) {
-    // Franja industrial trasera
-    drawHazardStripes(ctx, -cr + 2, -cr + 4, 6, cr * 2 - 8, FRACTURE_PALETTE.amber, '#1C1917', 3.5);
+    // Franja industrial SOLO durante amenaza activa (telegraph / attack)
+    if (isTelegraph || isAttack) {
+      drawHazardStripes(
+        ctx,
+        -cr + 2,
+        -cr + 4,
+        6,
+        cr * 2 - 8,
+        FRACTURE_PALETTE.amber,
+        FRACTURE_PALETTE.hazardDark,
+        3.5,
+      );
+    }
 
     // Borde Fresnel de luz solar superior
-    ctx.strokeStyle = waveTier >= 2 ? 'rgba(254, 243, 199, 0.78)' : 'rgba(253, 230, 138, 0.48)';
+    ctx.strokeStyle = waveTier >= 2 ? FRACTURE_PALETTE.amberHot : FRACTURE_PALETTE.eliteStroke;
+    ctx.globalAlpha = waveTier >= 2 ? 0.78 : 0.48;
     ctx.lineWidth = 1.6;
     ctx.beginPath();
     ctx.moveTo(-cr + 5, -cr + 2);
     ctx.lineTo(cr - 5, -cr + 2);
     ctx.stroke();
+    ctx.globalAlpha = 1;
 
     // Remaches de esquina
     const rv = cr - 5;
@@ -624,9 +766,20 @@ function drawRammer(
   ctx.stroke();
 
   if (e.hitFlash <= 0) {
-    // Rejilla dorsal de motor y franja de advertencia
-    drawHazardStripes(ctx, -r * 0.82, -r * 0.42, 7, r * 0.84, FRACTURE_PALETTE.amber, '#1C1917', 3.2);
-    ctx.fillStyle = '#141110';
+    // Franja industrial SOLO durante amenaza activa (telegraph / attack)
+    if (telegraph || charging) {
+      drawHazardStripes(
+        ctx,
+        -r * 0.82,
+        -r * 0.42,
+        7,
+        r * 0.84,
+        FRACTURE_PALETTE.amber,
+        FRACTURE_PALETTE.hazardDark,
+        3.2,
+      );
+    }
+    ctx.fillStyle = FRACTURE_PALETTE.enemyCavityDark;
     ctx.fillRect(-r * 0.25, -r * 0.38, r * 0.45, r * 0.76);
     ctx.fillStyle = charging ? FRACTURE_PALETTE.amberHot : FRACTURE_PALETTE.rust;
     for (let gy = -r * 0.28; gy <= r * 0.28; gy += 4.6) {
@@ -634,7 +787,7 @@ function drawRammer(
     }
 
     // Visor blindado frontal
-    ctx.fillStyle = charging ? '#FFFFFF' : FRACTURE_PALETTE.amber;
+    ctx.fillStyle = charging ? FRACTURE_PALETTE.pureWhite : FRACTURE_PALETTE.amber;
     ctx.fillRect(r * 0.32, -5.5, 4.2, 11);
 
     // Remaches de blindaje
@@ -684,21 +837,34 @@ function drawMiner(
       const bx = Math.cos(ba) * r * 0.84;
       const by = Math.sin(ba) * r * 0.84;
       const lit = deploying || i === beaconIdx;
-      ctx.fillStyle = lit ? FRACTURE_PALETTE.amberHot : '#57361E';
+      ctx.fillStyle = lit ? FRACTURE_PALETTE.amberHot : FRACTURE_PALETTE.enemyBeaconDim;
       ctx.beginPath();
       ctx.arc(bx, by, lit ? 2.6 : 1.9, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Franja industrial frontal
-    drawHazardStripes(ctx, r * 0.42, -r * 0.34, 5, r * 0.68, FRACTURE_PALETTE.amber, '#1C1917', 3.2);
+    // Franja industrial SOLO durante amenaza activa (telegraph / attack)
+    if (deploying || e.state === 'attack') {
+      drawHazardStripes(
+        ctx,
+        r * 0.42,
+        -r * 0.34,
+        5,
+        r * 0.68,
+        FRACTURE_PALETTE.amber,
+        FRACTURE_PALETTE.hazardDark,
+        3.2,
+      );
+    }
 
     // Borde Fresnel
-    ctx.strokeStyle = waveTier >= 2 ? 'rgba(254, 243, 199, 0.72)' : 'rgba(253, 230, 138, 0.45)';
+    ctx.strokeStyle = waveTier >= 2 ? FRACTURE_PALETTE.amberHot : FRACTURE_PALETTE.eliteStroke;
+    ctx.globalAlpha = waveTier >= 2 ? 0.72 : 0.45;
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.arc(0, 0, r * 0.9, Math.PI * 0.82, Math.PI * 1.58);
     ctx.stroke();
+    ctx.globalAlpha = 1;
   }
 
   // Bahía central oscura con carrusel giratorio de 4 minas
@@ -740,6 +906,7 @@ function drawShield(
   waveTier: number,
   strokeColor: string,
   reducedMotion: boolean,
+  shieldDeflectWave?: ShieldDeflectWaveFX,
 ): void {
   const halfArc = (e.shieldArc ?? 1.25) * 0.5;
   const bracing = e.state === 'telegraph';
@@ -848,11 +1015,38 @@ function drawShield(
   }
 
   // Visor central del escudo
-  ctx.fillStyle = bracing ? '#FFFFFF' : FRACTURE_PALETTE.amberHot;
+  ctx.fillStyle = bracing ? FRACTURE_PALETTE.pureWhite : FRACTURE_PALETTE.amberHot;
   ctx.strokeStyle = FRACTURE_PALETTE.inkDark;
   ctx.lineWidth = 1.2;
   ctx.fillRect(sr - 2.5, -4, 5.5, 8);
   ctx.strokeRect(sr - 2.5, -4, 5.5, 8);
+
+  // Onda expansiva de impacto en el escudo sincronizada con shieldDeflect
+  if (shieldDeflectWave && shieldDeflectWave.progress >= 0 && shieldDeflectWave.progress < 1) {
+    const prog = shieldDeflectWave.progress;
+    const waveAlpha = reducedMotion ? 0.8 : 1 - prog;
+    const spread = reducedMotion ? halfArc * 0.6 : 0.22 + prog * (halfArc * 0.9);
+    const wr = sr + (reducedMotion ? 5 : 4 + prog * 18);
+    ctx.save();
+    ctx.globalAlpha = waveAlpha;
+    ctx.strokeStyle = FRACTURE_PALETTE.cyanCore;
+    ctx.lineWidth = reducedMotion ? 3.5 : 4.2 * (1 - prog) + 1.2;
+    ctx.beginPath();
+    ctx.arc(0, 0, wr, shieldDeflectWave.angle - spread, shieldDeflectWave.angle + spread);
+    ctx.stroke();
+
+    const ix = Math.cos(shieldDeflectWave.angle) * (sr + 3);
+    const iy = Math.sin(shieldDeflectWave.angle) * (sr + 3);
+    const ig = ctx.createRadialGradient(ix, iy, 1, ix, iy, reducedMotion ? 10 : 8 + prog * 12);
+    ig.addColorStop(0, FRACTURE_PALETTE.pureWhite);
+    ig.addColorStop(0.45, FRACTURE_PALETTE.cyan);
+    ig.addColorStop(1, 'rgba(34, 211, 238, 0)');
+    ctx.fillStyle = ig;
+    ctx.beginPath();
+    ctx.arc(ix, iy, reducedMotion ? 10 : 8 + prog * 12, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
 }
 
 function drawArtillery(
@@ -1031,10 +1225,25 @@ export function drawDetailedEnemyTelegraphs(
   enemies: FractureEnemy[],
   tick: number,
   wave: number,
+  reducedMotion = false,
 ): void {
   for (const e of enemies) {
     if (e.state !== 'telegraph') continue;
     const progress = 1 - Math.max(0, e.stateTimer / Math.max(0.01, e.telegraphDuration));
+
+    // Contorno pulsante de alerta alrededor de la silueta del enemigo antes de atacar
+    ctx.save();
+    ctx.translate(e.x, e.y);
+    ctx.rotate(e.angle);
+    const pulse = reducedMotion ? 0.9 : 0.45 + 0.5 * Math.sin(tick * 0.45 + e.id);
+    const scaleBoost = reducedMotion ? 1.12 : 1.08 + progress * 0.12 + pulse * 0.04;
+    ctx.scale(scaleBoost, scaleBoost);
+    ctx.strokeStyle = progress > 0.65 ? FRACTURE_PALETTE.threatPulse : FRACTURE_PALETTE.amberHot;
+    ctx.globalAlpha = pulse;
+    ctx.lineWidth = 2.4;
+    traceEnemySilhouette(ctx, e.role, e.radius, e.shieldArc ?? 1.25);
+    ctx.stroke();
+    ctx.restore();
 
     if (e.role === 'drone') {
       ctx.save();
@@ -1139,9 +1348,16 @@ export function drawDetailedEnemyTelegraphs(
       ctx.restore();
     } else if (e.role === 'artillery') {
       ctx.save();
+      // Relleno que se oscurece progresivamente antes de impactar el proyectil
+      const darkAlpha = 0.08 + progress * 0.48;
+      ctx.fillStyle = `rgba(18, 12, 9, ${darkAlpha.toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(e.targetX, e.targetY, 78, 0, Math.PI * 2);
+      ctx.fill();
+
       const grad = ctx.createRadialGradient(e.targetX, e.targetY, 6, e.targetX, e.targetY, 78);
-      grad.addColorStop(0, `rgba(234, 88, 12, ${(0.12 + progress * 0.22).toFixed(2)})`);
-      grad.addColorStop(1, 'rgba(234, 88, 12, 0.24)');
+      grad.addColorStop(0, `rgba(234, 88, 12, ${(0.16 + progress * 0.3).toFixed(2)})`);
+      grad.addColorStop(1, `rgba(234, 88, 12, ${(0.22 + progress * 0.22).toFixed(2)})`);
       ctx.fillStyle = grad;
       ctx.beginPath();
       ctx.arc(e.targetX, e.targetY, 78, 0, Math.PI * 2);
@@ -1213,7 +1429,7 @@ export function drawDetailedEnemyTelegraphs(
 }
 
 /**
- * Capas extra de detalle mecánico para los 3 jefes (blindaje, costillas, franjas y remaches).
+ * Capas extra de detalle mecánico para los 3 jefes (blindaje, costillas, placas desprendidas y remaches).
  */
 export function drawBossArmorDetails(
   ctx: CanvasRenderingContext2D,
@@ -1227,35 +1443,51 @@ export function drawBossArmorDetails(
   ctx.save();
   // Anillo blindado interior ranurado
   traceRegularPoly(ctx, sides, b.radius * 0.74, Math.PI / sides);
-  ctx.fillStyle = isVoltaic ? '#121821' : isSlag ? '#261712' : '#241F1B';
-  ctx.strokeStyle = isVoltaic
-    ? 'rgba(34, 211, 238, 0.55)'
+  ctx.fillStyle = isVoltaic
+    ? FRACTURE_PALETTE.bossPlateVoltaicInner
     : isSlag
-      ? 'rgba(245, 158, 11, 0.62)'
-      : 'rgba(253, 230, 138, 0.42)';
+      ? FRACTURE_PALETTE.bossPlateSlagInner
+      : FRACTURE_PALETTE.bossPlateDredgerInner;
+  ctx.strokeStyle = isVoltaic
+    ? FRACTURE_PALETTE.cyan
+    : isSlag
+      ? FRACTURE_PALETTE.amber
+      : FRACTURE_PALETTE.eliteStroke;
+  ctx.globalAlpha = 0.62;
   ctx.lineWidth = 1.6;
   ctx.fill();
   ctx.stroke();
+  ctx.globalAlpha = 1;
 
-  // Costillas radiales y remaches perimetrales
+  // Costillas radiales, remaches perimetrales y muescas por placas desprendidas según fase
   const accent = isVoltaic ? FRACTURE_PALETTE.cyan : FRACTURE_PALETTE.amber;
+  const phaseLostSectors = b.phase === 3 ? 3 : b.phase === 2 ? 1 : 0;
   for (let i = 0; i < sides; i++) {
     const a = (Math.PI * 2 * i) / sides;
+    const plateDetached = i < phaseLostSectors * 2 && i % 2 === 0;
     const x0 = Math.cos(a) * b.radius * 0.42;
     const y0 = Math.sin(a) * b.radius * 0.42;
-    const x1 = Math.cos(a) * b.radius * 0.94;
-    const y1 = Math.sin(a) * b.radius * 0.94;
-    ctx.strokeStyle = 'rgba(17, 19, 23, 0.8)';
+    const x1 = Math.cos(a) * b.radius * (plateDetached ? 0.68 : 0.94);
+    const y1 = Math.sin(a) * b.radius * (plateDetached ? 0.68 : 0.94);
+    ctx.strokeStyle = plateDetached ? FRACTURE_PALETTE.enemyCavityDark : FRACTURE_PALETTE.rivetShadow;
     ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.moveTo(x0, y0);
     ctx.lineTo(x1, y1);
     ctx.stroke();
 
-    // Perno luminoso / remache de vértice
+    // Perno luminoso / remache de vértice (o cavidad quemada si se desprendió la placa)
     const vx = Math.cos(a + Math.PI / sides) * b.radius * 0.84;
     const vy = Math.sin(a + Math.PI / sides) * b.radius * 0.84;
-    if (i % 2 === 0) {
+    if (plateDetached) {
+      ctx.fillStyle = FRACTURE_PALETTE.enemyCavityDark;
+      ctx.strokeStyle = FRACTURE_PALETTE.rust;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(vx, vy, 3.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else if (i % 2 === 0) {
       ctx.fillStyle = accent;
       ctx.beginPath();
       ctx.arc(vx, vy, 2.3, 0, Math.PI * 2);
@@ -1265,8 +1497,23 @@ export function drawBossArmorDetails(
     }
   }
 
+  // Zócalos quemados donde se destruyeron nodos débiles
+  for (const node of b.weakNodes) {
+    if (!node.destroyed) continue;
+    const sx = Math.cos(node.angle) * (b.radius - 2);
+    const sy = Math.sin(node.angle) * (b.radius - 2);
+    ctx.fillStyle = FRACTURE_PALETTE.enemyCavityDark;
+    ctx.strokeStyle = FRACTURE_PALETTE.rust;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(sx, sy, 8.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+
   // Rejillas de ventilación simétricas en flancos
-  ctx.fillStyle = isVoltaic ? 'rgba(34, 211, 238, 0.35)' : 'rgba(234, 88, 12, 0.48)';
+  ctx.fillStyle = isVoltaic ? FRACTURE_PALETTE.cyanDeep : FRACTURE_PALETTE.rust;
+  ctx.globalAlpha = 0.55;
   for (const va of [Math.PI * 0.5, -Math.PI * 0.5]) {
     ctx.save();
     ctx.rotate(va);
@@ -1274,5 +1521,6 @@ export function drawBossArmorDetails(
     ctx.fillRect(-7, b.radius * 0.62, 14, 3);
     ctx.restore();
   }
+  ctx.globalAlpha = 1;
   ctx.restore();
 }

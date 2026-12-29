@@ -564,6 +564,7 @@ export default function App() {
     const audio = audioRef.current!;
     const unsub = sim.subscribe((payload) => {
       audio.handleEvent(payload);
+      rendererRef.current?.notifyEvent(payload);
       if (sim.phase === 'PLAYING' && !sim.reducedMotion) {
         const haptic = mapEventToHaptic(payload);
         if (haptic) runtime.haptics.trigger(haptic);

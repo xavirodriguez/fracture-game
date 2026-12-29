@@ -25,6 +25,15 @@ import {
   type FractureInput,
   type SyncKeyValueStorage,
 } from '../src/fracture/headless';
+import {
+  drawBattleDamageOverlay,
+  drawBossArmorDetails,
+  drawDetailedEnemyBody,
+  drawDetailedEnemyTelegraphs,
+  traceEnemySilhouette,
+} from '../src/fracture/enemyRenderer';
+import { traceChassisPath } from '../src/fracture/renderer';
+import { FRACTURE_PALETTE } from '../src/fracture/palette';
 
 const neutral: FractureInput = {
   throttle: 0,
@@ -742,7 +751,216 @@ async function main(): Promise<void> {
     assert.ok((sim.enemies[0].unstickTimer ?? 0) > 0, 'Stall detector must activate unstickTimer when stuck');
   });
 
-  console.log('\nALL_FRACTURE_AUDIT_TESTS_PASSED (F-01..F-15 + AI-01..AI-05)');
+  const makeMockCtx = () => {
+    const ops: string[] = [];
+    let clipCount = 0;
+    let hasNaN = false;
+    const check = (...vals: number[]) => {
+      for (const v of vals) {
+        if (!Number.isFinite(v)) hasNaN = true;
+      }
+    };
+    const grad = { addColorStop: () => {} };
+    const ctx: Record<string, unknown> = {
+      fillStyle: '',
+      strokeStyle: '',
+      lineWidth: 1,
+      lineCap: 'butt',
+      lineJoin: 'miter',
+      globalAlpha: 1,
+      lineDashOffset: 0,
+      save: () => {},
+      restore: () => {},
+      translate: (x: number, y: number) => check(x, y),
+      rotate: (a: number) => check(a),
+      scale: (x: number, y: number) => check(x, y),
+      beginPath: () => ops.push('B'),
+      closePath: () => ops.push('Z'),
+      moveTo: (x: number, y: number) => {
+        check(x, y);
+        ops.push(`M${x.toFixed(1)},${y.toFixed(1)}`);
+      },
+      lineTo: (x: number, y: number) => {
+        check(x, y);
+        ops.push(`L${x.toFixed(1)},${y.toFixed(1)}`);
+      },
+      arc: (x: number, y: number, r: number, a0: number, a1: number) => {
+        check(x, y, r, a0, a1);
+        ops.push(`A${x.toFixed(1)},${y.toFixed(1)},${r.toFixed(1)},${a0.toFixed(2)},${a1.toFixed(2)}`);
+      },
+      rect: (x: number, y: number, w: number, h: number) => {
+        check(x, y, w, h);
+        ops.push(`R${x.toFixed(1)},${y.toFixed(1)},${w.toFixed(1)},${h.toFixed(1)}`);
+      },
+      fillRect: (x: number, y: number, w: number, h: number) => check(x, y, w, h),
+      strokeRect: (x: number, y: number, w: number, h: number) => check(x, y, w, h),
+      fill: () => {},
+      stroke: () => {},
+      clip: () => {
+        clipCount += 1;
+      },
+      setLineDash: () => {},
+      createLinearGradient: (x0: number, y0: number, x1: number, y1: number) => {
+        check(x0, y0, x1, y1);
+        return grad;
+      },
+      createRadialGradient: (x0: number, y0: number, r0: number, x1: number, y1: number, r1: number) => {
+        check(x0, y0, r0, x1, y1, r1);
+        return grad;
+      },
+    };
+    return {
+      ctx: ctx as unknown as CanvasRenderingContext2D,
+      getSignature: () => ops.join('|'),
+      reset: () => {
+        ops.length = 0;
+        clipCount = 0;
+      },
+      getClipCount: () => clipCount,
+      hasNaN: () => hasNaN,
+    };
+  };
+
+  // R-01: All 6 enemy flat-black silhouettes have distinct geometric signatures
+  await runTest('R-01 enemy silhouettes unique in flat black', () => {
+    const roles = ['drone', 'turret', 'rammer', 'miner', 'shield', 'artillery'] as const;
+    const seen = new Set<string>();
+    for (const role of roles) {
+      const m = makeMockCtx();
+      traceEnemySilhouette(m.ctx, role, 20);
+      assert.equal(m.hasNaN(), false, `Silhouette ${role} must not emit NaN`);
+      const sig = m.getSignature();
+      assert.ok(sig.length > 0, `Silhouette ${role} must emit path commands`);
+      assert.ok(!seen.has(sig), `Silhouette ${role} collided with another enemy silhouette`);
+      seen.add(sig);
+    }
+    assert.equal(seen.size, 6, 'Expected 6 distinct enemy silhouettes');
+  });
+
+  // R-02: All 3 player chassis silhouettes have distinct geometric signatures
+  await runTest('R-02 player chassis silhouettes unique in flat black', () => {
+    const chassisList = ['interceptor', 'siege', 'harpoon'] as const;
+    const seen = new Set<string>();
+    for (const ch of chassisList) {
+      const m = makeMockCtx();
+      traceChassisPath(m.ctx, ch, 18);
+      assert.equal(m.hasNaN(), false, `Chassis ${ch} must not emit NaN`);
+      const sig = m.getSignature();
+      assert.ok(sig.length > 0, `Chassis ${ch} must emit path commands`);
+      assert.ok(!seen.has(sig), `Chassis ${ch} collided with another chassis silhouette`);
+      seen.add(sig);
+    }
+    assert.equal(seen.size, 3, 'Expected 3 distinct chassis silhouettes');
+  });
+
+  // R-03: drawHazardStripes only activates during telegraph or attack (0 clips in idle/recover/stun)
+  await runTest('R-03 hazard stripes restricted to active threats', () => {
+    const rolesWithStripes = ['turret', 'rammer', 'miner'] as const;
+    const makeEnemy = (role: (typeof rolesWithStripes)[number], state: 'idle' | 'recover' | 'stun' | 'telegraph' | 'attack') => ({
+      id: 701,
+      role,
+      x: 300,
+      y: 300,
+      vx: 0,
+      vy: 0,
+      angle: 0,
+      radius: 20,
+      hp: 80,
+      maxHp: 80,
+      state,
+      stateTimer: 0.4,
+      telegraphDuration: 0.8,
+      telegraphAngle: 0,
+      targetX: 500,
+      targetY: 300,
+      hitFlash: 0,
+      scoreValue: 200,
+    });
+    for (const role of rolesWithStripes) {
+      for (const calm of ['idle', 'recover', 'stun'] as const) {
+        const m = makeMockCtx();
+        drawDetailedEnemyBody(m.ctx, makeEnemy(role, calm), 20, 1, 0, true);
+        assert.equal(m.getClipCount(), 0, `${role} must not draw hazard stripes in ${calm}`);
+      }
+      const mTel = makeMockCtx();
+      drawDetailedEnemyBody(mTel.ctx, makeEnemy(role, 'telegraph'), 20, 1, 0, true);
+      assert.ok(mTel.getClipCount() > 0, `${role} should draw hazard stripes during telegraph`);
+    }
+  });
+
+  // R-04: reducedMotion & progressive damage render cleanly across enemies, shield wave and boss armor
+  await runTest('R-04 reducedMotion and progressive damage render cleanly', () => {
+    assert.ok(FRACTURE_PALETTE.skidMark.length > 0, 'FRACTURE_PALETTE.skidMark must be defined');
+    const roles = ['drone', 'turret', 'rammer', 'miner', 'shield', 'artillery'] as const;
+    for (const reducedMotion of [false, true]) {
+      for (const role of roles) {
+        const m = makeMockCtx();
+        const e = {
+          id: 800,
+          role,
+          x: 400,
+          y: 400,
+          vx: 100,
+          vy: 20,
+          angle: 0.3,
+          radius: 20,
+          hp: 20,
+          maxHp: 100,
+          state: 'telegraph' as const,
+          stateTimer: 0.3,
+          telegraphDuration: 0.8,
+          telegraphAngle: 0.3,
+          targetX: 520,
+          targetY: 420,
+          hitFlash: 0,
+          scoreValue: 200,
+          hasAttackToken: true,
+          shieldArc: 1.25,
+        };
+        drawDetailedEnemyBody(m.ctx, e, 42, 3, 0.25, reducedMotion, role === 'shield' ? { progress: 0.45, angle: 0.1 } : undefined);
+        drawDetailedEnemyTelegraphs(m.ctx, [e], 42, 3, reducedMotion);
+        drawBattleDamageOverlay(m.ctx, 18, 0.22, 42, 901, reducedMotion);
+        assert.equal(m.hasNaN(), false, `NaN emitted for ${role} (reducedMotion=${reducedMotion})`);
+      }
+    }
+    const mb = makeMockCtx();
+    drawBossArmorDetails(
+      mb.ctx,
+      {
+        id: 99,
+        kind: 'slag_sovereign',
+        name: 'SOBERANO',
+        x: 600,
+        y: 400,
+        vx: 0,
+        vy: 0,
+        radius: 46,
+        hp: 400,
+        maxHp: 1200,
+        phase: 3,
+        phaseLabel: 'FASE III',
+        state: 'idle',
+        stateTimer: 1,
+        laserAngle: 0,
+        laserSweepDir: 1,
+        dashTargetX: 600,
+        dashTargetY: 400,
+        summonTimer: 5,
+        mortarTimer: 2,
+        ringTimer: 4,
+        hitFlash: 0,
+        weakNodesActive: 1,
+        weakNodes: [{ angle: 0, hp: 0, maxHp: 100, destroyed: true, hitFlash: 0 }],
+        transitionFlash: 0,
+      },
+      10,
+      false,
+      true,
+    );
+    assert.equal(mb.hasNaN(), false, 'Boss armor details must not emit NaN');
+  });
+
+  console.log('\nALL_FRACTURE_AUDIT_TESTS_PASSED (F-01..F-15 + AI-01..AI-05 + R-01..R-04)');
 }
 
 main().catch((err) => {

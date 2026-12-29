@@ -1,10 +1,14 @@
 import { FrameTimeMeter, drawTrailRibbon } from '@arcadekernel/renderer-canvas';
 import { computeAdaptiveViewScale, screenToWorldPoint } from './cameraMath';
 import {
+  createHullGradient,
+  drawBattleDamageOverlay,
   drawBossArmorDetails,
   drawDetailedEnemyBody,
   drawDetailedEnemyHealthBar,
   drawDetailedEnemyTelegraphs,
+  drawRivet,
+  type ShieldDeflectWaveFX,
 } from './enemyRenderer';
 import { FRACTURE_PALETTE, FRACTURE_UI_TOKENS } from './palette';
 import {
@@ -23,48 +27,67 @@ import {
   type VoronoiShard,
 } from './voronoi';
 import { getBiomeById, type BiomeConfig } from './biomes';
-import type { ChassisId, EnemyRole, FractureEnemy, FractureInput, WeaponId } from './types';
+import type {
+  ChassisId,
+  EnemyRole,
+  FractureEnemy,
+  FractureEventPayload,
+  FractureInput,
+  WeaponId,
+} from './types';
 
 function clamp(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v;
 }
 
-/** Traza la silueta distintiva de cada chasis (compartida entre jugador, motion blur y ghost replay). */
-function traceChassisPath(ctx: CanvasRenderingContext2D, chassisId: ChassisId, r: number): void {
+/** Traza la silueta distintiva de cada chasis (compartida entre jugador, Fresnel rim, motion blur y ghost replay). */
+export function traceChassisPath(ctx: CanvasRenderingContext2D, chassisId: ChassisId, r: number): void {
   ctx.beginPath();
   if (chassisId === 'siege') {
-    // Plataforma ancha acorazada con palas frontales en ángulo
-    ctx.moveTo(r * 1.12, -r * 0.62);
-    ctx.lineTo(r * 1.24, -r * 0.44);
-    ctx.lineTo(r * 1.24, r * 0.44);
-    ctx.lineTo(r * 1.12, r * 0.62);
-    ctx.lineTo(r * 0.56, r * 0.88);
-    ctx.lineTo(-r * 1.06, r * 0.86);
-    ctx.lineTo(-r * 1.12, -r * 0.86);
-    ctx.lineTo(r * 0.56, -r * 0.88);
+    // Plataforma pesada con pala frontal ancha en ángulo, cintura rehundida y zaga cuadrada
+    ctx.moveTo(r * 1.18, -r * 0.72);
+    ctx.lineTo(r * 1.32, -r * 0.44);
+    ctx.lineTo(r * 1.32, r * 0.44);
+    ctx.lineTo(r * 1.18, r * 0.72);
+    ctx.lineTo(r * 0.62, r * 0.94);
+    ctx.lineTo(r * 0.08, r * 0.84);
+    ctx.lineTo(-r * 0.48, r * 0.96);
+    ctx.lineTo(-r * 1.16, r * 0.92);
+    ctx.lineTo(-r * 1.16, -r * 0.92);
+    ctx.lineTo(-r * 0.48, -r * 0.96);
+    ctx.lineTo(r * 0.08, -r * 0.84);
+    ctx.lineTo(r * 0.62, -r * 0.94);
   } else if (chassisId === 'harpoon') {
-    // Proa bifurcada en V tipo quilla / catamarán táctico
-    ctx.moveTo(r * 1.38, -r * 0.24);
-    ctx.lineTo(r * 0.88, -r * 0.14);
-    ctx.lineTo(r * 0.88, r * 0.14);
-    ctx.lineTo(r * 1.38, r * 0.24);
-    ctx.lineTo(r * 1.08, r * 0.64);
-    ctx.lineTo(-r * 0.96, r * 0.72);
-    ctx.lineTo(-r * 1.12, r * 0.42);
-    ctx.lineTo(-r * 0.82, 0);
-    ctx.lineTo(-r * 1.12, -r * 0.42);
-    ctx.lineTo(-r * 0.96, -r * 0.72);
-    ctx.lineTo(r * 1.08, -r * 0.64);
+    // Proa bifurcada en V profunda tipo catamarán con flotadores laterales escalonados
+    ctx.moveTo(r * 1.48, -r * 0.34);
+    ctx.lineTo(r * 1.42, -r * 0.14);
+    ctx.lineTo(r * 0.74, -r * 0.1);
+    ctx.lineTo(r * 0.74, r * 0.1);
+    ctx.lineTo(r * 1.42, r * 0.14);
+    ctx.lineTo(r * 1.48, r * 0.34);
+    ctx.lineTo(r * 1.06, r * 0.74);
+    ctx.lineTo(r * 0.18, r * 0.66);
+    ctx.lineTo(-r * 0.36, r * 0.82);
+    ctx.lineTo(-r * 1.06, r * 0.76);
+    ctx.lineTo(-r * 1.16, r * 0.36);
+    ctx.lineTo(-r * 0.72, 0);
+    ctx.lineTo(-r * 1.16, -r * 0.36);
+    ctx.lineTo(-r * 1.06, -r * 0.76);
+    ctx.lineTo(-r * 0.36, -r * 0.82);
+    ctx.lineTo(r * 0.18, -r * 0.66);
+    ctx.lineTo(r * 1.06, -r * 0.74);
   } else {
-    // Interceptor K-4: flecha estrecha aerodinámica
-    ctx.moveTo(r * 1.42, 0);
-    ctx.lineTo(r * 0.55, r * 0.56);
-    ctx.lineTo(-r * 0.52, r * 0.64);
-    ctx.lineTo(-r * 1.18, r * 0.52);
-    ctx.lineTo(-r * 0.95, 0);
-    ctx.lineTo(-r * 1.18, -r * 0.52);
-    ctx.lineTo(-r * 0.52, -r * 0.64);
-    ctx.lineTo(r * 0.55, -r * 0.56);
+    // Interceptor K-4: aguja aerodinámica con alerones delta agudos y cola cónica
+    ctx.moveTo(r * 1.56, 0);
+    ctx.lineTo(r * 0.64, r * 0.38);
+    ctx.lineTo(r * 0.12, r * 0.86);
+    ctx.lineTo(-r * 0.56, r * 0.72);
+    ctx.lineTo(-r * 1.24, r * 0.42);
+    ctx.lineTo(-r * 0.94, 0);
+    ctx.lineTo(-r * 1.24, -r * 0.42);
+    ctx.lineTo(-r * 0.56, -r * 0.72);
+    ctx.lineTo(r * 0.12, -r * 0.86);
+    ctx.lineTo(r * 0.64, -r * 0.38);
   }
   ctx.closePath();
 }
@@ -112,12 +135,44 @@ export class FractureCanvasRenderer {
   private baked: BakedArenaAssets | null = null;
   private bakedObsSignature = '';
 
-  // Estado puramente visual de fractura Voronoi (no altera la simulación ni hashes de replay)
+  // Estado puramente visual de fractura Voronoi y FX de fidelidad (no altera la simulación ni hashes de replay)
   private craters: VoronoiCrater[] = [];
   private shards: VoronoiShard[] = [];
   private prevDestroyedBarrels = new Set<number>();
-  private prevEnemies = new Map<number, { x: number; y: number; radius: number; role: EnemyRole }>();
+  private prevEnemies = new Map<number, { x: number; y: number; radius: number; role: EnemyRole; angle: number }>();
   private rammerTrails = new Map<number, Array<{ x: number; y: number }>>();
+  private playerExhaustFX: Array<{
+    x: number;
+    y: number;
+    vx: number;
+    vy: number;
+    life: number;
+    maxLife: number;
+    size: number;
+    kind: 'smoke' | 'spark' | 'turbo';
+  }> = [];
+  private minerDustFX: Array<{
+    x: number;
+    y: number;
+    vx: number;
+    vy: number;
+    life: number;
+    maxLife: number;
+    size: number;
+    color: string;
+  }> = [];
+  private shieldDeflectFX: Array<{
+    enemyId: number;
+    angle: number;
+    life: number;
+    maxLife: number;
+  }> = [];
+  private pendingDeflectEvents: Array<{ x: number; y: number }> = [];
+  private pendingMineEvents: Array<{ x: number; y: number }> = [];
+  private prevBrokenBossNodes = new Set<number>();
+  private wheelTravel = 0;
+  private prevPlayerSpeed = 0;
+  private visualRng = 0x51a7beef;
   private lastBossPhase = 0;
   private lastBossPos = { x: 0, y: 0, radius: 44 };
   private lastSeenTick = -1;
@@ -133,6 +188,25 @@ export class FractureCanvasRenderer {
         typeof globalThis !== 'undefined' && typeof globalThis.performance?.now === 'function'
           ? globalThis.performance.now()
           : Date.now());
+  }
+
+  private nextVisRand(): number {
+    this.visualRng = (Math.imul(this.visualRng, 1664525) + 1013904223) >>> 0;
+    return this.visualRng / 0x100000000;
+  }
+
+  /**
+   * Recibe eventos puramente visuales de la simulación (sin afectar estado ni replay).
+   * Sincroniza la onda de deflexión de escudo y chispas de despliegue de minas con el audio.
+   */
+  public notifyEvent(ev: FractureEventPayload): void {
+    if (ev.type === 'shieldDeflect' && ev.x !== undefined && ev.y !== undefined) {
+      this.pendingDeflectEvents.push({ x: ev.x, y: ev.y });
+      if (this.pendingDeflectEvents.length > 8) this.pendingDeflectEvents.shift();
+    } else if (ev.type === 'mineDeployed' && ev.x !== undefined && ev.y !== undefined) {
+      this.pendingMineEvents.push({ x: ev.x, y: ev.y });
+      if (this.pendingMineEvents.length > 8) this.pendingMineEvents.shift();
+    }
   }
 
   private ensureBaked(sim: FractureSimulation): BakedArenaAssets {
@@ -151,14 +225,25 @@ export class FractureCanvasRenderer {
   private resetFractureFX(sim: FractureSimulation): void {
     this.craters = [];
     this.shards = [];
+    this.playerExhaustFX = [];
+    this.minerDustFX = [];
+    this.shieldDeflectFX = [];
+    this.pendingDeflectEvents = [];
+    this.pendingMineEvents = [];
+    this.prevBrokenBossNodes.clear();
+    this.wheelTravel = 0;
+    this.prevPlayerSpeed = Math.hypot(sim.player.vx, sim.player.vy);
     this.prevDestroyedBarrels = new Set(sim.barrels.filter((b) => b.destroyed).map((b) => b.id));
     this.prevEnemies = new Map(
-      sim.enemies.map((e) => [e.id, { x: e.x, y: e.y, radius: e.radius, role: e.role }]),
+      sim.enemies.map((e) => [e.id, { x: e.x, y: e.y, radius: e.radius, role: e.role, angle: e.angle }]),
     );
     this.rammerTrails.clear();
     this.lastBossPhase = sim.boss?.phase ?? 0;
     if (sim.boss) {
       this.lastBossPos = { x: sim.boss.x, y: sim.boss.y, radius: sim.boss.radius };
+      sim.boss.weakNodes.forEach((n, idx) => {
+        if (n.destroyed) this.prevBrokenBossNodes.add(idx);
+      });
     }
     this.lastSeenTick = sim.tickCount;
     this.lastSeenSector = sim.sector;
@@ -211,7 +296,7 @@ export class FractureCanvasRenderer {
     const liveIds = new Set<number>();
     for (const e of sim.enemies) {
       liveIds.add(e.id);
-      this.prevEnemies.set(e.id, { x: e.x, y: e.y, radius: e.radius, role: e.role });
+      this.prevEnemies.set(e.id, { x: e.x, y: e.y, radius: e.radius, role: e.role, angle: e.angle });
       // Actualizar cinta visual continua de carga para embestidores
       if (!sim.reducedMotion && e.role === 'rammer' && e.state === 'attack') {
         let hist = this.rammerTrails.get(e.id);
@@ -224,9 +309,65 @@ export class FractureCanvasRenderer {
       } else {
         this.rammerTrails.delete(e.id);
       }
+
+      // Polvo/chispas de extracción para mineros durante telegraph
+      if (!sim.reducedMotion && canEmit && e.role === 'miner' && e.state === 'telegraph' && this.nextVisRand() < 0.45) {
+        const rearAng = e.angle + Math.PI + (this.nextVisRand() - 0.5) * 1.1;
+        const spd = 30 + this.nextVisRand() * 65;
+        this.minerDustFX.push({
+          x: e.x - Math.cos(e.angle) * (e.radius * 0.9),
+          y: e.y - Math.sin(e.angle) * (e.radius * 0.9),
+          vx: Math.cos(rearAng) * spd,
+          vy: Math.sin(rearAng) * spd,
+          life: 0.42,
+          maxLife: 0.42,
+          size: 3 + this.nextVisRand() * 3.5,
+          color: this.nextVisRand() < 0.35 ? FRACTURE_PALETTE.amberHot : FRACTURE_PALETTE.minerDust,
+        });
+      }
     }
     for (const id of [...this.rammerTrails.keys()]) {
       if (!liveIds.has(id)) this.rammerTrails.delete(id);
+    }
+
+    // Procesar eventos pendientes de escudo y minas
+    while (this.pendingDeflectEvents.length > 0) {
+      const ev = this.pendingDeflectEvents.shift()!;
+      let bestShield: FractureEnemy | null = null;
+      let bestDist = 110;
+      for (const e of sim.enemies) {
+        if (e.role !== 'shield') continue;
+        const d = Math.hypot(e.x - ev.x, e.y - ev.y);
+        if (d < bestDist) {
+          bestDist = d;
+          bestShield = e;
+        }
+      }
+      if (bestShield) {
+        const worldAng = Math.atan2(ev.y - bestShield.y, ev.x - bestShield.x);
+        const localAng = worldAng - bestShield.angle;
+        const maxLife = sim.reducedMotion ? 0.14 : 0.32;
+        this.shieldDeflectFX.push({ enemyId: bestShield.id, angle: localAng, life: maxLife, maxLife });
+      }
+    }
+    while (this.pendingMineEvents.length > 0) {
+      const ev = this.pendingMineEvents.shift()!;
+      if (!sim.reducedMotion) {
+        for (let k = 0; k < 6; k++) {
+          const ang = this.nextVisRand() * Math.PI * 2;
+          const spd = 45 + this.nextVisRand() * 85;
+          this.minerDustFX.push({
+            x: ev.x,
+            y: ev.y,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd,
+            life: 0.48,
+            maxLife: 0.48,
+            size: 2.5 + this.nextVisRand() * 3,
+            color: k < 2 ? FRACTURE_PALETTE.amberHot : FRACTURE_PALETTE.minerDust,
+          });
+        }
+      }
     }
 
     if (canEmit) {
@@ -238,11 +379,11 @@ export class FractureCanvasRenderer {
             prev.role === 'turret'
               ? FRACTURE_PALETTE.enemyHeavy
               : prev.role === 'shield'
-                ? '#475569'
+                ? FRACTURE_PALETTE.hullHighlight
                 : prev.role === 'miner'
-                  ? '#3A2E25'
+                  ? FRACTURE_PALETTE.enemyMinerTop
                   : prev.role === 'rammer'
-                    ? '#4B281E'
+                    ? FRACTURE_PALETTE.enemyRammerTop
                     : FRACTURE_PALETTE.enemyBody;
           const rim =
             prev.role === 'shield'
@@ -268,20 +409,31 @@ export class FractureCanvasRenderer {
         }
       }
     } else {
-      for (const id of [...this.prevEnemies.keys()]) {
+      for (const [id] of [...this.prevEnemies]) {
         if (!liveIds.has(id)) this.prevEnemies.delete(id);
       }
     }
 
-    // 3. Transición de fase o destrucción del jefe Núcleo Dragador Mk-III
+    // 3. Transición de fase, nodos débiles destruidos o derrota del jefe
     if (sim.boss) {
       if (canEmit && this.lastBossPhase > 0 && sim.boss.phase > this.lastBossPhase) {
         const s = (baseSeed ^ Math.imul(sim.boss.phase * 31 + sim.tickCount, 3266489917)) >>> 0;
         this.pushCrater(createVoronoiCrater(s, sim.boss.x, sim.boss.y, 88, sim.tickCount));
         this.pushShards(
-          createVoronoiShards(s ^ 0x7f4a, sim.boss.x, sim.boss.y, sim.boss.radius, 10, '#3B322A', FRACTURE_PALETTE.amberHot, 1.35),
+          createVoronoiShards(s ^ 0x7f4a, sim.boss.x, sim.boss.y, sim.boss.radius, 10, FRACTURE_PALETTE.bossPlateDredger, FRACTURE_PALETTE.amberHot, 1.35),
         );
       }
+      sim.boss.weakNodes.forEach((node, idx) => {
+        if (node.destroyed && !this.prevBrokenBossNodes.has(idx)) {
+          this.prevBrokenBossNodes.add(idx);
+          if (canEmit) {
+            const nx = sim.boss!.x + Math.cos(node.angle) * (sim.boss!.radius + 10);
+            const ny = sim.boss!.y + Math.sin(node.angle) * (sim.boss!.radius + 10);
+            const s = (baseSeed ^ Math.imul(idx + 53 + sim.tickCount, 2654435761)) >>> 0;
+            this.pushShards(createVoronoiShards(s, nx, ny, 16, 6, FRACTURE_PALETTE.bossPlateSlag, FRACTURE_PALETTE.amberHot, 1.15));
+          }
+        }
+      });
       this.lastBossPhase = sim.boss.phase;
       this.lastBossPos = { x: sim.boss.x, y: sim.boss.y, radius: sim.boss.radius };
     } else if (this.lastBossPhase > 0) {
@@ -289,14 +441,122 @@ export class FractureCanvasRenderer {
         const s = (baseSeed ^ Math.imul(sim.tickCount + 999, 668265263)) >>> 0;
         this.pushCrater(createVoronoiCrater(s, this.lastBossPos.x, this.lastBossPos.y, 96, sim.tickCount));
         this.pushShards(
-          createVoronoiShards(s ^ 0xb055, this.lastBossPos.x, this.lastBossPos.y, this.lastBossPos.radius, 12, '#4A3F35', FRACTURE_PALETTE.amberHot, 1.45),
+          createVoronoiShards(s ^ 0xb055, this.lastBossPos.x, this.lastBossPos.y, this.lastBossPos.radius, 12, FRACTURE_PALETTE.bossPlateDredger, FRACTURE_PALETTE.amberHot, 1.45),
         );
       }
+      this.prevBrokenBossNodes.clear();
       this.lastBossPhase = 0;
     }
 
-    // 4. Física visual balística ligera (gravedad, rebote único y rozamiento en suelo)
+    // 4. Física visual balística ligera + rodadura y escape/daño del jugador
     if (sim.phase !== 'PAUSED' && sim.phase !== 'CHOICE') {
+      const p = sim.player;
+      const pSpeed = Math.hypot(p.vx, p.vy);
+      const accel = (pSpeed - this.prevPlayerSpeed) / Math.max(0.008, dt);
+      this.prevPlayerSpeed = pSpeed;
+
+      // Avance de banda de rodadura según proyección de velocidad sobre el frente del vehículo
+      if (!sim.reducedMotion) {
+        const forwardDot = p.vx * Math.cos(p.angle) + p.vy * Math.sin(p.angle);
+        this.wheelTravel += forwardDot * dt;
+      }
+
+      // Emisión visual de escape (humo/chispas/turbo) y humo de daño bajo
+      if (!sim.reducedMotion && canEmit) {
+        const rearX = p.x - Math.cos(p.angle) * (p.radius * 1.08);
+        const rearY = p.y - Math.sin(p.angle) * (p.radius * 1.08);
+        const rearBaseAng = p.angle + Math.PI;
+        if (p.isTurbo) {
+          for (let k = 0; k < 2; k++) {
+            const ang = rearBaseAng + (this.nextVisRand() - 0.5) * 0.65;
+            const spd = 95 + this.nextVisRand() * 115;
+            this.playerExhaustFX.push({
+              x: rearX + (this.nextVisRand() - 0.5) * 4,
+              y: rearY + (this.nextVisRand() - 0.5) * 4,
+              vx: Math.cos(ang) * spd,
+              vy: Math.sin(ang) * spd,
+              life: 0.24 + this.nextVisRand() * 0.14,
+              maxLife: 0.38,
+              size: 2.8 + this.nextVisRand() * 2.5,
+              kind: 'turbo',
+            });
+          }
+        } else if (pSpeed > 55 || accel > 120) {
+          if (this.nextVisRand() < (accel > 160 ? 0.72 : 0.38)) {
+            const ang = rearBaseAng + (this.nextVisRand() - 0.5) * 0.9;
+            const spd = 25 + this.nextVisRand() * 55;
+            const isSpark = accel > 240 && this.nextVisRand() < 0.38;
+            this.playerExhaustFX.push({
+              x: rearX,
+              y: rearY,
+              vx: Math.cos(ang) * spd,
+              vy: Math.sin(ang) * spd,
+              life: isSpark ? 0.2 : 0.44,
+              maxLife: isSpark ? 0.2 : 0.44,
+              size: isSpark ? 2.2 : 3.2 + this.nextVisRand() * 2.8,
+              kind: isSpark ? 'spark' : 'smoke',
+            });
+          }
+        }
+
+        // Daño progresivo: humo y chispas cuando la integridad baja del 55%
+        const hpRatio = clamp(p.hp / Math.max(1, p.maxHp), 0, 1);
+        if (hpRatio < 0.55 && this.nextVisRand() < (hpRatio < 0.3 ? 0.65 : 0.3)) {
+          const isSpark = hpRatio < 0.38 && this.nextVisRand() < 0.35;
+          const a = this.nextVisRand() * Math.PI * 2;
+          const spd = isSpark ? 75 + this.nextVisRand() * 90 : 12 + this.nextVisRand() * 24;
+          this.playerExhaustFX.push({
+            x: p.x + (this.nextVisRand() - 0.5) * p.radius * 0.7,
+            y: p.y + (this.nextVisRand() - 0.5) * p.radius * 0.7,
+            vx: Math.cos(a) * spd,
+            vy: Math.sin(a) * spd - (isSpark ? 0 : 16),
+            life: isSpark ? 0.22 : 0.55,
+            maxLife: isSpark ? 0.22 : 0.55,
+            size: isSpark ? 2.1 : 4 + this.nextVisRand() * 3.5,
+            kind: isSpark ? 'spark' : 'smoke',
+          });
+        }
+        if (this.playerExhaustFX.length > 96) {
+          this.playerExhaustFX.splice(0, this.playerExhaustFX.length - 96);
+        }
+      }
+
+      // Integrar FX locales
+      for (let i = this.playerExhaustFX.length - 1; i >= 0; i--) {
+        const fx = this.playerExhaustFX[i];
+        fx.life -= dt;
+        if (fx.life <= 0) {
+          this.playerExhaustFX.splice(i, 1);
+          continue;
+        }
+        fx.x += fx.vx * dt;
+        fx.y += fx.vy * dt;
+        fx.vx *= 0.94;
+        fx.vy *= 0.94;
+      }
+      for (let i = this.minerDustFX.length - 1; i >= 0; i--) {
+        const fx = this.minerDustFX[i];
+        fx.life -= dt;
+        if (fx.life <= 0) {
+          this.minerDustFX.splice(i, 1);
+          continue;
+        }
+        fx.x += fx.vx * dt;
+        fx.y += fx.vy * dt;
+        fx.vx *= 0.92;
+        fx.vy *= 0.92;
+      }
+      if (this.minerDustFX.length > 64) {
+        this.minerDustFX.splice(0, this.minerDustFX.length - 64);
+      }
+      for (let i = this.shieldDeflectFX.length - 1; i >= 0; i--) {
+        const w = this.shieldDeflectFX[i];
+        w.life -= dt;
+        if (w.life <= 0) {
+          this.shieldDeflectFX.splice(i, 1);
+        }
+      }
+
       const gravity = 460;
       for (let i = this.shards.length - 1; i >= 0; i--) {
         const sh = this.shards[i];
@@ -435,6 +695,8 @@ export class FractureCanvasRenderer {
     this.drawVoronoiShards(ctx, sim);
     this.drawEnemies(ctx, sim);
     this.drawBoss(ctx, sim);
+    this.drawMinerDustFX(ctx);
+    this.drawPlayerExhaustFX(ctx);
     this.drawGhost(ctx, sim);
     this.drawPlayer(ctx, sim);
     this.drawProjectiles(ctx, sim);
@@ -715,15 +977,58 @@ export class FractureCanvasRenderer {
   }
 
   private drawSkidHistory(ctx: CanvasRenderingContext2D, sim: FractureSimulation): void {
+    ctx.save();
     ctx.lineWidth = 4;
     ctx.lineCap = 'round';
+    ctx.strokeStyle = FRACTURE_PALETTE.skidMark;
     for (const seg of sim.skidHistory) {
-      ctx.strokeStyle = `rgba(26, 22, 18, ${(seg.alpha * 0.85).toFixed(2)})`;
+      ctx.globalAlpha = clamp(seg.alpha * 1.15, 0, 1);
       ctx.beginPath();
       ctx.moveTo(seg.x1, seg.y1);
       ctx.lineTo(seg.x2, seg.y2);
       ctx.stroke();
     }
+    ctx.restore();
+  }
+
+  private drawPlayerExhaustFX(ctx: CanvasRenderingContext2D): void {
+    if (this.playerExhaustFX.length === 0) return;
+    ctx.save();
+    for (const fx of this.playerExhaustFX) {
+      const ratio = clamp(fx.life / Math.max(0.01, fx.maxLife), 0, 1);
+      if (fx.kind === 'turbo') {
+        ctx.globalAlpha = ratio * 0.85;
+        ctx.fillStyle = ratio > 0.55 ? FRACTURE_PALETTE.cyanCore : FRACTURE_PALETTE.cyan;
+        ctx.beginPath();
+        ctx.arc(fx.x, fx.y, fx.size * (0.6 + (1 - ratio) * 0.5), 0, Math.PI * 2);
+        ctx.fill();
+      } else if (fx.kind === 'spark') {
+        ctx.globalAlpha = ratio;
+        ctx.fillStyle = FRACTURE_PALETTE.amberHot;
+        ctx.fillRect(fx.x - fx.size * 0.5, fx.y - fx.size * 0.5, fx.size, fx.size);
+      } else {
+        ctx.globalAlpha = ratio * 0.55;
+        ctx.fillStyle = FRACTURE_PALETTE.smokeLight;
+        ctx.beginPath();
+        ctx.arc(fx.x, fx.y, fx.size * (0.75 + (1 - ratio) * 0.85), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  private drawMinerDustFX(ctx: CanvasRenderingContext2D): void {
+    if (this.minerDustFX.length === 0) return;
+    ctx.save();
+    for (const fx of this.minerDustFX) {
+      const ratio = clamp(fx.life / Math.max(0.01, fx.maxLife), 0, 1);
+      ctx.globalAlpha = ratio * 0.72;
+      ctx.fillStyle = fx.color;
+      ctx.beginPath();
+      ctx.arc(fx.x, fx.y, fx.size * (0.7 + (1 - ratio) * 0.7), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
   private drawObstacleTops(ctx: CanvasRenderingContext2D, sim: FractureSimulation): void {
@@ -746,7 +1051,16 @@ export class FractureCanvasRenderer {
     y: number,
     radius: number,
     elevation: number,
+    vx = 0,
+    vy = 0,
+    isDrifting = false,
   ): void {
+    const speed = Math.hypot(vx, vy);
+    const stretch = speed > 20 ? Math.min(0.45, speed / 780) + (isDrifting ? 0.16 : 0) : 0;
+    const shiftX = speed > 20 ? -(vx / speed) * Math.min(12, speed * 0.022) : 0;
+    const shiftY = speed > 20 ? -(vy / speed) * Math.min(12, speed * 0.022) : 0;
+    const moveAngle = speed > 20 ? Math.atan2(vy, vx) : 0.35;
+
     // Ambient occlusion de contacto directamente bajo el objeto
     const aoGrad = ctx.createRadialGradient(x, y, radius * 0.2, x, y, radius * 1.28);
     aoGrad.addColorStop(0, 'rgba(14, 12, 10, 0.42)');
@@ -756,15 +1070,15 @@ export class FractureCanvasRenderer {
     ctx.arc(x, y, radius * 1.28, 0, Math.PI * 2);
     ctx.fill();
 
-    // Soft directional shadow proyectada según altura y vector solar
-    const sx = x + SUN_DIR_X * elevation;
-    const sy = y + SUN_DIR_Y * elevation;
-    const shGrad = ctx.createRadialGradient(sx, sy, radius * 0.15, sx, sy, radius * 1.2);
+    // Soft directional shadow proyectada según altura, vector solar y estiramiento por velocidad/derrape
+    const sx = x + SUN_DIR_X * elevation + shiftX;
+    const sy = y + SUN_DIR_Y * elevation + shiftY;
+    const shGrad = ctx.createRadialGradient(sx, sy, radius * 0.15, sx, sy, radius * (1.2 + stretch));
     shGrad.addColorStop(0, 'rgba(14, 12, 10, 0.34)');
     shGrad.addColorStop(1, 'rgba(14, 12, 10, 0)');
     ctx.fillStyle = shGrad;
     ctx.beginPath();
-    ctx.ellipse(sx, sy, radius * 1.15, radius * 0.92, 0.35, 0, Math.PI * 2);
+    ctx.ellipse(sx, sy, radius * (1.15 + stretch), radius * (0.92 - stretch * 0.14), moveAngle, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -827,7 +1141,7 @@ export class FractureCanvasRenderer {
   }
 
   private drawPickups(ctx: CanvasRenderingContext2D, sim: FractureSimulation): void {
-    const pulse = 1 + Math.sin(sim.tickCount * 0.16) * 0.1;
+    const pulse = sim.reducedMotion ? 1 : 1 + Math.sin(sim.tickCount * 0.16) * 0.1;
     for (const item of sim.pickups) {
       const color =
         item.kind === 'repair'
@@ -842,13 +1156,20 @@ export class FractureCanvasRenderer {
       ctx.translate(item.x, item.y);
       ctx.scale(pulse, pulse);
 
-      // Halo SSS sutil bajo piezas energéticas
-      const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, 18);
-      glow.addColorStop(0, item.kind === 'repair' ? 'rgba(52, 211, 153, 0.34)' : item.kind === 'turbo' ? 'rgba(34, 211, 238, 0.38)' : 'rgba(234, 179, 8, 0.3)');
+      // Halo SSS diferenciado por tipo de botín
+      const glow = ctx.createRadialGradient(0, 0, 1.5, 0, 0, item.kind === 'turbo' ? 21 : 18);
+      glow.addColorStop(
+        0,
+        item.kind === 'repair'
+          ? 'rgba(61, 220, 151, 0.44)'
+          : item.kind === 'turbo'
+            ? 'rgba(34, 211, 238, 0.5)'
+            : 'rgba(234, 179, 8, 0.4)',
+      );
       glow.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = glow;
       ctx.beginPath();
-      ctx.arc(0, 0, 18, 0, Math.PI * 2);
+      ctx.arc(0, 0, item.kind === 'turbo' ? 21 : 18, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.fillStyle = color;
@@ -858,6 +1179,8 @@ export class FractureCanvasRenderer {
       if (item.kind === 'repair') {
         ctx.fillRect(-7, -3, 14, 6);
         ctx.fillRect(-3, -7, 6, 14);
+        ctx.fillStyle = FRACTURE_PALETTE.pureWhite;
+        ctx.fillRect(-1.5, -1.5, 3, 3);
       } else if (item.kind === 'turbo') {
         ctx.beginPath();
         ctx.moveTo(0, -9);
@@ -867,6 +1190,10 @@ export class FractureCanvasRenderer {
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
+        ctx.fillStyle = FRACTURE_PALETTE.cyanCore;
+        ctx.beginPath();
+        ctx.arc(0, 0, 2.4, 0, Math.PI * 2);
+        ctx.fill();
       } else {
         ctx.beginPath();
         for (let k = 0; k < 6; k++) {
@@ -879,13 +1206,17 @@ export class FractureCanvasRenderer {
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
+        ctx.fillStyle = FRACTURE_PALETTE.amberHot;
+        ctx.beginPath();
+        ctx.arc(-1.8, -1.8, 1.8, 0, Math.PI * 2);
+        ctx.fill();
       }
       ctx.restore();
     }
   }
 
   private drawEnemyTelegraphs(ctx: CanvasRenderingContext2D, sim: FractureSimulation): void {
-    drawDetailedEnemyTelegraphs(ctx, sim.enemies, sim.tickCount, sim.wave);
+    drawDetailedEnemyTelegraphs(ctx, sim.enemies, sim.tickCount, sim.wave, sim.reducedMotion);
   }
 
   private drawEnemies(ctx: CanvasRenderingContext2D, sim: FractureSimulation): void {
@@ -897,39 +1228,67 @@ export class FractureCanvasRenderer {
   private drawSingleEnemy(ctx: CanvasRenderingContext2D, sim: FractureSimulation, e: FractureEnemy): void {
     const elevation = e.role === 'drone' ? 20 : e.role === 'turret' ? 14 : 11;
     const waveTier = Math.min(3, Math.floor((sim.wave - 1) / 2));
-    this.drawDynamicShadowAndAO(ctx, e.x, e.y, e.radius, elevation);
+    this.drawDynamicShadowAndAO(ctx, e.x, e.y, e.radius, elevation, e.vx, e.vy, false);
 
-    // Cinta continua de motion blur para embestidores en carga (respetando reducedMotion)
-    if (!sim.reducedMotion && e.role === 'rammer' && e.state === 'attack') {
+    // Cinta cálida con gradiente y ondas de distorsión de calor para embestidores en carga
+    if (e.role === 'rammer' && e.state === 'attack') {
       const trail = this.rammerTrails.get(e.id);
       if (trail && trail.length > 1) {
+        const tail = trail[0];
+        const head = trail[trail.length - 1];
         ctx.save();
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
-        for (let t = 1; t < trail.length; t++) {
-          const frac = t / (trail.length - 1);
-          const p0 = trail[t - 1];
-          const p1 = trail[t];
-          ctx.strokeStyle =
-            frac > 0.65
-              ? `rgba(253, 230, 138, ${(frac * 0.42).toFixed(2)})`
-              : `rgba(245, 158, 11, ${(frac * 0.34).toFixed(2)})`;
-          ctx.lineWidth = 4 + frac * (e.radius * 1.15);
-          ctx.beginPath();
-          ctx.moveTo(p0.x, p0.y);
-          ctx.lineTo(p1.x, p1.y);
-          ctx.stroke();
+        const grad = ctx.createLinearGradient(tail.x, tail.y, head.x, head.y);
+        grad.addColorStop(0, 'rgba(234, 88, 12, 0)');
+        grad.addColorStop(0.5, 'rgba(245, 158, 11, 0.34)');
+        grad.addColorStop(1, 'rgba(254, 243, 199, 0.52)');
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = e.radius * 1.1;
+        ctx.beginPath();
+        trail.forEach((pt, idx) => {
+          if (idx === 0) ctx.moveTo(pt.x, pt.y);
+          else ctx.lineTo(pt.x, pt.y);
+        });
+        ctx.stroke();
+
+        // Ondas sutiles de distorsión térmica lateral (se desactivan en reducedMotion)
+        if (!sim.reducedMotion) {
+          ctx.strokeStyle = FRACTURE_PALETTE.amberHot;
+          ctx.globalAlpha = 0.24;
+          ctx.lineWidth = 1.6;
+          for (let t = 1; t < trail.length; t += 2) {
+            const p0 = trail[t - 1];
+            const p1 = trail[t];
+            const dx = p1.x - p0.x;
+            const dy = p1.y - p0.y;
+            const len = Math.max(1, Math.hypot(dx, dy));
+            const wob = Math.sin(sim.tickCount * 0.55 + t) * 4.5;
+            const nx = (-dy / len) * (e.radius * 0.42 + wob);
+            const ny = (dx / len) * (e.radius * 0.42 + wob);
+            ctx.beginPath();
+            ctx.moveTo(p0.x + nx, p0.y + ny);
+            ctx.lineTo(p1.x - nx * 0.5, p1.y - ny * 0.5);
+            ctx.stroke();
+          }
         }
         ctx.restore();
       }
     }
 
     const bounce = this.getBlastLightBounce(sim, e.x, e.y);
+    let deflectWave: ShieldDeflectWaveFX | undefined;
+    if (e.role === 'shield') {
+      const fx = this.shieldDeflectFX.find((w) => w.enemyId === e.id);
+      if (fx) {
+        deflectWave = { progress: 1 - fx.life / Math.max(0.01, fx.maxLife), angle: fx.angle };
+      }
+    }
 
     ctx.save();
     ctx.translate(e.x, e.y);
     ctx.rotate(e.angle);
-    drawDetailedEnemyBody(ctx, e, sim.tickCount, waveTier, bounce, sim.reducedMotion);
+    drawDetailedEnemyBody(ctx, e, sim.tickCount, waveTier, bounce, sim.reducedMotion, deflectWave);
     ctx.restore();
 
     drawDetailedEnemyHealthBar(ctx, e, waveTier);
@@ -1296,6 +1655,7 @@ export class FractureCanvasRenderer {
 
   private drawPlayer(ctx: CanvasRenderingContext2D, sim: FractureSimulation): void {
     const p = sim.player;
+    const hpRatio = clamp(p.hp / Math.max(1, p.maxHp), 0, 1);
     const bounce = this.getBlastLightBounce(sim, p.x, p.y);
     const hullColor =
       p.hitFlash > 0
@@ -1306,8 +1666,8 @@ export class FractureCanvasRenderer {
             ? FRACTURE_PALETTE.hullHarpoon
             : FRACTURE_PALETTE.hullInterceptor;
 
-    // AO de contacto + sombra direccional suave bajo el vehículo
-    this.drawDynamicShadowAndAO(ctx, p.x, p.y, p.radius * 1.08, 12);
+    // AO de contacto + sombra direccional estirada según velocidad y derrape
+    this.drawDynamicShadowAndAO(ctx, p.x, p.y, p.radius * 1.08, 12, p.vx, p.vy, p.isDrifting);
 
     // Per-object motion blur del vehículo en turbo o derrape de alta velocidad
     const playerSpeed = Math.hypot(p.vx, p.vy);
@@ -1335,71 +1695,147 @@ export class FractureCanvasRenderer {
     ctx.save();
     ctx.rotate(p.angle);
 
-    // Ruedas u orugas industriales diferenciadas por chasis
-    ctx.fillStyle = FRACTURE_PALETTE.inkDark;
+    // Ruedas u orugas industriales con banda de rodadura animada según velocidad (estática en reducedMotion)
+    const treadPhase = sim.reducedMotion ? 0 : ((this.wheelTravel % 6) + 6) % 6;
+    const drawWheelWithTread = (x: number, y: number, w: number, h: number) => {
+      ctx.fillStyle = FRACTURE_PALETTE.treadBase;
+      ctx.strokeStyle = FRACTURE_PALETTE.inkDark;
+      ctx.lineWidth = 1.2;
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeRect(x, y, w, h);
+      ctx.fillStyle = FRACTURE_PALETTE.treadLink;
+      for (let tx = x + treadPhase; tx < x + w - 1; tx += 6) {
+        ctx.fillRect(tx, y + 1, 2.2, Math.max(2, h - 2));
+      }
+    };
     const wx = p.radius * 0.62;
     const wy = p.radius * 0.78;
     if (p.chassis.id === 'siege') {
-      // Orugas acorazadas anchas
-      ctx.fillRect(-p.radius * 0.96, -p.radius * 1.02, p.radius * 1.9, 8);
-      ctx.fillRect(-p.radius * 0.96, p.radius * 1.02 - 8, p.radius * 1.9, 8);
+      drawWheelWithTread(-p.radius * 0.96, -p.radius * 1.04, p.radius * 1.9, 8.5);
+      drawWheelWithTread(-p.radius * 0.96, p.radius * 1.04 - 8.5, p.radius * 1.9, 8.5);
     } else if (p.chassis.id === 'harpoon') {
-      ctx.fillRect(wx - 7, -wy - 4, 15, 6);
-      ctx.fillRect(wx - 7, wy - 2, 15, 6);
-      ctx.fillRect(-wx - 9, -wy - 4, 17, 7);
-      ctx.fillRect(-wx - 9, wy - 3, 17, 7);
+      drawWheelWithTread(wx - 7, -wy - 4, 15, 6);
+      drawWheelWithTread(wx - 7, wy - 2, 15, 6);
+      drawWheelWithTread(-wx - 9, -wy - 4, 17, 7);
+      drawWheelWithTread(-wx - 9, wy - 3, 17, 7);
     } else {
-      ctx.fillRect(wx - 7, -wy - 2, 13, 5);
-      ctx.fillRect(wx - 7, wy - 3, 13, 5);
-      ctx.fillRect(-wx - 8, -wy - 3, 15, 6);
-      ctx.fillRect(-wx - 8, wy - 3, 15, 6);
+      drawWheelWithTread(wx - 7, -wy - 2, 13, 5);
+      drawWheelWithTread(wx - 7, wy - 3, 13, 5);
+      drawWheelWithTread(-wx - 8, -wy - 3, 15, 6);
+      drawWheelWithTread(-wx - 8, wy - 3, 15, 6);
     }
 
-    // Casco con gradiente solar metálico
-    const hullGrad = ctx.createLinearGradient(-p.radius, -p.radius, p.radius, p.radius);
-    hullGrad.addColorStop(0, p.hitFlash > 0 ? FRACTURE_PALETTE.amberHot : '#475569');
-    hullGrad.addColorStop(0.5, hullColor);
-    hullGrad.addColorStop(1, '#1A1F24');
-
-    ctx.fillStyle = hullGrad;
+    // Casco con gradiente reutilizado (createHullGradient)
+    ctx.fillStyle = createHullGradient(
+      ctx,
+      p.radius,
+      FRACTURE_PALETTE.hullHighlight,
+      hullColor,
+      FRACTURE_PALETTE.hullShadow,
+      p.hitFlash,
+    );
     ctx.strokeStyle = FRACTURE_PALETTE.inkDark;
     ctx.lineWidth = 2.6;
     traceChassisPath(ctx, p.chassis.id, p.radius);
     ctx.fill();
     ctx.stroke();
 
-    // Detalles estructurales únicos por chasis
-    if (p.chassis.id === 'siege') {
-      ctx.fillStyle = FRACTURE_PALETTE.amber;
-      ctx.fillRect(p.radius * 0.86, -p.radius * 0.54, 4.5, p.radius * 1.08);
-    } else if (p.chassis.id === 'harpoon') {
-      ctx.strokeStyle = FRACTURE_PALETTE.cyanCore;
-      ctx.lineWidth = 1.6;
+    // Highlight especular + sombra de borde interior recortada al casco real
+    if (p.hitFlash <= 0) {
+      ctx.save();
+      traceChassisPath(ctx, p.chassis.id, p.radius);
+      ctx.clip();
+
+      const specGrad = ctx.createLinearGradient(-p.radius, -p.radius, p.radius * 0.3, p.radius * 0.25);
+      specGrad.addColorStop(0, 'rgba(226, 232, 240, 0.26)');
+      specGrad.addColorStop(0.45, 'rgba(226, 232, 240, 0)');
+      ctx.fillStyle = specGrad;
+      ctx.fillRect(-p.radius * 1.6, -p.radius * 1.2, p.radius * 3.2, p.radius * 2.4);
+
+      // Sombra de borde inferior derecho para volumen
+      const shadeGrad = ctx.createLinearGradient(0, 0, p.radius, p.radius);
+      shadeGrad.addColorStop(0.45, 'rgba(11, 12, 15, 0)');
+      shadeGrad.addColorStop(1, 'rgba(11, 12, 15, 0.44)');
+      ctx.fillStyle = shadeGrad;
+      ctx.fillRect(-p.radius * 1.6, -p.radius * 1.2, p.radius * 3.2, p.radius * 2.4);
+
+      // Fresnel rim light real siguiendo el contorno del chasis en el flanco superior/solar
+      ctx.save();
       ctx.beginPath();
-      ctx.moveTo(p.radius * 0.9, -p.radius * 0.35);
-      ctx.lineTo(p.radius * 1.32, -p.radius * 0.24);
-      ctx.moveTo(p.radius * 0.9, p.radius * 0.35);
-      ctx.lineTo(p.radius * 1.32, p.radius * 0.24);
+      ctx.rect(-p.radius * 1.65, -p.radius * 1.25, p.radius * 3.3, p.radius * 1.28);
+      ctx.clip();
+      ctx.strokeStyle =
+        p.isTurbo || sim.driftBonusActive
+          ? FRACTURE_PALETTE.cyanCore
+          : bounce > 0.15
+            ? FRACTURE_PALETTE.amberHot
+            : FRACTURE_PALETTE.hullSpec;
+      ctx.globalAlpha =
+        p.isTurbo || sim.driftBonusActive ? 0.94 : bounce > 0.15 ? 0.55 + bounce * 0.4 : 0.56;
+      ctx.lineWidth = p.isTurbo ? 3.8 : 2.8;
+      traceChassisPath(ctx, p.chassis.id, p.radius);
       ctx.stroke();
+      ctx.restore();
+
+      ctx.restore();
     }
 
-    // Fresnel rim light dinámico (cian si turbo/bono derrape, ámbar si explosión cercana)
-    const rimColor = p.isTurbo || sim.driftBonusActive
-      ? 'rgba(103, 232, 249, 0.92)'
-      : bounce > 0.15
-        ? `rgba(253, 230, 138, ${(0.55 + bounce * 0.4).toFixed(2)})`
-        : 'rgba(226, 232, 240, 0.56)';
-    ctx.strokeStyle = rimColor;
-    ctx.lineWidth = p.isTurbo ? 2.4 : 1.7;
-    ctx.beginPath();
-    ctx.moveTo(-p.radius * 0.92, -p.radius * 0.58);
-    ctx.lineTo(p.radius * 0.62, -p.radius * 0.6);
-    ctx.lineTo(p.radius * 1.12, -p.radius * 0.24);
-    ctx.stroke();
+    // Líneas de placas, cabina/morro y remaches ensamblados por chasis
+    if (p.hitFlash <= 0) {
+      ctx.strokeStyle = FRACTURE_PALETTE.seamDark;
+      ctx.lineWidth = 1.25;
+      if (p.chassis.id === 'siege') {
+        ctx.fillStyle = FRACTURE_PALETTE.amber;
+        ctx.fillRect(p.radius * 0.96, -p.radius * 0.58, 4.5, p.radius * 1.16);
+        ctx.beginPath();
+        ctx.moveTo(p.radius * 0.45, -p.radius * 0.85);
+        ctx.lineTo(p.radius * 0.45, p.radius * 0.85);
+        ctx.moveTo(-p.radius * 0.52, -p.radius * 0.88);
+        ctx.lineTo(-p.radius * 0.52, p.radius * 0.88);
+        ctx.stroke();
+        drawRivet(ctx, p.radius * 0.65, -p.radius * 0.66, 1.45);
+        drawRivet(ctx, p.radius * 0.65, p.radius * 0.66, 1.45);
+        drawRivet(ctx, -p.radius * 0.82, -p.radius * 0.68, 1.45);
+        drawRivet(ctx, -p.radius * 0.82, p.radius * 0.68, 1.45);
+      } else if (p.chassis.id === 'harpoon') {
+        ctx.strokeStyle = FRACTURE_PALETTE.cyanCore;
+        ctx.lineWidth = 1.7;
+        ctx.beginPath();
+        ctx.moveTo(p.radius * 0.86, -p.radius * 0.3);
+        ctx.lineTo(p.radius * 1.38, -p.radius * 0.24);
+        ctx.moveTo(p.radius * 0.86, p.radius * 0.3);
+        ctx.lineTo(p.radius * 1.38, p.radius * 0.24);
+        ctx.stroke();
+        ctx.strokeStyle = FRACTURE_PALETTE.seamDark;
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.moveTo(-p.radius * 0.38, -p.radius * 0.72);
+        ctx.lineTo(-p.radius * 0.38, p.radius * 0.72);
+        ctx.stroke();
+        drawRivet(ctx, p.radius * 0.58, -p.radius * 0.5, 1.35);
+        drawRivet(ctx, p.radius * 0.58, p.radius * 0.5, 1.35);
+        drawRivet(ctx, -p.radius * 0.72, -p.radius * 0.52, 1.35);
+        drawRivet(ctx, -p.radius * 0.72, p.radius * 0.52, 1.35);
+      } else {
+        ctx.beginPath();
+        ctx.moveTo(p.radius * 0.56, -p.radius * 0.34);
+        ctx.lineTo(-p.radius * 0.58, -p.radius * 0.44);
+        ctx.moveTo(p.radius * 0.56, p.radius * 0.34);
+        ctx.lineTo(-p.radius * 0.58, p.radius * 0.44);
+        ctx.stroke();
+        drawRivet(ctx, p.radius * 0.08, -p.radius * 0.62, 1.3);
+        drawRivet(ctx, p.radius * 0.08, p.radius * 0.62, 1.3);
+        drawRivet(ctx, -p.radius * 0.66, -p.radius * 0.48, 1.3);
+        drawRivet(ctx, -p.radius * 0.66, p.radius * 0.48, 1.3);
+      }
+    }
 
     // Franja de energía cian aliada con SSS
     ctx.fillStyle = p.isTurbo || sim.driftBonusActive ? FRACTURE_PALETTE.cyanCore : FRACTURE_PALETTE.cyan;
     ctx.fillRect(-p.radius * 0.78, -3.5, p.radius * 1.5, 7);
+
+    // Daño visual progresivo del vehículo del jugador (compartido con enemigos, respeta reducedMotion)
+    drawBattleDamageOverlay(ctx, p.radius * 0.92, hpRatio, sim.tickCount, 901, sim.reducedMotion);
 
     // Chorro dinámico de turbo escalado por energía restante
     if (p.isTurbo) {
@@ -1423,16 +1859,27 @@ export class FractureCanvasRenderer {
       ctx.lineTo(-p.radius * 1.05, 5 + turboRatio * 3.5);
       ctx.closePath();
       ctx.fill();
+    } else if (sim.reducedMotion && playerSpeed > 80) {
+      // Marca estática discreta de escape en reducedMotion
+      ctx.fillStyle = FRACTURE_PALETTE.smokeLight;
+      ctx.beginPath();
+      ctx.arc(-p.radius * 1.22, 0, 5.5, 0, Math.PI * 2);
+      ctx.fill();
     }
     ctx.restore();
 
-    // Torreta twin-stick independiente con siluetas marcadas para las 5 armas
+    // Torreta twin-stick independiente con retroceso visible sincronizado a muzzleFlash
     ctx.save();
     ctx.rotate(p.turretAngle);
+    const recoilStrength =
+      p.weapon.id === 'mortar' ? 6.5 : p.weapon.id === 'rail' ? 5.2 : p.weapon.id === 'scatter' ? 4.8 : 3.2;
+    const recoil = p.muzzleFlash > 0 ? -Math.min(1, p.muzzleFlash / 0.08) * recoilStrength : 0;
+    ctx.translate(recoil, 0);
+
     const turretGrad = ctx.createRadialGradient(-3, -3, 1, 0, 0, 11);
-    turretGrad.addColorStop(0, '#E2E8F0');
+    turretGrad.addColorStop(0, FRACTURE_PALETTE.hullSpec);
     turretGrad.addColorStop(0.55, FRACTURE_PALETTE.trimSteel);
-    turretGrad.addColorStop(1, '#334155');
+    turretGrad.addColorStop(1, FRACTURE_PALETTE.turretDark);
     ctx.fillStyle = turretGrad;
     ctx.strokeStyle = FRACTURE_PALETTE.inkDark;
     ctx.lineWidth = 2.2;
@@ -1442,8 +1889,7 @@ export class FractureCanvasRenderer {
     ctx.stroke();
 
     if (p.weapon.id === 'rail') {
-      // Lanza de arco: rieles divididos largos con capacitor cian
-      ctx.fillStyle = '#334155';
+      ctx.fillStyle = FRACTURE_PALETTE.turretDark;
       ctx.fillRect(5, -5.5, 24, 3.6);
       ctx.strokeRect(5, -5.5, 24, 3.6);
       ctx.fillRect(5, 1.9, 24, 3.6);
@@ -1451,7 +1897,6 @@ export class FractureCanvasRenderer {
       ctx.fillStyle = FRACTURE_PALETTE.cyanCore;
       ctx.fillRect(9, -1.6, 17, 3.2);
     } else if (p.weapon.id === 'mortar') {
-      // Mortero: tambor corto grueso con collar ámbar
       ctx.fillStyle = FRACTURE_PALETTE.panelSurface;
       ctx.fillRect(3, -7, 17, 14);
       ctx.strokeRect(3, -7, 17, 14);
@@ -1459,7 +1904,6 @@ export class FractureCanvasRenderer {
       ctx.fillRect(14, -6.5, 6.5, 13);
       ctx.strokeRect(14, -6.5, 6.5, 13);
     } else if (p.weapon.id === 'scatter') {
-      // Escopeta de escoria: boca ancha doble ventilada
       ctx.fillStyle = FRACTURE_PALETTE.panelSurface;
       ctx.fillRect(4, -8, 17, 16);
       ctx.strokeRect(4, -8, 17, 16);
@@ -1467,7 +1911,6 @@ export class FractureCanvasRenderer {
       ctx.fillRect(16, -6.5, 6.5, 5);
       ctx.fillRect(16, 1.5, 6.5, 5);
     } else if (p.weapon.id === 'tesla') {
-      // Bobina Tesla: emisor de doble púa cian
       ctx.fillStyle = FRACTURE_PALETTE.panelSurface;
       ctx.fillRect(5, -5, 11, 10);
       ctx.strokeRect(5, -5, 11, 10);
@@ -1484,7 +1927,6 @@ export class FractureCanvasRenderer {
       ctx.arc(22, 0, 3.2, 0, Math.PI * 2);
       ctx.fill();
     } else {
-      // Cañón rotativo: doble cañón largo con casquillo frontal alternado
       ctx.fillStyle = FRACTURE_PALETTE.panelSurface;
       ctx.fillRect(5, -5, 22, 3.6);
       ctx.strokeRect(5, -5, 22, 3.6);
@@ -1496,7 +1938,7 @@ export class FractureCanvasRenderer {
 
     if (p.muzzleFlash > 0) {
       const mGrad = ctx.createRadialGradient(28, 0, 1, 28, 0, 18);
-      mGrad.addColorStop(0, '#FFFFFF');
+      mGrad.addColorStop(0, FRACTURE_PALETTE.pureWhite);
       mGrad.addColorStop(0.4, p.weapon.id === 'rail' || p.weapon.id === 'tesla' ? FRACTURE_PALETTE.cyan : FRACTURE_PALETTE.amberHot);
       mGrad.addColorStop(1, 'rgba(245, 158, 11, 0)');
       ctx.fillStyle = mGrad;

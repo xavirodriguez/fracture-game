@@ -6,7 +6,7 @@ import { ARENA_HEIGHT, ARENA_WIDTH, type FractureSimulation } from './simulation
 const MAX_LIGHTS = 12;
 const HDR_SCALE = 2.5;
 const MAX_INSTANCES = 384;
-// Stride en floats por instancia: x, y, vx, vy, size, life, kind (0=dust, 1=spark, 2=shell)
+// Stride en floats por instancia: x, y, vx, vy, size, life, kind (0=dust, 1=spark, 2=shell, 3=turboSpark)
 const INSTANCE_STRIDE_FLOATS = 7;
 
 const VERT_SRC = `#version 300 es
@@ -340,7 +340,7 @@ void main() {
   vec2 fwd = speed > 5.0 ? vel / speed : vec2(1.0, 0.0);
   vec2 right = vec2(-fwd.y, fwd.x);
 
-  float stretch = vKind > 0.5 && vKind < 1.5
+  float stretch = (vKind > 0.5 && vKind < 1.5) || vKind >= 2.5
     ? clamp(1.0 + speed * 0.011, 1.0, 4.2)
     : vKind >= 1.5
       ? 1.9
@@ -375,10 +375,15 @@ void main() {
     float core = smoothstep(1.0, 0.05, d);
     vec3 col = mix(vec3(0.96, 0.45, 0.08), vec3(1.0, 0.94, 0.72), core);
     fragColor = vec4(col * core * vLife * 0.95, 1.0);
-  } else {
+  } else if (vKind < 2.5) {
     // Casquillo/metralla con reflejo metálico
     float box = step(abs(vLocal.x), 0.72) * step(abs(vLocal.y), 0.45);
     fragColor = vec4(vec3(0.88, 0.72, 0.36) * box * vLife * 0.75, 1.0);
+  } else {
+    // Chispa cian de escape turbo (paridad con FRACTURE_PALETTE.cyan / cyanCore)
+    float core = smoothstep(1.0, 0.05, d);
+    vec3 col = mix(vec3(0.13, 0.83, 0.93), vec3(0.8, 0.98, 0.95), core);
+    fragColor = vec4(col * core * vLife * 0.95, 1.0);
   }
 }
 `;
@@ -525,7 +530,15 @@ export class FractureWebGL2Lighting {
         for (let s = 0; s < (p.isTurbo ? 3 : 2); s++) {
           const ang = p.angle + Math.PI + (this.rand() - 0.5) * 0.9;
           const spd = 140 + this.rand() * 190;
-          this.spawnInstance(rearX, rearY, Math.cos(ang) * spd, Math.sin(ang) * spd, 2.2 + this.rand() * 2.0, 0.85, 1);
+          this.spawnInstance(
+            rearX,
+            rearY,
+            Math.cos(ang) * spd,
+            Math.sin(ang) * spd,
+            2.2 + this.rand() * 2.0,
+            0.85,
+            p.isTurbo ? 3 : 1,
+          );
         }
       }
       if (p.muzzleFlash > 0) {
@@ -563,9 +576,10 @@ export class FractureWebGL2Lighting {
         if (this.instData[i] > ARENA_WIDTH) this.instData[i] = 0;
         if (this.instData[i + 1] > ARENA_HEIGHT) this.instData[i + 1] = 0;
       } else {
-        this.instData[i + 2] *= kind < 1.5 ? 0.94 : 0.91;
-        this.instData[i + 3] *= kind < 1.5 ? 0.94 : 0.91;
-        this.instData[i + 5] = Math.max(0, life - d * (kind < 1.5 ? 1.85 : 1.05));
+        const isSpark = (kind > 0.5 && kind < 1.5) || kind >= 2.5;
+        this.instData[i + 2] *= isSpark ? 0.94 : 0.91;
+        this.instData[i + 3] *= isSpark ? 0.94 : 0.91;
+        this.instData[i + 5] = Math.max(0, life - d * (isSpark ? 1.85 : 1.05));
       }
     }
   }
