@@ -20,6 +20,11 @@ import {
   saveProgressResult,
   saveReplayEntry,
   toBase64Url,
+  getShieldHalfArc,
+  getSlagSecondLaserOffset,
+  getTurretPatternOffsets,
+  getTurretTelegraphOffsets,
+  raycastObstacles,
   type AsyncKeyValueStorage,
   type FractureEventPayload,
   type FractureInput,
@@ -33,6 +38,7 @@ import {
   traceEnemySilhouette,
 } from '../src/fracture/enemyRenderer';
 import { traceChassisPath } from '../src/fracture/renderer';
+import { createPlayerVisualState, drawDetailedPlayer } from '../src/fracture/playerRenderer';
 import { FRACTURE_PALETTE } from '../src/fracture/palette';
 
 const neutral: FractureInput = {
@@ -960,7 +966,64 @@ async function main(): Promise<void> {
     assert.equal(mb.hasNaN(), false, 'Boss armor details must not emit NaN');
   });
 
-  console.log('\nALL_FRACTURE_AUDIT_TESTS_PASSED (F-01..F-15 + AI-01..AI-05 + R-01..R-04)');
+  // R-05: Shared geometry parity for shieldArc, slag_sovereign dual laser, and turret pattern 1 guides
+  await runTest('R-05 geometry parity for shieldArc, slag_sovereign, and turret guides', () => {
+    assert.ok(Math.abs(getShieldHalfArc(1.65) - 0.825) < 1e-6);
+    const offset0 = getSlagSecondLaserOffset(0);
+    const offset1 = getSlagSecondLaserOffset(1);
+    assert.ok(offset0 > 1.1 && offset1 >= 0.79 && offset0 < Math.PI, 'Slag second beam offset must match simulation');
+    assert.deepEqual(getTurretTelegraphOffsets(1, 3), getTurretPatternOffsets(1, 3));
+    assert.equal(getTurretTelegraphOffsets(1, 3).length, 5);
+  });
+
+  // R-06: raycastObstacles stops beams at obstacle boundaries
+  await runTest('R-06 raycastObstacles clips beams at obstacles', () => {
+    const obs = [{ x: 200, y: 80, w: 60, h: 80 }];
+    const hit = raycastObstacles(100, 120, 0, 500, obs, 0);
+    assert.equal(hit.hit, true);
+    assert.ok(Math.abs(hit.x - 200) < 1e-6 && Math.abs(hit.dist - 100) < 1e-6);
+    const miss = raycastObstacles(100, 40, 0, 500, obs, 0);
+    assert.equal(miss.hit, false);
+    assert.equal(miss.dist, 500);
+  });
+
+  // R-07: slag_sovereign enters telegraphed shock_ring state before dealing ring damage
+  await runTest('R-07 slag_sovereign telegraphs shock_ring before detonation', () => {
+    const sim = new FractureSimulation({ seed: 'R07-SHOCK', chassisId: 'interceptor', weaponId: 'cannon' });
+    sim.resetRun({ seed: 'R07-SHOCK', chassisId: 'interceptor', weaponId: 'cannon' });
+    sim.spawnBoss('slag_sovereign');
+    assert.ok(sim.boss);
+    sim.boss.ringTimer = 0.01;
+    sim.boss.state = 'idle';
+    sim.boss.stateTimer = 5;
+    sim.step(0.05, { throttle: 0, steer: 0, drift: false, turbo: false, fire: false, aimWorldX: 600, aimWorldY: 400 });
+    assert.equal(sim.boss?.state, 'shock_ring', 'Boss must enter telegraphed shock_ring state');
+  });
+
+  // R-08: playerRenderer renders all 3 chassis x 5 weapons cleanly without NaN
+  await runTest('R-08 playerRenderer renders 3 chassis x 5 weapons without NaN', () => {
+    const chassisList = ['interceptor', 'siege', 'harpoon'] as const;
+    const weaponList = ['cannon', 'rail', 'mortar', 'scatter', 'tesla'] as const;
+    for (const ch of chassisList) {
+      for (const wp of weaponList) {
+        const sim = new FractureSimulation({ seed: `R08-${ch}-${wp}`, chassisId: ch, weaponId: wp });
+        sim.player.hp = 20;
+        sim.player.isTurbo = true;
+        sim.player.muzzleFlash = 0.06;
+        sim.driftBonusActive = true;
+        const vis = createPlayerVisualState();
+        vis.leftRecoil = 0.7;
+        vis.rightRecoil = 0.4;
+        vis.centerRecoil = 0.6;
+        vis.barrelHeat = 0.5;
+        const m = makeMockCtx();
+        drawDetailedPlayer(m.ctx, sim, vis, 0.3, () => {});
+        assert.equal(m.hasNaN(), false, `NaN emitted for ${ch}/${wp}`);
+      }
+    }
+  });
+
+  console.log('\nALL_FRACTURE_AUDIT_TESTS_PASSED (F-01..F-15 + AI-01..AI-05 + R-01..R-08)');
 }
 
 main().catch((err) => {

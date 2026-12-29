@@ -1,4 +1,5 @@
 import { getBiomeById } from './biomes';
+import { getSlagSecondLaserOffset, raycastObstacles } from './geometry';
 import { SUN_DIR_X, SUN_DIR_Y, type BakedArenaAssets } from './proceduralTextures';
 import { computeAdaptiveViewScale } from './cameraMath';
 import { ARENA_HEIGHT, ARENA_WIDTH, type FractureSimulation } from './simulation';
@@ -227,6 +228,7 @@ uniform float uTime;
 uniform float uReducedMotion;
 uniform vec4 uHeadlight;   // xy = world pos, z = angle, w = active intensity
 uniform vec4 uBossLaser;   // xy = world pos, z = angle, w = active intensity
+uniform vec4 uBossLaser2;  // segundo haz del Soberano de Escoria Mk-V
 uniform vec3 uMieColor;
 uniform vec3 uRayleighColor;
 uniform vec3 uShaftColor;
@@ -300,6 +302,10 @@ void main() {
   if (uBossLaser.w > 0.01) {
     float lCone = volumetricCone(worldPos, uBossLaser.xy, uBossLaser.z, 860.0, 0.992);
     localVolumetric += vec3(1.0, 0.62, 0.16) * lCone * uBossLaser.w * 0.45;
+  }
+  if (uBossLaser2.w > 0.01) {
+    float lCone2 = volumetricCone(worldPos, uBossLaser2.xy, uBossLaser2.z, 860.0, 0.992);
+    localVolumetric += vec3(1.0, 0.62, 0.16) * lCone2 * uBossLaser2.w * 0.45;
   }
 
   vec3 combined = lightHdr + bloomHdr * uBloomStrength + (atmos + sunShafts) * motionScale + localVolumetric;
@@ -760,6 +766,7 @@ export class FractureWebGL2Lighting {
       'uReducedMotion',
       'uHeadlight',
       'uBossLaser',
+      'uBossLaser2',
       'uMieColor',
       'uRayleighColor',
       'uShaftColor',
@@ -878,12 +885,18 @@ export class FractureWebGL2Lighting {
         pushLight(b.x, b.y, 320, 1.05, 0.96, 0.62, 0.10);
       }
       if (b.state === 'laser') {
-        const lx1 = b.x + Math.cos(b.laserAngle) * 260;
-        const ly1 = b.y + Math.sin(b.laserAngle) * 260;
-        const lx2 = b.x + Math.cos(b.laserAngle) * 580;
-        const ly2 = b.y + Math.sin(b.laserAngle) * 580;
-        pushLight(lx1, ly1, 270, 1.45, 1.0, 0.74, 0.26);
-        pushLight(lx2, ly2, 240, 1.25, 0.98, 0.56, 0.16);
+        const rage = Math.max(0, Math.min(1, 1 - b.hp / Math.max(1, b.maxHp)));
+        const beamAngles =
+          b.kind === 'slag_sovereign' ? [b.laserAngle, b.laserAngle + getSlagSecondLaserOffset(rage)] : [b.laserAngle];
+        for (const ang of beamAngles) {
+          const ray = raycastObstacles(b.x, b.y, ang, 860, sim.obstacles, 0);
+          const d1 = Math.min(260, ray.dist * 0.45);
+          const d2 = Math.min(580, ray.dist * 0.85);
+          pushLight(b.x + Math.cos(ang) * d1, b.y + Math.sin(ang) * d1, 270, 1.35, 1.0, 0.74, 0.26);
+          if (ray.dist > 300) {
+            pushLight(b.x + Math.cos(ang) * d2, b.y + Math.sin(ang) * d2, 240, 1.15, 0.98, 0.56, 0.16);
+          }
+        }
       }
     }
 
@@ -894,23 +907,27 @@ export class FractureWebGL2Lighting {
       }
     }
 
-    for (const proj of sim.projectiles) {
-      if (!proj.active) continue;
-      if (count >= MAX_LIGHTS) break;
-      if (proj.owner === 'player') {
-        const isMortar = proj.weapon === 'mortar';
-        const isRail = proj.weapon === 'rail';
-        pushLight(
-          proj.x,
-          proj.y,
-          isMortar ? 140 : isRail ? 135 : 110,
-          isMortar ? 0.95 : isRail ? 1.15 : 0.62,
-          isMortar ? 0.98 : 0.14,
-          isMortar ? 0.64 : 0.88,
-          isMortar ? 0.10 : 0.98,
-        );
-      } else {
-        pushLight(proj.x, proj.y, 98, 0.55, 0.94, 0.36, 0.08);
+    if (count < MAX_LIGHTS) {
+      const sortedProj = sim.projectiles
+        .filter((pr) => pr.active)
+        .sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y));
+      for (const proj of sortedProj) {
+        if (count >= MAX_LIGHTS) break;
+        if (proj.owner === 'player') {
+          const isMortar = proj.weapon === 'mortar';
+          const isRail = proj.weapon === 'rail';
+          pushLight(
+            proj.x,
+            proj.y,
+            isMortar ? 140 : isRail ? 135 : 110,
+            isMortar ? 0.95 : isRail ? 1.15 : 0.62,
+            isMortar ? 0.98 : 0.14,
+            isMortar ? 0.64 : 0.88,
+            isMortar ? 0.10 : 0.98,
+          );
+        } else {
+          pushLight(proj.x, proj.y, 98, 0.55, 0.94, 0.36, 0.08);
+        }
       }
     }
 
@@ -1015,15 +1032,29 @@ export class FractureWebGL2Lighting {
       );
 
       if (sim.boss && (sim.boss.state === 'laser' || sim.boss.state === 'telegraph_laser')) {
+        const bossIntensity = sim.boss.state === 'laser' ? 1.25 : 0.38;
         gl.uniform4f(
           this.compUniforms.uBossLaser,
           sim.boss.x,
           sim.boss.y,
           sim.boss.laserAngle,
-          sim.boss.state === 'laser' ? 1.25 : 0.38,
+          bossIntensity,
         );
+        if (sim.boss.kind === 'slag_sovereign') {
+          const rage = Math.max(0, Math.min(1, 1 - sim.boss.hp / Math.max(1, sim.boss.maxHp)));
+          gl.uniform4f(
+            this.compUniforms.uBossLaser2,
+            sim.boss.x,
+            sim.boss.y,
+            sim.boss.laserAngle + getSlagSecondLaserOffset(rage),
+            bossIntensity,
+          );
+        } else {
+          gl.uniform4f(this.compUniforms.uBossLaser2, 0, 0, 0, 0);
+        }
       } else {
         gl.uniform4f(this.compUniforms.uBossLaser, 0, 0, 0, 0);
+        gl.uniform4f(this.compUniforms.uBossLaser2, 0, 0, 0, 0);
       }
 
       gl.drawArrays(gl.TRIANGLES, 0, 3);

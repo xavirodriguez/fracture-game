@@ -1,4 +1,12 @@
-import { getEnemySilhouettePoints } from './geometry';
+import {
+  DEFAULT_SHIELD_ARC,
+  getEnemySilhouettePoints,
+  getShieldHalfArc,
+  getTurretTelegraphOffsets,
+  getWorldSunLocalVector,
+  raycastObstacles,
+  type RectBounds,
+} from './geometry';
 import { FRACTURE_PALETTE } from './palette';
 import type { FractureBossState, FractureEnemy } from './types';
 
@@ -201,8 +209,10 @@ export function createHullGradient(
   midHex: string,
   bottomHex: string,
   hitFlash: number,
+  entityAngle = 0,
 ): CanvasGradient {
-  const grad = ctx.createLinearGradient(-r * 0.5, -r, r * 0.6, r);
+  const sun = getWorldSunLocalVector(entityAngle);
+  const grad = ctx.createLinearGradient(-sun.x * r, -sun.y * r, sun.x * r, sun.y * r);
   if (hitFlash > 0) {
     grad.addColorStop(0, FRACTURE_PALETTE.pureWhite);
     grad.addColorStop(0.5, FRACTURE_PALETTE.amberHot);
@@ -284,6 +294,18 @@ export function drawDetailedEnemyBody(
 
   // Daño de batalla progresivo común a todos los enemigos (respeta reducedMotion)
   drawBattleDamageOverlay(ctx, r, hpRatio, tick, e.id, reducedMotion);
+
+  // Rebote real de luz cálida por explosiones cercanas en el borde expuesto
+  if (!reducedMotion && bounce > 0.12 && e.hitFlash <= 0) {
+    ctx.save();
+    ctx.strokeStyle = FRACTURE_PALETTE.amberHot;
+    ctx.globalAlpha = clamp(bounce * 0.78, 0, 0.82);
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(0, 0, r + 1.5, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
 
   // Ventana visual de aturdimiento (1.4x daño)
   if (e.state === 'stun') {
@@ -468,7 +490,9 @@ function drawTurret(
   const isAttack = e.state === 'attack';
   const recoil = isAttack ? -3.5 : 0;
 
-  // Pedestal octogonal con patas hidráulicas ancladas
+  // Pedestal octogonal con patas hidráulicas ancladas al terreno (desacopladas de la rotación de torreta)
+  ctx.save();
+  ctx.rotate(-e.angle);
   ctx.fillStyle = '#25211E';
   ctx.strokeStyle = FRACTURE_PALETTE.inkDark;
   ctx.lineWidth = 2;
@@ -480,6 +504,7 @@ function drawTurret(
     drawRivet(ctx, r * 0.96, 0, 1.3);
     ctx.restore();
   }
+  ctx.restore();
 
   // Anillo base dentado de giro
   traceRegularPoly(ctx, 8, r * 1.04, Math.PI / 8);
@@ -533,9 +558,17 @@ function drawTurret(
   ctx.fillRect(-r * 0.62, r * 1.12 - 6.5, r * 0.88, 6.5);
   ctx.strokeRect(-r * 0.62, r * 1.12 - 6.5, r * 0.88, 6.5);
 
-  // Cúpula blindada biselada
+  // Cúpula blindada biselada con iluminación solar mundial
   const cTop = waveTier >= 3 ? FRACTURE_PALETTE.enemyTurretTopElite : FRACTURE_PALETTE.enemyTurretTop;
-  ctx.fillStyle = createHullGradient(ctx, r, cTop, FRACTURE_PALETTE.enemyHeavy, FRACTURE_PALETTE.enemyPlateDark, e.hitFlash);
+  ctx.fillStyle = createHullGradient(
+    ctx,
+    r,
+    cTop,
+    FRACTURE_PALETTE.enemyHeavy,
+    FRACTURE_PALETTE.enemyPlateDark,
+    e.hitFlash,
+    e.angle,
+  );
   ctx.strokeStyle = strokeColor;
   ctx.lineWidth = 2.3;
   const cr = r * 0.94;
@@ -861,7 +894,7 @@ function drawShield(
   reducedMotion: boolean,
   shieldDeflectWave?: ShieldDeflectWaveFX,
 ): void {
-  const halfArc = (e.shieldArc ?? 1.25) * 0.5;
+  const halfArc = getShieldHalfArc(e.shieldArc ?? DEFAULT_SHIELD_ARC);
   const bracing = e.state === 'telegraph';
 
   // Orugas pesadas laterales
@@ -1014,7 +1047,9 @@ function drawArtillery(
   const charging = e.state === 'telegraph';
   const progress = charging ? 1 - clamp(e.stateTimer / Math.max(0.01, e.telegraphDuration), 0, 1) : 0;
 
-  // 4 patas estabilizadoras clavadas al terreno
+  // 4 patas estabilizadoras clavadas al terreno (desacopladas de la rotación del mortero)
+  ctx.save();
+  ctx.rotate(-e.angle);
   ctx.fillStyle = '#241F1B';
   ctx.strokeStyle = FRACTURE_PALETTE.inkDark;
   ctx.lineWidth = 1.6;
@@ -1028,6 +1063,7 @@ function drawArtillery(
     ctx.fillStyle = '#241F1B';
     ctx.restore();
   }
+  ctx.restore();
 
   // Plataforma circular acorazada
   const artGrad = ctx.createRadialGradient(-r * 0.3, -r * 0.3, 2, 0, 0, r);
@@ -1179,6 +1215,7 @@ export function drawDetailedEnemyTelegraphs(
   tick: number,
   wave: number,
   reducedMotion = false,
+  obstacles: readonly RectBounds[] = [],
 ): void {
   for (const e of enemies) {
     if (e.state !== 'telegraph') continue;
@@ -1194,16 +1231,18 @@ export function drawDetailedEnemyTelegraphs(
     ctx.strokeStyle = progress > 0.65 ? FRACTURE_PALETTE.threatPulse : FRACTURE_PALETTE.amberHot;
     ctx.globalAlpha = pulse;
     ctx.lineWidth = 2.4;
-    traceEnemySilhouette(ctx, e.role, e.radius, e.shieldArc ?? 1.25);
+    traceEnemySilhouette(ctx, e.role, e.radius, e.shieldArc ?? DEFAULT_SHIELD_ARC);
     ctx.stroke();
     ctx.restore();
 
     if (e.role === 'drone') {
+      const maxLen = e.aiAttackKind === 'dive' ? 185 : 420;
+      const ray = raycastObstacles(e.x, e.y, e.telegraphAngle, maxLen, obstacles, 0);
+      const len = ray.dist;
       ctx.save();
       ctx.translate(e.x, e.y);
       ctx.rotate(e.telegraphAngle);
       if (e.aiAttackKind === 'dive') {
-        const len = 185;
         const grad = ctx.createLinearGradient(0, 0, len, 0);
         grad.addColorStop(0, 'rgba(255, 99, 61, 0.36)');
         grad.addColorStop(1, 'rgba(255, 99, 61, 0.02)');
@@ -1213,7 +1252,8 @@ export function drawDetailedEnemyTelegraphs(
         ctx.lineWidth = 2.1;
         const scroll = (tick * 4.5) % 48;
         for (let k = 0; k < 4; k++) {
-          const ox = 16 + ((scroll + k * 48) % (len - 22));
+          const ox = 16 + ((scroll + k * 48) % Math.max(24, len - 22));
+          if (ox > len - 6) continue;
           ctx.beginPath();
           ctx.moveTo(ox - 8, -e.radius * 0.55);
           ctx.lineTo(ox + 6, 0);
@@ -1226,8 +1266,8 @@ export function drawDetailedEnemyTelegraphs(
         ctx.setLineDash([10, 7]);
         ctx.lineDashOffset = -tick * 2.2;
         ctx.beginPath();
-        ctx.moveTo(e.radius * 0.8, 0);
-        ctx.lineTo(420, 0);
+        ctx.moveTo(Math.min(len, e.radius * 0.8), 0);
+        ctx.lineTo(len, 0);
         ctx.stroke();
         ctx.setLineDash([]);
       }
@@ -1235,13 +1275,14 @@ export function drawDetailedEnemyTelegraphs(
     } else if (e.role === 'turret') {
       const patternCount = wave >= 3 ? 3 : wave >= 2 ? 2 : 1;
       const pat = (e.patternIndex ?? 0) % patternCount;
-      const guideOffsets = pat === 1 ? [-0.22, 0, 0.22] : pat === 2 ? [-0.035, 0.035] : [0];
+      const guideOffsets = getTurretTelegraphOffsets(pat, wave);
       const locked = Boolean(e.lockOn);
       ctx.save();
       for (const off of guideOffsets) {
         const ang = e.telegraphAngle + off;
-        const ex = e.x + Math.cos(ang) * 740;
-        const ey = e.y + Math.sin(ang) * 740;
+        const ray = raycastObstacles(e.x, e.y, ang, 740, obstacles, 0);
+        const ex = ray.x;
+        const ey = ray.y;
         // Resplandor exterior
         ctx.strokeStyle = locked
           ? 'rgba(255, 99, 61, 0.48)'
@@ -1266,23 +1307,25 @@ export function drawDetailedEnemyTelegraphs(
       ctx.setLineDash([]);
       ctx.restore();
     } else if (e.role === 'rammer') {
+      const ray = raycastObstacles(e.x, e.y, e.telegraphAngle, 350, obstacles, 0);
+      const len = ray.dist;
       ctx.save();
       ctx.translate(e.x, e.y);
       ctx.rotate(e.telegraphAngle);
-      const grad = ctx.createLinearGradient(0, 0, 350, 0);
+      const grad = ctx.createLinearGradient(0, 0, len, 0);
       grad.addColorStop(0, 'rgba(234, 88, 12, 0.28)');
       grad.addColorStop(1, 'rgba(245, 158, 11, 0.04)');
       ctx.fillStyle = grad;
-      ctx.fillRect(0, -e.radius, 350, e.radius * 2);
+      ctx.fillRect(0, -e.radius, len, e.radius * 2);
 
       // Rieles de alerta laterales
       ctx.strokeStyle = FRACTURE_PALETTE.amber;
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(0, -e.radius);
-      ctx.lineTo(350, -e.radius);
+      ctx.lineTo(len, -e.radius);
       ctx.moveTo(0, e.radius);
-      ctx.lineTo(350, e.radius);
+      ctx.lineTo(len, e.radius);
       ctx.stroke();
 
       // Chevrons animados avanzando por el corredor
@@ -1291,7 +1334,7 @@ export function drawDetailedEnemyTelegraphs(
       ctx.lineWidth = 2.6;
       for (let k = -1; k < 5; k++) {
         const ox = scroll + k * 72;
-        if (ox < 18 || ox > 335) continue;
+        if (ox < 18 || ox > len - 15) continue;
         ctx.beginPath();
         ctx.moveTo(ox - 12, -e.radius * 0.58);
         ctx.lineTo(ox + 8, 0);
@@ -1361,7 +1404,7 @@ export function drawDetailedEnemyTelegraphs(
       ctx.save();
       ctx.translate(e.x, e.y);
       ctx.rotate(e.telegraphAngle);
-      const arc = (e.shieldArc ?? 1.25) * 0.5;
+      const arc = getShieldHalfArc(e.shieldArc ?? DEFAULT_SHIELD_ARC);
       const isLunge = e.aiAttackKind === 'lunge';
       ctx.strokeStyle = isLunge ? '#FF633D' : FRACTURE_PALETTE.amberHot;
       ctx.lineWidth = isLunge ? 3.8 : 3.2;
@@ -1462,6 +1505,52 @@ export function drawBossArmorDetails(
     ctx.arc(sx, sy, 8.5, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
+  }
+
+  // Identidad mecánica diferenciada por jefe
+  if (!isVoltaic && !isSlag) {
+    // Núcleo Dragador Mk-III: 4 mandíbulas/brazos de excavación perimetrales
+    const jawSpread = b.state === 'telegraph_laser' || b.state === 'laser' ? 0.16 : 0;
+    for (let j = 0; j < 4; j++) {
+      const ja = (Math.PI * 0.5 * j) + Math.PI * 0.25 + (j % 2 === 0 ? jawSpread : -jawSpread);
+      ctx.save();
+      ctx.rotate(ja);
+      ctx.fillStyle = FRACTURE_PALETTE.enemySteelDark;
+      ctx.strokeStyle = FRACTURE_PALETTE.inkDark;
+      ctx.lineWidth = 1.8;
+      ctx.fillRect(b.radius * 0.72, -5, 16, 10);
+      ctx.strokeRect(b.radius * 0.72, -5, 16, 10);
+      ctx.fillStyle = FRACTURE_PALETTE.amber;
+      ctx.fillRect(b.radius * 0.72 + 11, -3, 4, 6);
+      ctx.restore();
+    }
+  } else if (isSlag) {
+    // Soberano de Escoria Mk-V: conductos energéticos hacia nodos débiles activos
+    for (const node of b.weakNodes) {
+      if (node.destroyed) continue;
+      ctx.strokeStyle = FRACTURE_PALETTE.amberHot;
+      ctx.globalAlpha = 0.75;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(node.angle) * 14, Math.sin(node.angle) * 14);
+      ctx.lineTo(Math.cos(node.angle) * (b.radius + 10), Math.sin(node.angle) * (b.radius + 10));
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+  } else {
+    // Guardiana Voltáica K-9: 3 condensadores orbitales cian tipo turbina
+    for (let c = 0; c < 3; c++) {
+      const ca = (Math.PI * 2 * c) / 3;
+      const cx = Math.cos(ca) * (b.radius * 0.76);
+      const cy = Math.sin(ca) * (b.radius * 0.76);
+      ctx.fillStyle = FRACTURE_PALETTE.cyanDeep;
+      ctx.strokeStyle = FRACTURE_PALETTE.cyanCore;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
   }
 
   // Rejillas de ventilación simétricas en flancos

@@ -1,15 +1,21 @@
 import { FrameTimeMeter, drawTrailRibbon } from '@arcadekernel/renderer-canvas';
 import { computeAdaptiveViewScale, screenToWorldPoint } from './cameraMath';
 import {
-  createHullGradient,
-  drawBattleDamageOverlay,
   drawBossArmorDetails,
   drawDetailedEnemyBody,
   drawDetailedEnemyHealthBar,
   drawDetailedEnemyTelegraphs,
-  drawRivet,
   type ShieldDeflectWaveFX,
 } from './enemyRenderer';
+import {
+  createPlayerVisualState,
+  drawDetailedPlayer,
+  drawPlayerShellCasings,
+  notifyPlayerFiredFX,
+  resetPlayerVisualState,
+  stepPlayerVisualState,
+  type PlayerVisualState,
+} from './playerRenderer';
 import { getMessages } from './i18n';
 import { FRACTURE_PALETTE, FRACTURE_UI_TOKENS } from './palette';
 import {
@@ -20,7 +26,12 @@ import {
   type FracturePuddle,
 } from './proceduralTextures';
 import { ARENA_HEIGHT, ARENA_WIDTH, type FractureSimulation } from './simulation';
-import { getChassisSilhouettePoints } from './geometry';
+import {
+  getBallisticHeight,
+  getChassisSilhouettePoints,
+  getSlagSecondLaserOffset,
+  raycastObstacles,
+} from './geometry';
 import { hashSeedToUint32 } from './seed';
 import {
   createVoronoiCrater,
@@ -130,9 +141,9 @@ export class FractureCanvasRenderer {
   }> = [];
   private pendingDeflectEvents: Array<{ x: number; y: number }> = [];
   private pendingMineEvents: Array<{ x: number; y: number }> = [];
+  private pendingPlayerFired: WeaponId[] = [];
   private prevBrokenBossNodes = new Set<number>();
-  private wheelTravel = 0;
-  private prevPlayerSpeed = 0;
+  private playerVisual: PlayerVisualState = createPlayerVisualState();
   private visualRng = 0x51a7beef;
   private lastBossPhase = 0;
   private lastBossPos = { x: 0, y: 0, radius: 44 };
@@ -167,6 +178,9 @@ export class FractureCanvasRenderer {
     } else if (ev.type === 'mineDeployed' && ev.x !== undefined && ev.y !== undefined) {
       this.pendingMineEvents.push({ x: ev.x, y: ev.y });
       if (this.pendingMineEvents.length > 8) this.pendingMineEvents.shift();
+    } else if (ev.type === 'playerFired' && ev.weapon !== undefined) {
+      this.pendingPlayerFired.push(ev.weapon);
+      if (this.pendingPlayerFired.length > 12) this.pendingPlayerFired.shift();
     }
   }
 
@@ -191,9 +205,9 @@ export class FractureCanvasRenderer {
     this.shieldDeflectFX = [];
     this.pendingDeflectEvents = [];
     this.pendingMineEvents = [];
+    this.pendingPlayerFired = [];
     this.prevBrokenBossNodes.clear();
-    this.wheelTravel = 0;
-    this.prevPlayerSpeed = Math.hypot(sim.player.vx, sim.player.vy);
+    resetPlayerVisualState(this.playerVisual, sim);
     this.prevDestroyedBarrels = new Set(sim.barrels.filter((b) => b.destroyed).map((b) => b.id));
     this.prevEnemies = new Map(
       sim.enemies.map((e) => [e.id, { x: e.x, y: e.y, radius: e.radius, role: e.role, angle: e.angle }]),
@@ -413,14 +427,13 @@ export class FractureCanvasRenderer {
     if (sim.phase !== 'PAUSED' && sim.phase !== 'CHOICE') {
       const p = sim.player;
       const pSpeed = Math.hypot(p.vx, p.vy);
-      const accel = (pSpeed - this.prevPlayerSpeed) / Math.max(0.008, dt);
-      this.prevPlayerSpeed = pSpeed;
+      const accel = (pSpeed - this.playerVisual.prevSpeed) / Math.max(0.008, dt);
 
-      // Avance de banda de rodadura según proyección de velocidad sobre el frente del vehículo
-      if (!sim.reducedMotion) {
-        const forwardDot = p.vx * Math.cos(p.angle) + p.vy * Math.sin(p.angle);
-        this.wheelTravel += forwardDot * dt;
+      while (this.pendingPlayerFired.length > 0) {
+        const wId = this.pendingPlayerFired.shift();
+        if (wId) notifyPlayerFiredFX(this.playerVisual, sim, wId, () => this.nextVisRand());
       }
+      stepPlayerVisualState(this.playerVisual, sim, dt);
 
       // Emisión visual de escape (humo/chispas/turbo) y humo de daño bajo
       if (!sim.reducedMotion && canEmit) {
@@ -659,6 +672,7 @@ export class FractureCanvasRenderer {
     this.drawMinerDustFX(ctx);
     this.drawPlayerExhaustFX(ctx);
     this.drawGhost(ctx, sim);
+    drawPlayerShellCasings(ctx, this.playerVisual.shellCasings);
     this.drawPlayer(ctx, sim);
     this.drawProjectiles(ctx, sim);
     this.drawLightningArcs(ctx, sim);
@@ -666,7 +680,7 @@ export class FractureCanvasRenderer {
     this.drawFloatingTexts(ctx, sim);
 
     if (sim.phase === 'PLAYING') {
-      this.drawCrosshair(ctx, input.aimWorldX, input.aimWorldY, sim.player.weapon.id);
+      this.drawCrosshair(ctx, sim, input.aimWorldX, input.aimWorldY);
     }
 
     ctx.restore();
@@ -1177,7 +1191,7 @@ export class FractureCanvasRenderer {
   }
 
   private drawEnemyTelegraphs(ctx: CanvasRenderingContext2D, sim: FractureSimulation): void {
-    drawDetailedEnemyTelegraphs(ctx, sim.enemies, sim.tickCount, sim.wave, sim.reducedMotion);
+    drawDetailedEnemyTelegraphs(ctx, sim.enemies, sim.tickCount, sim.wave, sim.reducedMotion, sim.obstacles);
   }
 
   private drawEnemies(ctx: CanvasRenderingContext2D, sim: FractureSimulation): void {
@@ -1286,11 +1300,21 @@ export class FractureCanvasRenderer {
       ctx.restore();
     }
 
-    // Telegrafiado o anillo expansivo térmico/voltáico
+    // Telegrafiado o anillo expansivo térmico/voltáico (duración 0.78s sincronizada con simulation.ts)
     if (b.state === 'shock_ring') {
-      const prog = Math.max(0, 1 - b.stateTimer / 0.85);
-      const r = 70 + prog * 310;
+      const prog = clamp(1 - b.stateTimer / 0.78, 0, 1);
+      const r = 70 + prog * 210;
       ctx.save();
+      ctx.fillStyle = `rgba(234, 88, 12, ${(0.06 + prog * 0.14).toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, 280, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = isVoltaic ? FRACTURE_PALETTE.cyan : FRACTURE_PALETTE.rust;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([12, 8]);
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, 280, 0, Math.PI * 2);
+      ctx.stroke();
       ctx.strokeStyle = isVoltaic ? FRACTURE_PALETTE.cyanCore : FRACTURE_PALETTE.amberHot;
       ctx.lineWidth = 5;
       ctx.setLineDash([16, 10]);
@@ -1301,8 +1325,9 @@ export class FractureCanvasRenderer {
       ctx.restore();
     }
 
-    // Telegrafiado o haz láser activo (doble barrido para Soberano de Escoria Mk-V)
-    const beamOffsets = isSlag ? [0, Math.PI] : [0];
+    // Telegrafiado o haz láser activo (doble barrido sincronizado con getSlagSecondLaserOffset y recortado por búnkeres)
+    const rage = clamp(1 - b.hp / Math.max(1, b.maxHp), 0, 1);
+    const beamOffsets = isSlag ? [0, getSlagSecondLaserOffset(rage)] : [0];
     if (b.state === 'telegraph_laser') {
       const maxLen = 960;
       ctx.save();
@@ -1315,9 +1340,10 @@ export class FractureCanvasRenderer {
       ctx.setLineDash([18, 12]);
       for (const off of beamOffsets) {
         const ang = b.laserAngle + off;
+        const ray = raycastObstacles(b.x, b.y, ang, maxLen, sim.obstacles, 0);
         ctx.beginPath();
         ctx.moveTo(b.x, b.y);
-        ctx.lineTo(b.x + Math.cos(ang) * maxLen, b.y + Math.sin(ang) * maxLen);
+        ctx.lineTo(ray.x, ray.y);
         ctx.stroke();
       }
       ctx.setLineDash([]);
@@ -1338,8 +1364,9 @@ export class FractureCanvasRenderer {
       ctx.lineCap = 'round';
       for (const off of beamOffsets) {
         const ang = b.laserAngle + off;
-        const ex = b.x + Math.cos(ang) * maxLen;
-        const ey = b.y + Math.sin(ang) * maxLen;
+        const ray = raycastObstacles(b.x, b.y, ang, maxLen, sim.obstacles, 0);
+        const ex = ray.x;
+        const ey = ray.y;
         ctx.strokeStyle = isVoltaic
           ? 'rgba(34, 211, 238, 0.36)'
           : b.phase === 3
@@ -1366,6 +1393,18 @@ export class FractureCanvasRenderer {
         ctx.moveTo(b.x, b.y);
         ctx.lineTo(ex, ey);
         ctx.stroke();
+
+        // Chispas de impacto cuando un búnker bloquea el láser
+        if (ray.hit) {
+          const hitGlow = ctx.createRadialGradient(ex, ey, 2, ex, ey, 24);
+          hitGlow.addColorStop(0, FRACTURE_PALETTE.pureWhite);
+          hitGlow.addColorStop(0.45, isVoltaic ? FRACTURE_PALETTE.cyan : FRACTURE_PALETTE.amberHot);
+          hitGlow.addColorStop(1, 'rgba(234, 88, 12, 0)');
+          ctx.fillStyle = hitGlow;
+          ctx.beginPath();
+          ctx.arc(ex, ey, 24, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
       ctx.restore();
     }
@@ -1615,346 +1654,166 @@ export class FractureCanvasRenderer {
   }
 
   private drawPlayer(ctx: CanvasRenderingContext2D, sim: FractureSimulation): void {
-    const p = sim.player;
-    const hpRatio = clamp(p.hp / Math.max(1, p.maxHp), 0, 1);
-    const bounce = this.getBlastLightBounce(sim, p.x, p.y);
-    const hullColor =
-      p.hitFlash > 0
-        ? FRACTURE_PALETTE.amberHot
-        : p.chassis.id === 'siege'
-          ? FRACTURE_PALETTE.hullSiege
-          : p.chassis.id === 'harpoon'
-            ? FRACTURE_PALETTE.hullHarpoon
-            : FRACTURE_PALETTE.hullInterceptor;
-
-    // AO de contacto + sombra direccional estirada según velocidad y derrape
-    this.drawDynamicShadowAndAO(ctx, p.x, p.y, p.radius * 1.08, 12, p.vx, p.vy, p.isDrifting);
-
-    // Per-object motion blur del vehículo en turbo o derrape de alta velocidad
-    const playerSpeed = Math.hypot(p.vx, p.vy);
-    if (!sim.reducedMotion && (p.isTurbo || (p.isDrifting && playerSpeed > 235)) && playerSpeed > 180) {
-      const blurColor = p.isTurbo ? FRACTURE_PALETTE.cyan : FRACTURE_PALETTE.amber;
-      for (const ghost of [
-        { scale: 0.042, alpha: 0.14 },
-        { scale: 0.021, alpha: 0.24 },
-      ]) {
-        ctx.save();
-        ctx.globalAlpha = ghost.alpha;
-        ctx.translate(p.x - p.vx * ghost.scale, p.y - p.vy * ghost.scale);
-        ctx.rotate(p.angle);
-        ctx.fillStyle = blurColor;
-        traceChassisPath(ctx, p.chassis.id, p.radius);
-        ctx.fill();
-        ctx.restore();
-      }
-    }
-
-    ctx.save();
-    ctx.translate(p.x, p.y);
-
-    // Chasis principal
-    ctx.save();
-    ctx.rotate(p.angle);
-
-    // Ruedas u orugas industriales con banda de rodadura animada según velocidad (estática en reducedMotion)
-    const treadPhase = sim.reducedMotion ? 0 : ((this.wheelTravel % 6) + 6) % 6;
-    const drawWheelWithTread = (x: number, y: number, w: number, h: number) => {
-      ctx.fillStyle = FRACTURE_PALETTE.treadBase;
-      ctx.strokeStyle = FRACTURE_PALETTE.inkDark;
-      ctx.lineWidth = 1.2;
-      ctx.fillRect(x, y, w, h);
-      ctx.strokeRect(x, y, w, h);
-      ctx.fillStyle = FRACTURE_PALETTE.treadLink;
-      for (let tx = x + treadPhase; tx < x + w - 1; tx += 6) {
-        ctx.fillRect(tx, y + 1, 2.2, Math.max(2, h - 2));
-      }
-    };
-    const wx = p.radius * 0.62;
-    const wy = p.radius * 0.78;
-    if (p.chassis.id === 'siege') {
-      drawWheelWithTread(-p.radius * 0.96, -p.radius * 1.04, p.radius * 1.9, 8.5);
-      drawWheelWithTread(-p.radius * 0.96, p.radius * 1.04 - 8.5, p.radius * 1.9, 8.5);
-    } else if (p.chassis.id === 'harpoon') {
-      drawWheelWithTread(wx - 7, -wy - 4, 15, 6);
-      drawWheelWithTread(wx - 7, wy - 2, 15, 6);
-      drawWheelWithTread(-wx - 9, -wy - 4, 17, 7);
-      drawWheelWithTread(-wx - 9, wy - 3, 17, 7);
-    } else {
-      drawWheelWithTread(wx - 7, -wy - 2, 13, 5);
-      drawWheelWithTread(wx - 7, wy - 3, 13, 5);
-      drawWheelWithTread(-wx - 8, -wy - 3, 15, 6);
-      drawWheelWithTread(-wx - 8, wy - 3, 15, 6);
-    }
-
-    // Casco con gradiente reutilizado (createHullGradient)
-    ctx.fillStyle = createHullGradient(
+    const bounce = this.getBlastLightBounce(sim, sim.player.x, sim.player.y);
+    drawDetailedPlayer(
       ctx,
-      p.radius,
-      FRACTURE_PALETTE.hullHighlight,
-      hullColor,
-      FRACTURE_PALETTE.hullShadow,
-      p.hitFlash,
+      sim,
+      this.playerVisual,
+      bounce,
+      (x, y, r, elev, vx, vy, drifting) => this.drawDynamicShadowAndAO(ctx, x, y, r, elev, vx, vy, drifting),
     );
-    ctx.strokeStyle = FRACTURE_PALETTE.inkDark;
-    ctx.lineWidth = 2.6;
-    traceChassisPath(ctx, p.chassis.id, p.radius);
-    ctx.fill();
-    ctx.stroke();
-
-    // Highlight especular + sombra de borde interior recortada al casco real
-    if (p.hitFlash <= 0) {
-      ctx.save();
-      traceChassisPath(ctx, p.chassis.id, p.radius);
-      ctx.clip();
-
-      const specGrad = ctx.createLinearGradient(-p.radius, -p.radius, p.radius * 0.3, p.radius * 0.25);
-      specGrad.addColorStop(0, 'rgba(226, 232, 240, 0.26)');
-      specGrad.addColorStop(0.45, 'rgba(226, 232, 240, 0)');
-      ctx.fillStyle = specGrad;
-      ctx.fillRect(-p.radius * 1.6, -p.radius * 1.2, p.radius * 3.2, p.radius * 2.4);
-
-      // Sombra de borde inferior derecho para volumen
-      const shadeGrad = ctx.createLinearGradient(0, 0, p.radius, p.radius);
-      shadeGrad.addColorStop(0.45, 'rgba(11, 12, 15, 0)');
-      shadeGrad.addColorStop(1, 'rgba(11, 12, 15, 0.44)');
-      ctx.fillStyle = shadeGrad;
-      ctx.fillRect(-p.radius * 1.6, -p.radius * 1.2, p.radius * 3.2, p.radius * 2.4);
-
-      // Fresnel rim light real siguiendo el contorno del chasis en el flanco superior/solar
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(-p.radius * 1.65, -p.radius * 1.25, p.radius * 3.3, p.radius * 1.28);
-      ctx.clip();
-      ctx.strokeStyle =
-        p.isTurbo || sim.driftBonusActive
-          ? FRACTURE_PALETTE.cyanCore
-          : bounce > 0.15
-            ? FRACTURE_PALETTE.amberHot
-            : FRACTURE_PALETTE.hullSpec;
-      ctx.globalAlpha =
-        p.isTurbo || sim.driftBonusActive ? 0.94 : bounce > 0.15 ? 0.55 + bounce * 0.4 : 0.56;
-      ctx.lineWidth = p.isTurbo ? 3.8 : 2.8;
-      traceChassisPath(ctx, p.chassis.id, p.radius);
-      ctx.stroke();
-      ctx.restore();
-
-      ctx.restore();
-    }
-
-    // Líneas de placas, cabina/morro y remaches ensamblados por chasis
-    if (p.hitFlash <= 0) {
-      ctx.strokeStyle = FRACTURE_PALETTE.seamDark;
-      ctx.lineWidth = 1.25;
-      if (p.chassis.id === 'siege') {
-        ctx.fillStyle = FRACTURE_PALETTE.amber;
-        ctx.fillRect(p.radius * 0.96, -p.radius * 0.58, 4.5, p.radius * 1.16);
-        ctx.beginPath();
-        ctx.moveTo(p.radius * 0.45, -p.radius * 0.85);
-        ctx.lineTo(p.radius * 0.45, p.radius * 0.85);
-        ctx.moveTo(-p.radius * 0.52, -p.radius * 0.88);
-        ctx.lineTo(-p.radius * 0.52, p.radius * 0.88);
-        ctx.stroke();
-        drawRivet(ctx, p.radius * 0.65, -p.radius * 0.66, 1.45);
-        drawRivet(ctx, p.radius * 0.65, p.radius * 0.66, 1.45);
-        drawRivet(ctx, -p.radius * 0.82, -p.radius * 0.68, 1.45);
-        drawRivet(ctx, -p.radius * 0.82, p.radius * 0.68, 1.45);
-      } else if (p.chassis.id === 'harpoon') {
-        ctx.strokeStyle = FRACTURE_PALETTE.cyanCore;
-        ctx.lineWidth = 1.7;
-        ctx.beginPath();
-        ctx.moveTo(p.radius * 0.86, -p.radius * 0.3);
-        ctx.lineTo(p.radius * 1.38, -p.radius * 0.24);
-        ctx.moveTo(p.radius * 0.86, p.radius * 0.3);
-        ctx.lineTo(p.radius * 1.38, p.radius * 0.24);
-        ctx.stroke();
-        ctx.strokeStyle = FRACTURE_PALETTE.seamDark;
-        ctx.lineWidth = 1.25;
-        ctx.beginPath();
-        ctx.moveTo(-p.radius * 0.38, -p.radius * 0.72);
-        ctx.lineTo(-p.radius * 0.38, p.radius * 0.72);
-        ctx.stroke();
-        drawRivet(ctx, p.radius * 0.58, -p.radius * 0.5, 1.35);
-        drawRivet(ctx, p.radius * 0.58, p.radius * 0.5, 1.35);
-        drawRivet(ctx, -p.radius * 0.72, -p.radius * 0.52, 1.35);
-        drawRivet(ctx, -p.radius * 0.72, p.radius * 0.52, 1.35);
-      } else {
-        ctx.beginPath();
-        ctx.moveTo(p.radius * 0.56, -p.radius * 0.34);
-        ctx.lineTo(-p.radius * 0.58, -p.radius * 0.44);
-        ctx.moveTo(p.radius * 0.56, p.radius * 0.34);
-        ctx.lineTo(-p.radius * 0.58, p.radius * 0.44);
-        ctx.stroke();
-        drawRivet(ctx, p.radius * 0.08, -p.radius * 0.62, 1.3);
-        drawRivet(ctx, p.radius * 0.08, p.radius * 0.62, 1.3);
-        drawRivet(ctx, -p.radius * 0.66, -p.radius * 0.48, 1.3);
-        drawRivet(ctx, -p.radius * 0.66, p.radius * 0.48, 1.3);
-      }
-    }
-
-    // Franja de energía cian aliada con SSS
-    ctx.fillStyle = p.isTurbo || sim.driftBonusActive ? FRACTURE_PALETTE.cyanCore : FRACTURE_PALETTE.cyan;
-    ctx.fillRect(-p.radius * 0.78, -3.5, p.radius * 1.5, 7);
-
-    // Daño visual progresivo del vehículo del jugador (compartido con enemigos, respeta reducedMotion)
-    drawBattleDamageOverlay(ctx, p.radius * 0.92, hpRatio, sim.tickCount, 901, sim.reducedMotion);
-
-    // Chorro dinámico de turbo escalado por energía restante
-    if (p.isTurbo) {
-      const turboRatio = Math.max(0.25, p.turbo / Math.max(1, p.turboMax));
-      const flicker = sim.reducedMotion ? 0 : (sim.tickCount % 6) * (0.6 + turboRatio * 0.8);
-      const jetLen = 14 + turboRatio * 20 + flicker;
-      const glowRadius = 18 + turboRatio * 18;
-      const jetGrad = ctx.createRadialGradient(-p.radius * 1.1, 0, 2, -p.radius * 1.35, 0, glowRadius);
-      jetGrad.addColorStop(0, FRACTURE_PALETTE.cyanCore);
-      jetGrad.addColorStop(0.5, `rgba(34, 211, 238, ${(0.45 + turboRatio * 0.35).toFixed(2)})`);
-      jetGrad.addColorStop(1, 'rgba(34, 211, 238, 0)');
-      ctx.fillStyle = jetGrad;
-      ctx.beginPath();
-      ctx.arc(-p.radius * 1.28, 0, glowRadius, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.fillStyle = FRACTURE_PALETTE.cyanCore;
-      ctx.beginPath();
-      ctx.moveTo(-p.radius * 1.05, -5 - turboRatio * 3.5);
-      ctx.lineTo(-p.radius * 1.05 - jetLen, 0);
-      ctx.lineTo(-p.radius * 1.05, 5 + turboRatio * 3.5);
-      ctx.closePath();
-      ctx.fill();
-    } else if (sim.reducedMotion && playerSpeed > 80) {
-      // Marca estática discreta de escape en reducedMotion
-      ctx.fillStyle = FRACTURE_PALETTE.smokeLight;
-      ctx.beginPath();
-      ctx.arc(-p.radius * 1.22, 0, 5.5, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.restore();
-
-    // Torreta twin-stick independiente con retroceso visible sincronizado a muzzleFlash
-    ctx.save();
-    ctx.rotate(p.turretAngle);
-    const recoilStrength =
-      p.weapon.id === 'mortar' ? 6.5 : p.weapon.id === 'rail' ? 5.2 : p.weapon.id === 'scatter' ? 4.8 : 3.2;
-    const recoil = p.muzzleFlash > 0 ? -Math.min(1, p.muzzleFlash / 0.08) * recoilStrength : 0;
-    ctx.translate(recoil, 0);
-
-    const turretGrad = ctx.createRadialGradient(-3, -3, 1, 0, 0, 11);
-    turretGrad.addColorStop(0, FRACTURE_PALETTE.hullSpec);
-    turretGrad.addColorStop(0.55, FRACTURE_PALETTE.trimSteel);
-    turretGrad.addColorStop(1, FRACTURE_PALETTE.turretDark);
-    ctx.fillStyle = turretGrad;
-    ctx.strokeStyle = FRACTURE_PALETTE.inkDark;
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.arc(0, 0, 10, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    if (p.weapon.id === 'rail') {
-      ctx.fillStyle = FRACTURE_PALETTE.turretDark;
-      ctx.fillRect(5, -5.5, 24, 3.6);
-      ctx.strokeRect(5, -5.5, 24, 3.6);
-      ctx.fillRect(5, 1.9, 24, 3.6);
-      ctx.strokeRect(5, 1.9, 24, 3.6);
-      ctx.fillStyle = FRACTURE_PALETTE.cyanCore;
-      ctx.fillRect(9, -1.6, 17, 3.2);
-    } else if (p.weapon.id === 'mortar') {
-      ctx.fillStyle = FRACTURE_PALETTE.panelSurface;
-      ctx.fillRect(3, -7, 17, 14);
-      ctx.strokeRect(3, -7, 17, 14);
-      ctx.fillStyle = FRACTURE_PALETTE.amber;
-      ctx.fillRect(14, -6.5, 6.5, 13);
-      ctx.strokeRect(14, -6.5, 6.5, 13);
-    } else if (p.weapon.id === 'scatter') {
-      ctx.fillStyle = FRACTURE_PALETTE.panelSurface;
-      ctx.fillRect(4, -8, 17, 16);
-      ctx.strokeRect(4, -8, 17, 16);
-      ctx.fillStyle = FRACTURE_PALETTE.rust;
-      ctx.fillRect(16, -6.5, 6.5, 5);
-      ctx.fillRect(16, 1.5, 6.5, 5);
-    } else if (p.weapon.id === 'tesla') {
-      ctx.fillStyle = FRACTURE_PALETTE.panelSurface;
-      ctx.fillRect(5, -5, 11, 10);
-      ctx.strokeRect(5, -5, 11, 10);
-      ctx.strokeStyle = FRACTURE_PALETTE.cyanCore;
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      ctx.moveTo(15, -4);
-      ctx.lineTo(25, -6.5);
-      ctx.moveTo(15, 4);
-      ctx.lineTo(25, 6.5);
-      ctx.stroke();
-      ctx.fillStyle = FRACTURE_PALETTE.cyanCore;
-      ctx.beginPath();
-      ctx.arc(22, 0, 3.2, 0, Math.PI * 2);
-      ctx.fill();
-    } else {
-      ctx.fillStyle = FRACTURE_PALETTE.panelSurface;
-      ctx.fillRect(5, -5, 22, 3.6);
-      ctx.strokeRect(5, -5, 22, 3.6);
-      ctx.fillRect(5, 1.4, 22, 3.6);
-      ctx.strokeRect(5, 1.4, 22, 3.6);
-      ctx.fillStyle = FRACTURE_PALETTE.amber;
-      ctx.fillRect(19, -5.2, 4, 10.4);
-    }
-
-    if (p.muzzleFlash > 0) {
-      const mGrad = ctx.createRadialGradient(28, 0, 1, 28, 0, 18);
-      mGrad.addColorStop(0, FRACTURE_PALETTE.pureWhite);
-      mGrad.addColorStop(0.4, p.weapon.id === 'rail' || p.weapon.id === 'tesla' ? FRACTURE_PALETTE.cyan : FRACTURE_PALETTE.amberHot);
-      mGrad.addColorStop(1, 'rgba(245, 158, 11, 0)');
-      ctx.fillStyle = mGrad;
-      ctx.beginPath();
-      ctx.arc(28, 0, 18, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.restore();
-
-    if (p.invulnTimer > 0 && sim.tickCount % 6 < 3) {
-      ctx.strokeStyle = FRACTURE_PALETTE.cyan;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(0, 0, p.radius + 9, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-
-    ctx.restore();
   }
 
   private drawProjectiles(ctx: CanvasRenderingContext2D, sim: FractureSimulation): void {
     ctx.lineCap = 'round';
     for (const proj of sim.projectiles) {
       if (!proj.active) continue;
+      const ang = Math.atan2(proj.vy, proj.vx);
+
       if (proj.owner === 'player') {
-        const isWarm = proj.weapon === 'mortar' || proj.weapon === 'scatter';
-        const color = isWarm ? FRACTURE_PALETTE.amber : FRACTURE_PALETTE.cyan;
-        // Per-object motion blur direccional escalado por velocidad (sin emborronar la arena)
-        if (!sim.reducedMotion) {
-          const streak = proj.weapon === 'rail' ? 0.055 : proj.weapon === 'cannon' ? 0.036 : 0.025;
-          const tailX = proj.x - proj.vx * streak;
-          const tailY = proj.y - proj.vy * streak;
+        if (proj.weapon === 'mortar') {
+          // Proyectil 2.5D parabólico con sombra en suelo
+          const prog = clamp(1 - proj.ttl / Math.max(0.01, proj.maxTtl), 0, 1);
+          const h = getBallisticHeight(prog);
+          const lift = h * (proj.submunition ? 20 : 44);
+          const scale = 1 + h * (proj.submunition ? 0.25 : 0.48);
+
           ctx.save();
-          ctx.globalAlpha = proj.weapon === 'rail' ? 0.32 : 0.24;
-          ctx.strokeStyle = isWarm ? FRACTURE_PALETTE.amberHot : FRACTURE_PALETTE.cyanCore;
-          ctx.lineWidth = proj.weapon === 'rail' ? 9 : proj.radius * 1.6;
+          ctx.fillStyle = 'rgba(11, 12, 15, 0.36)';
           ctx.beginPath();
-          ctx.moveTo(tailX, tailY);
+          ctx.ellipse(proj.x, proj.y + 3, proj.radius * (1.05 - h * 0.3), proj.radius * (0.72 - h * 0.2), 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          const py = proj.y - lift;
+          ctx.translate(proj.x, py);
+          ctx.scale(scale, scale);
+          ctx.fillStyle = proj.submunition ? FRACTURE_PALETTE.rust : FRACTURE_PALETTE.amber;
+          ctx.strokeStyle = FRACTURE_PALETTE.inkDark;
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.arc(0, 0, proj.radius, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = FRACTURE_PALETTE.amberHot;
+          ctx.beginPath();
+          ctx.arc(-proj.radius * 0.25, -proj.radius * 0.25, proj.radius * 0.45, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+          continue;
+        }
+
+        if (proj.weapon === 'rail') {
+          // Lanza de arco: estela ionizada larga + anillo de choque perpendicular
+          if (!sim.reducedMotion) {
+            const tailX = proj.x - proj.vx * 0.055;
+            const tailY = proj.y - proj.vy * 0.055;
+            ctx.save();
+            ctx.globalAlpha = 0.35;
+            ctx.strokeStyle = FRACTURE_PALETTE.cyan;
+            ctx.lineWidth = 10;
+            ctx.beginPath();
+            ctx.moveTo(tailX, tailY);
+            ctx.lineTo(proj.x, proj.y);
+            ctx.stroke();
+            ctx.restore();
+          }
+          ctx.strokeStyle = FRACTURE_PALETTE.cyan;
+          ctx.lineWidth = 5;
+          ctx.beginPath();
+          ctx.moveTo(proj.prevX, proj.prevY);
+          ctx.lineTo(proj.x, proj.y);
+          ctx.stroke();
+
+          ctx.save();
+          ctx.translate(proj.x, proj.y);
+          ctx.rotate(ang);
+          ctx.strokeStyle = FRACTURE_PALETTE.cyanCore;
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.ellipse(-6, 0, 2.5, proj.radius * 1.4, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.fillStyle = FRACTURE_PALETTE.pureWhite;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, proj.radius * 1.6, proj.radius * 0.65, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+          continue;
+        }
+
+        if (proj.weapon === 'scatter') {
+          // Escopeta: posta incandescente alargada en cuña
+          ctx.save();
+          ctx.translate(proj.x, proj.y);
+          ctx.rotate(ang);
+          ctx.fillStyle = FRACTURE_PALETTE.rust;
+          ctx.strokeStyle = FRACTURE_PALETTE.amberHot;
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(proj.radius * 1.7, 0);
+          ctx.lineTo(-proj.radius * 1.1, -proj.radius * 0.72);
+          ctx.lineTo(-proj.radius * 0.6, 0);
+          ctx.lineTo(-proj.radius * 1.1, proj.radius * 0.72);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+          continue;
+        }
+
+        // Cañón rotativo (con énfasis visual en cada 3er tiro finisher)
+        const isFinisher = proj.radius > 4.8;
+        if (!sim.reducedMotion) {
+          ctx.save();
+          ctx.globalAlpha = isFinisher ? 0.36 : 0.24;
+          ctx.strokeStyle = isFinisher ? FRACTURE_PALETTE.amberHot : FRACTURE_PALETTE.cyanCore;
+          ctx.lineWidth = proj.radius * 1.7;
+          ctx.beginPath();
+          ctx.moveTo(proj.x - proj.vx * 0.036, proj.y - proj.vy * 0.036);
           ctx.lineTo(proj.x, proj.y);
           ctx.stroke();
           ctx.restore();
         }
-
-        ctx.strokeStyle = color;
-        ctx.lineWidth = proj.weapon === 'rail' ? 5 : 3;
+        ctx.strokeStyle = isFinisher ? FRACTURE_PALETTE.amber : FRACTURE_PALETTE.cyan;
+        ctx.lineWidth = isFinisher ? 3.8 : 3;
         ctx.beginPath();
         ctx.moveTo(proj.prevX, proj.prevY);
         ctx.lineTo(proj.x, proj.y);
         ctx.stroke();
 
-        ctx.fillStyle = isWarm ? FRACTURE_PALETTE.amberHot : FRACTURE_PALETTE.cyanCore;
+        ctx.fillStyle = isFinisher ? FRACTURE_PALETTE.amberHot : FRACTURE_PALETTE.cyanCore;
         ctx.beginPath();
         ctx.arc(proj.x, proj.y, proj.radius, 0, Math.PI * 2);
         ctx.fill();
+      } else if (proj.weapon === 'enemy_mortar') {
+        // Bomba enemiga parabólica 2.5D con sombra conectada al suelo
+        const prog = clamp(1 - proj.ttl / Math.max(0.01, proj.maxTtl), 0, 1);
+        const h = getBallisticHeight(prog);
+        const lift = h * 58;
+        const scale = 1 + h * 0.52;
+
+        ctx.save();
+        ctx.fillStyle = 'rgba(11, 12, 15, 0.42)';
+        ctx.beginPath();
+        ctx.ellipse(proj.x, proj.y + 4, proj.radius * (1.2 - h * 0.35), proj.radius * (0.8 - h * 0.25), 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.translate(proj.x, proj.y - lift);
+        ctx.scale(scale, scale);
+        ctx.fillStyle = FRACTURE_PALETTE.enemyHeavy;
+        ctx.strokeStyle = FRACTURE_PALETTE.amberHot;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, proj.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = FRACTURE_PALETTE.threatPulse;
+        ctx.beginPath();
+        ctx.arc(0, 0, proj.radius * 0.42, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
       } else {
+        // Dardo hostil afilado
         if (!sim.reducedMotion) {
           ctx.save();
           ctx.globalAlpha = 0.28;
@@ -1966,13 +1825,21 @@ export class FractureCanvasRenderer {
           ctx.stroke();
           ctx.restore();
         }
+        ctx.save();
+        ctx.translate(proj.x, proj.y);
+        ctx.rotate(ang);
         ctx.fillStyle = FRACTURE_PALETTE.rust;
         ctx.strokeStyle = FRACTURE_PALETTE.amberHot;
-        ctx.lineWidth = 2;
+        ctx.lineWidth = 1.6;
         ctx.beginPath();
-        ctx.arc(proj.x, proj.y, proj.radius, 0, Math.PI * 2);
+        ctx.moveTo(proj.radius * 1.5, 0);
+        ctx.lineTo(-proj.radius, -proj.radius * 0.85);
+        ctx.lineTo(-proj.radius * 0.55, 0);
+        ctx.lineTo(-proj.radius, proj.radius * 0.85);
+        ctx.closePath();
         ctx.fill();
         ctx.stroke();
+        ctx.restore();
       }
     }
   }
@@ -2230,21 +2097,51 @@ export class FractureCanvasRenderer {
       ctx.fillRect(mx + m.x * sx - 1, my + m.y * sy - 1, 2, 2);
     }
 
-    // Enemigos
-    ctx.fillStyle = FRACTURE_PALETTE.amber;
+    // Enemigos diferenciados por rol
     for (const e of sim.enemies) {
-      ctx.beginPath();
-      ctx.arc(mx + e.x * sx, my + e.y * sy, e.role === 'shield' ? 2.6 : 2, 0, Math.PI * 2);
-      ctx.fill();
+      const ex = mx + e.x * sx;
+      const ey = my + e.y * sy;
+      ctx.fillStyle = e.role === 'shield' ? FRACTURE_PALETTE.cyan : FRACTURE_PALETTE.amber;
+      if (e.role === 'turret') {
+        ctx.fillRect(ex - 2, ey - 2, 4, 4);
+      } else if (e.role === 'artillery') {
+        ctx.beginPath();
+        ctx.moveTo(ex, ey - 2.6);
+        ctx.lineTo(ex + 2.6, ey);
+        ctx.lineTo(ex, ey + 2.6);
+        ctx.lineTo(ex - 2.6, ey);
+        ctx.closePath();
+        ctx.fill();
+      } else if (e.role === 'shield') {
+        ctx.strokeStyle = FRACTURE_PALETTE.cyanCore;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(ex, ey, 2.8, e.angle - 0.9, e.angle + 0.9);
+        ctx.stroke();
+      } else {
+        ctx.beginPath();
+        ctx.arc(ex, ey, e.role === 'rammer' ? 2.4 : 1.9, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
-    // Jefe
+    // Jefe con anillo pulsante
     if (sim.boss) {
+      const bx = mx + sim.boss.x * sx;
+      const by = my + sim.boss.y * sy;
+      if (!sim.reducedMotion) {
+        const ringR = 5.5 + Math.sin(sim.tickCount * 0.25) * 1.4;
+        ctx.strokeStyle = sim.boss.kind === 'voltaic_guardian' ? FRACTURE_PALETTE.cyan : FRACTURE_PALETTE.amberHot;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(bx, by, ringR, 0, Math.PI * 2);
+        ctx.stroke();
+      }
       ctx.fillStyle = sim.boss.kind === 'voltaic_guardian' ? FRACTURE_PALETTE.cyanCore : FRACTURE_UI_TOKENS.error;
       ctx.strokeStyle = FRACTURE_UI_TOKENS.bg;
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.arc(mx + sim.boss.x * sx, my + sim.boss.y * sy, 4.2, 0, Math.PI * 2);
+      ctx.arc(bx, by, 4.2, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     }
@@ -2257,19 +2154,40 @@ export class FractureCanvasRenderer {
     ctx.restore();
   }
 
-  private drawCrosshair(ctx: CanvasRenderingContext2D, wx: number, wy: number, weaponId: string): void {
+  private drawCrosshair(ctx: CanvasRenderingContext2D, sim: FractureSimulation, wx: number, wy: number): void {
+    const p = sim.player;
+    const weaponId = p.weapon.id;
+    const cooldownRatio = p.weapon.cooldown > 0 ? clamp(p.fireCooldown / p.weapon.cooldown, 0, 1) : 0;
+    const recoilBloom = Math.max(this.playerVisual.centerRecoil, this.playerVisual.leftRecoil, this.playerVisual.rightRecoil) * 4.5;
+    const isScatterWide = weaponId === 'scatter' && sim.getScatterCycle() % 2 === 1;
+    const baseR =
+      (weaponId === 'mortar' ? 14 : weaponId === 'scatter' ? (isScatterWide ? 16 : 11) : weaponId === 'tesla' ? 11 : 10) +
+      recoilBloom;
+
     ctx.save();
     ctx.translate(wx, wy);
-    ctx.strokeStyle = weaponId === 'mortar' || weaponId === 'scatter' ? FRACTURE_UI_TOKENS.warning : FRACTURE_UI_TOKENS.text;
+    ctx.strokeStyle = sim.driftBonusActive
+      ? FRACTURE_PALETTE.cyanCore
+      : weaponId === 'mortar' || weaponId === 'scatter'
+        ? FRACTURE_UI_TOKENS.warning
+        : FRACTURE_UI_TOKENS.text;
     ctx.lineWidth = 1.6;
-    const r = weaponId === 'mortar' ? 14 : weaponId === 'scatter' ? 13 : weaponId === 'tesla' ? 11 : 10;
     ctx.beginPath();
-    ctx.arc(0, 0, r, 0, Math.PI * 2);
-    ctx.moveTo(-r - 5, 0); ctx.lineTo(-r + 3, 0);
-    ctx.moveTo(r - 3, 0); ctx.lineTo(r + 5, 0);
-    ctx.moveTo(0, -r - 5); ctx.lineTo(0, -r + 3);
-    ctx.moveTo(0, r - 3); ctx.lineTo(0, r + 5);
+    ctx.arc(0, 0, baseR, 0, Math.PI * 2);
+    ctx.moveTo(-baseR - 5, 0); ctx.lineTo(-baseR + 3, 0);
+    ctx.moveTo(baseR - 3, 0); ctx.lineTo(baseR + 5, 0);
+    ctx.moveTo(0, -baseR - 5); ctx.lineTo(0, -baseR + 3);
+    ctx.moveTo(0, baseR - 3); ctx.lineTo(0, baseR + 5);
     ctx.stroke();
+
+    // Arco de recarga en el retículo para armas lentas
+    if (cooldownRatio > 0.02 && weaponId !== 'cannon') {
+      ctx.strokeStyle = weaponId === 'rail' || weaponId === 'tesla' ? FRACTURE_PALETTE.cyan : FRACTURE_PALETTE.amberHot;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, baseR + 4, -Math.PI * 0.5, -Math.PI * 0.5 + (1 - cooldownRatio) * Math.PI * 2);
+      ctx.stroke();
+    }
     ctx.restore();
   }
 

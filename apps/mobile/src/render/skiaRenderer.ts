@@ -13,6 +13,7 @@ import {
 import {
   ARENA_HEIGHT,
   ARENA_WIDTH,
+  DEFAULT_SHIELD_ARC,
   FRACTURE_PALETTE,
   FRACTURE_UI_TOKENS,
   SUN_DIR_X,
@@ -26,7 +27,11 @@ import {
   getChassisSilhouettePoints,
   getEnemySilhouettePoints,
   getRegularPolygonPoints,
+  getShieldHalfArc,
+  getSlagSecondLaserOffset,
+  getTurretTelegraphOffsets,
   hashSeedToUint32,
+  raycastObstacles,
   sampleArcPoints,
   type BiomeConfig,
   type ChassisId,
@@ -386,8 +391,7 @@ export class FractureSkiaRenderer {
 
     // Charcos deterministas (aceite / refrigerante / escoria / salmuera)
     this.cachedPuddles = [];
-    const primaryKind: BakedPuddle['kind'] =
-      sim.biomeId === 'foundry' ? 'slag' : sim.biomeId === 'salt_flats' ? 'brine' : 'oil';
+    const primaryKind: BakedPuddle['kind'] = biome.primaryPuddleKind;
     for (let i = 0; i < 5; i++) {
       const px = 180 + rand() * (ARENA_WIDTH - 360);
       const py = 160 + rand() * (ARENA_HEIGHT - 320);
@@ -1556,7 +1560,7 @@ export class FractureSkiaRenderer {
       const pulse = sim.reducedMotion ? 0.9 : 0.45 + 0.5 * Math.sin(sim.tickCount * 0.45 + e.id);
       const scaleBoost = sim.reducedMotion ? 1.12 : 1.08 + progress * 0.12 + pulse * 0.04;
       canvas.scale(scaleBoost, scaleBoost);
-      const silPath = Skia.Path.Polygon(getEnemySilhouettePoints(e.role, e.radius, e.shieldArc ?? 1.25), true);
+      const silPath = Skia.Path.Polygon(getEnemySilhouettePoints(e.role, e.radius, e.shieldArc ?? DEFAULT_SHIELD_ARC), true);
       canvas.drawPath(
         silPath,
         this.setStroke(progress > 0.65 ? FRACTURE_PALETTE.threatPulse : FRACTURE_PALETTE.amberHot, 2.4, pulse),
@@ -1603,12 +1607,13 @@ export class FractureSkiaRenderer {
       } else if (e.role === 'turret') {
         const patternCount = sim.wave >= 3 ? 3 : sim.wave >= 2 ? 2 : 1;
         const pat = (e.patternIndex ?? 0) % patternCount;
-        const offsets = pat === 1 ? [-0.22, 0, 0.22] : pat === 2 ? [-0.035, 0.035] : [0];
+        const offsets = getTurretTelegraphOffsets(pat, sim.wave);
         const locked = Boolean(e.lockOn);
         for (const off of offsets) {
           const ang = e.telegraphAngle + off;
-          const ex = e.x + Math.cos(ang) * 740;
-          const ey = e.y + Math.sin(ang) * 740;
+          const ray = raycastObstacles(e.x, e.y, ang, 740, sim.obstacles, 0);
+          const ex = ray.x;
+          const ey = ray.y;
           canvas.drawLine(
             e.x,
             e.y,
@@ -1639,19 +1644,21 @@ export class FractureSkiaRenderer {
           }
         }
       } else if (e.role === 'rammer') {
+        const ray = raycastObstacles(e.x, e.y, e.telegraphAngle, 350, sim.obstacles, 0);
+        const len = ray.dist;
         canvas.save();
         canvas.translate(e.x, e.y);
         canvas.rotate(e.telegraphAngle * RAD_TO_DEG, 0, 0);
         canvas.drawRect(
-          Skia.XYWHRect(0, -e.radius, 350, e.radius * 2),
-          this.setLinearFill({ x: 0, y: 0 }, { x: 350, y: 0 }, ['rgba(234, 88, 12, 0.28)', 'rgba(245, 158, 11, 0.04)']),
+          Skia.XYWHRect(0, -e.radius, len, e.radius * 2),
+          this.setLinearFill({ x: 0, y: 0 }, { x: len, y: 0 }, ['rgba(234, 88, 12, 0.28)', 'rgba(245, 158, 11, 0.04)']),
         );
-        canvas.drawLine(0, -e.radius, 350, -e.radius, this.setStroke(FRACTURE_PALETTE.amber, 2));
-        canvas.drawLine(0, e.radius, 350, e.radius, this.setStroke(FRACTURE_PALETTE.amber, 2));
+        canvas.drawLine(0, -e.radius, len, -e.radius, this.setStroke(FRACTURE_PALETTE.amber, 2));
+        canvas.drawLine(0, e.radius, len, e.radius, this.setStroke(FRACTURE_PALETTE.amber, 2));
         const scroll = sim.reducedMotion ? 0 : (sim.tickCount * 4.2) % 72;
         for (let k = -1; k < 5; k++) {
           const ox = scroll + k * 72;
-          if (ox < 18 || ox > 335) continue;
+          if (ox < 18 || ox > len - 15) continue;
           canvas.drawPath(
             Skia.Path.Polygon(
               [
@@ -1708,7 +1715,7 @@ export class FractureSkiaRenderer {
         canvas.save();
         canvas.translate(e.x, e.y);
         canvas.rotate(e.telegraphAngle * RAD_TO_DEG, 0, 0);
-        const arc = (e.shieldArc ?? 1.25) * 0.5;
+        const arc = getShieldHalfArc(e.shieldArc ?? DEFAULT_SHIELD_ARC);
         const isLunge = e.aiAttackKind === 'lunge';
         this.drawArcStroke(
           canvas,
@@ -2203,7 +2210,7 @@ export class FractureSkiaRenderer {
       }
       canvas.restore();
     } else if (e.role === 'shield') {
-      const halfArc = (e.shieldArc ?? 1.25) * 0.5;
+      const halfArc = getShieldHalfArc(e.shieldArc ?? DEFAULT_SHIELD_ARC);
       const bracing = e.state === 'telegraph';
       canvas.drawRect(Skia.XYWHRect(-r * 0.96, -r * 0.92, r * 1.5, 6), this.setFill(FRACTURE_PALETTE.treadBase));
       canvas.drawRect(Skia.XYWHRect(-r * 0.96, r * 0.92 - 6, r * 1.5, 6), this.setFill(FRACTURE_PALETTE.treadBase));
@@ -2419,7 +2426,8 @@ export class FractureSkiaRenderer {
     const isSlag = b.kind === 'slag_sovereign';
     const sides = getBossSides(b.kind);
     const accent = isVoltaic ? FRACTURE_PALETTE.cyan : FRACTURE_PALETTE.amber;
-    const beamOffsets = isSlag ? [0, Math.PI] : [0];
+    const rage = clamp(1 - b.hp / Math.max(1, b.maxHp), 0, 1);
+    const beamOffsets = isSlag ? [0, getSlagSecondLaserOffset(rage)] : [0];
 
     this.drawDynamicShadowAndAO(canvas, b.x, b.y, b.radius * 1.12, 22);
 
@@ -2440,29 +2448,31 @@ export class FractureSkiaRenderer {
       canvas.restore();
     }
 
-    // Anillo expansivo
+    // Anillo expansivo (duración 0.78s sincronizada con simulation.ts)
     if (b.state === 'shock_ring') {
-      const prog = Math.max(0, 1 - b.stateTimer / 0.85);
+      const prog = clamp(1 - b.stateTimer / 0.78, 0, 1);
+      this.drawDashedCircle(canvas, b.x, b.y, 280, isVoltaic ? FRACTURE_PALETTE.cyan : FRACTURE_PALETTE.rust, 2, [12, 8]);
       this.drawDashedCircle(
         canvas,
         b.x,
         b.y,
-        70 + prog * 310,
+        70 + prog * 210,
         isVoltaic ? FRACTURE_PALETTE.cyanCore : FRACTURE_PALETTE.amberHot,
         5,
         [16, 10],
       );
     }
 
-    // Telegrafiado o haz láser (doble en Soberano de Escoria Mk-V)
+    // Telegrafiado o haz láser (doble en Soberano de Escoria Mk-V, recortado contra obstáculos)
     if (b.state === 'telegraph_laser') {
       for (const off of beamOffsets) {
         const ang = b.laserAngle + off;
+        const ray = raycastObstacles(b.x, b.y, ang, 960, sim.obstacles, 0);
         canvas.drawLine(
           b.x,
           b.y,
-          b.x + Math.cos(ang) * 960,
-          b.y + Math.sin(ang) * 960,
+          ray.x,
+          ray.y,
           this.setDashedStroke(isVoltaic ? FRACTURE_PALETTE.cyan : b.phase === 3 ? FRACTURE_PALETTE.amberHot : FRACTURE_PALETTE.amber, 3, [18, 12]),
         );
         this.stroke.setPathEffect(null);
@@ -2472,8 +2482,9 @@ export class FractureSkiaRenderer {
     } else if (b.state === 'laser') {
       for (const off of beamOffsets) {
         const ang = b.laserAngle + off;
-        const ex = b.x + Math.cos(ang) * 960;
-        const ey = b.y + Math.sin(ang) * 960;
+        const ray = raycastObstacles(b.x, b.y, ang, 960, sim.obstacles, 0);
+        const ex = ray.x;
+        const ey = ray.y;
         canvas.drawLine(b.x, b.y, ex, ey, this.setStroke(isVoltaic ? FRACTURE_PALETTE.cyan : b.phase === 3 ? FRACTURE_PALETTE.rust : FRACTURE_PALETTE.amber, 34, 0.4));
         canvas.drawLine(b.x, b.y, ex, ey, this.setStroke(isVoltaic ? FRACTURE_PALETTE.cyan : b.phase === 3 ? FRACTURE_PALETTE.rust : FRACTURE_PALETTE.amber, 18));
         canvas.drawLine(b.x, b.y, ex, ey, this.setStroke(isVoltaic ? FRACTURE_PALETTE.cyanCore : FRACTURE_PALETTE.amberHot, 7));

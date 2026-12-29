@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Copy, Link2, Play, RefreshCw, Trash2, Upload } from 'lucide-react';
+import { drawVehiclePreview, drawWeaponPreview } from '../fracture/playerRenderer';
 import {
   SUPPORTED_LOCALES,
   getLocalizedChassis,
@@ -49,47 +50,67 @@ interface GarageViewProps {
   onStartTutorial: () => void;
 }
 
-function ChassisBlueprint({ id, active }: { id: ChassisId; active: boolean }) {
-  const accent = active ? '#FF633D' : '#F4F3EF';
+function VehiclePreviewCanvas({
+  chassisId,
+  weaponId,
+  active,
+}: {
+  chassisId: ChassisId;
+  weaponId: WeaponId;
+  active: boolean;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const dpr = Math.min(2, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
+    const w = 112;
+    const h = 64;
+    canvas.width = w * dpr;
+    canvas.height = h * dpr;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.save();
+    ctx.scale(dpr, dpr);
+    drawVehiclePreview(ctx, chassisId, weaponId, w, h, active);
+    ctx.restore();
+  }, [chassisId, weaponId, active]);
+
   return (
-    <svg viewBox="0 0 120 72" className="w-28 h-16 shrink-0" aria-hidden="true">
-      <rect x="0" y="0" width="120" height="72" fill="#0B0C0F" />
-      <line x1="0" y1="36" x2="120" y2="36" stroke="#2E323C" strokeWidth="1" strokeDasharray="3 3" />
-      <line x1="60" y1="0" x2="60" y2="72" stroke="#2E323C" strokeWidth="1" strokeDasharray="3 3" />
-      {id === 'interceptor' && (
-        <g transform="translate(60,36)">
-          <rect x="-24" y="-17" width="12" height="5" fill="#454A58" />
-          <rect x="-24" y="12" width="12" height="5" fill="#454A58" />
-          <rect x="12" y="-16" width="11" height="5" fill="#454A58" />
-          <rect x="12" y="11" width="11" height="5" fill="#454A58" />
-          <polygon points="34,-7 34,7 16,14 -26,13 -28,-13 16,-14" fill="#22252D" stroke="#9296A1" strokeWidth="1.4" />
-          <rect x="-20" y="-3" width="44" height="6" fill={accent} />
-          <circle cx="-2" cy="0" r="7" fill="#17191F" stroke="#F4F3EF" strokeWidth="1.4" />
-        </g>
-      )}
-      {id === 'siege' && (
-        <g transform="translate(60,36)">
-          <rect x="-28" y="-21" width="16" height="7" fill="#454A58" />
-          <rect x="-28" y="14" width="16" height="7" fill="#454A58" />
-          <rect x="10" y="-21" width="16" height="7" fill="#454A58" />
-          <rect x="10" y="14" width="16" height="7" fill="#454A58" />
-          <polygon points="32,-12 32,12 18,17 -28,16 -28,-16 18,-17" fill="#22252D" stroke="#E8C15D" strokeWidth="1.4" />
-          <rect x="-22" y="-4" width="46" height="8" fill={accent} />
-          <rect x="-10" y="-9" width="20" height="18" fill="#17191F" stroke="#F4F3EF" strokeWidth="1.4" />
-        </g>
-      )}
-      {id === 'harpoon' && (
-        <g transform="translate(60,36)">
-          <rect x="-25" y="-18" width="13" height="6" fill="#454A58" />
-          <rect x="-25" y="12" width="13" height="6" fill="#454A58" />
-          <rect x="11" y="-17" width="12" height="6" fill="#454A58" />
-          <rect x="11" y="11" width="12" height="6" fill="#454A58" />
-          <polygon points="36,0 16,15 -26,14 -22,0 -26,-14 16,-15" fill="#22252D" stroke="#9296A1" strokeWidth="1.4" />
-          <rect x="-18" y="-3" width="40" height="6" fill={accent} />
-          <circle cx="0" cy="0" r="8" fill="#17191F" stroke="#F4F3EF" strokeWidth="1.4" />
-        </g>
-      )}
-    </svg>
+    <canvas
+      ref={canvasRef}
+      style={{ width: 112, height: 64 }}
+      className="w-28 h-16 shrink-0 border border-[#2E323C]"
+      aria-hidden="true"
+    />
+  );
+}
+
+function WeaponPreviewCanvas({ weaponId, active }: { weaponId: WeaponId; active: boolean }) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const dpr = Math.min(2, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
+    const w = 72;
+    const h = 40;
+    canvas.width = w * dpr;
+    canvas.height = h * dpr;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.save();
+    ctx.scale(dpr, dpr);
+    drawWeaponPreview(ctx, weaponId, w, h, active);
+    ctx.restore();
+  }, [weaponId, active]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      style={{ width: 72, height: 40 }}
+      className="w-[72px] h-10 shrink-0"
+      aria-hidden="true"
+    />
   );
 }
 
@@ -197,7 +218,7 @@ export function GarageView({
                       </div>
                       <h3 className="font-display text-2xl font-bold text-[#F4F3EF]">{loc.name}</h3>
                     </div>
-                    <ChassisBlueprint id={c.id} active={active} />
+                    <VehiclePreviewCanvas chassisId={c.id} weaponId={selectedWeapon} active={active} />
                   </div>
                   <p className="text-xs text-[#9296A1] leading-relaxed">{loc.description}</p>
                   <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 pt-3 border-t border-[#2E323C]">
@@ -233,16 +254,19 @@ export function GarageView({
                       : 'bg-transparent border-l-2 border-l-transparent hover:bg-[#17191F]'
                   }`}
                 >
-                  <div className="md:col-span-4 space-y-0.5">
-                    <div className="flex items-baseline gap-2.5">
-                      <h3 className="font-display text-xl font-bold text-[#F4F3EF]">{loc.name}</h3>
-                      {active && (
-                        <span className="text-xs font-mono-tabular font-bold text-[#FF633D]">
-                          {messages.garage.activeFem}
-                        </span>
-                      )}
+                  <div className="md:col-span-4 flex items-center gap-3">
+                    <WeaponPreviewCanvas weaponId={w.id} active={active} />
+                    <div className="space-y-0.5 min-w-0">
+                      <div className="flex items-baseline gap-2.5">
+                        <h3 className="font-display text-xl font-bold text-[#F4F3EF]">{loc.name}</h3>
+                        {active && (
+                          <span className="text-xs font-mono-tabular font-bold text-[#FF633D]">
+                            {messages.garage.activeFem}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs text-[#E8C15D]">{loc.role}</div>
                     </div>
-                    <div className="text-xs text-[#E8C15D]">{loc.role}</div>
                   </div>
                   <p className="md:col-span-5 text-xs text-[#9296A1] leading-relaxed">
                     {loc.description}

@@ -18,6 +18,14 @@ import {
 } from '@arcadekernel/gameplay-kit';
 import { getBiomeForSector, type BiomeId } from './biomes';
 import {
+  DEFAULT_SHIELD_ARC,
+  getShieldHalfArc,
+  getSlagSecondLaserOffset,
+  getTurretPatternOffsets,
+  intersectSegmentRectT,
+  raycastObstacles,
+} from './geometry';
+import {
   formatText,
   getLocalizedBiome,
   getLocalizedBossName,
@@ -733,6 +741,14 @@ export class FractureSimulation {
     this.lastEventTimer = 2.4;
   }
 
+  public getCannonShotCount(): number {
+    return this.cannonShotCount;
+  }
+
+  public getScatterCycle(): number {
+    return this.scatterCycle;
+  }
+
   public hasModule(id: SectorModuleId): boolean {
     return this.activeModules.some((m) => m.id === id);
   }
@@ -1165,7 +1181,7 @@ export class FractureSimulation {
       targetY: this.player.y,
       hitFlash: 0,
       scoreValue: scoreMap[role],
-      shieldArc: role === 'shield' ? 1.08 : undefined,
+      shieldArc: role === 'shield' ? DEFAULT_SHIELD_ARC : undefined,
       dodgeCooldown: this.gameplayRng.range(0.25, 0.7),
       patternIndex:
         role === 'turret'
@@ -1968,11 +1984,11 @@ export class FractureSimulation {
               proj.active = false;
               break;
             }
-            // Escudo de choque: bloquea impactos frontales sin perforación
+            // Escudo de choque: bloquea impactos frontales sin perforación usando el semiángulo unificado
             if (e.role === 'shield' && e.shieldArc && proj.weapon !== 'rail' && proj.pierceLeft <= 0) {
               const incomingAngle = Math.atan2(proj.y - e.y, proj.x - e.x);
               const diff = Math.abs(normalizeAngle(incomingAngle - e.angle));
-              if (diff <= e.shieldArc) {
+              if (diff <= getShieldHalfArc(e.shieldArc)) {
                 this.spawnImpactSparks(proj.x, proj.y, FRACTURE_PALETTE.cyanCore, 5);
                 this.addFloatingText(e.x, e.y - e.radius - 10, getMessages().sim.blocked, FRACTURE_PALETTE.trimSteel);
                 this.emit({ type: 'shieldDeflect', x: proj.x, y: proj.y });
@@ -2056,34 +2072,7 @@ export class FractureSimulation {
     rect: FractureObstacle,
     pad = 0,
   ): boolean {
-    const minX = rect.x - pad;
-    const maxX = rect.x + rect.w + pad;
-    const minY = rect.y - pad;
-    const maxY = rect.y + rect.h + pad;
-    const dx = x2 - x1;
-    const dy = y2 - y1;
-    let t0 = 0;
-    let t1 = 1;
-
-    const clip = (p: number, q: number): boolean => {
-      if (Math.abs(p) < 1e-8) return q >= 0;
-      const r = q / p;
-      if (p < 0) {
-        if (r > t1) return false;
-        if (r > t0) t0 = r;
-      } else {
-        if (r < t0) return false;
-        if (r < t1) t1 = r;
-      }
-      return true;
-    };
-
-    return (
-      clip(-dx, x1 - minX) &&
-      clip(dx, maxX - x1) &&
-      clip(-dy, y1 - minY) &&
-      clip(dy, maxY - y1)
-    );
+    return intersectSegmentRectT(x1, y1, x2, y2, rect, pad) !== null;
   }
 
   private hasLineOfSight(x1: number, y1: number, x2: number, y2: number, pad = 2): boolean {
@@ -2449,12 +2438,7 @@ export class FractureSimulation {
             e.state = 'attack';
             e.stateTimer = 0.25;
             e.lockOn = false;
-            const offsets =
-              curPattern === 1
-                ? [-0.22, -0.11, 0, 0.11, 0.22]
-                : curPattern === 2
-                  ? [-0.035, 0.035]
-                  : [-0.06, 0, 0.06];
+            const offsets = getTurretPatternOffsets(curPattern, this.wave);
             for (const off of offsets) {
               const a = e.telegraphAngle + off;
               this.spawnProjectile({
@@ -3325,23 +3309,16 @@ export class FractureSimulation {
         }
       }
 
-      // Anillo de choque térmico exclusivo del Soberano de Escoria Mk-V
+      // Anillo de choque térmico exclusivo del Soberano de Escoria Mk-V (con telegrafiado previo)
       if (b.kind === 'slag_sovereign') {
         b.ringTimer -= dt;
-        if (b.ringTimer <= 0) {
+        if (
+          b.ringTimer <= 0 &&
+          (b.state === 'idle' || b.state === 'barrage' || b.state === 'overdrive')
+        ) {
           b.ringTimer = 4.9 - rage * 1.8;
-          this.blastRings.push({
-            x: b.x,
-            y: b.y,
-            radius: b.radius,
-            maxRadius: 290,
-            life: 0.65,
-            maxLife: 0.65,
-            color: FRACTURE_PALETTE.rust,
-          });
-          if (Math.hypot(p.x - b.x, p.y - b.y) < 280) {
-            this.damagePlayer(14);
-          }
+          b.state = 'shock_ring';
+          b.stateTimer = 0.78;
           this.emit({ type: 'enemyTelegraph', role: 'artillery', x: b.x, y: b.y });
         }
       }
@@ -3408,19 +3385,35 @@ export class FractureSimulation {
           b.stateTimer = 1.38 - rage * 0.34;
           if (!this.reducedMotion) this.camera.shake = Math.max(this.camera.shake, 5);
         }
+      } else if (b.state === 'shock_ring') {
+        if (b.stateTimer <= 0) {
+          this.blastRings.push({
+            x: b.x,
+            y: b.y,
+            radius: b.radius,
+            maxRadius: 290,
+            life: 0.65,
+            maxLife: 0.65,
+            color: FRACTURE_PALETTE.rust,
+          });
+          if (Math.hypot(p.x - b.x, p.y - b.y) < 280) {
+            this.damagePlayer(14);
+          }
+          this.emit({ type: 'barrelExploded', x: b.x, y: b.y });
+          b.state = b.phase === 2 ? 'barrage' : b.phase === 3 ? 'overdrive' : 'idle';
+          b.stateTimer = 1.15 - rage * 0.45;
+        }
       } else if (b.state === 'laser') {
         const sweepSpeed = 0.88 + rage * 0.52;
         b.laserAngle += b.laserSweepDir * sweepSpeed * dt;
         const beamLen = 960;
-        const ex = b.x + Math.cos(b.laserAngle) * beamLen;
-        const ey = b.y + Math.sin(b.laserAngle) * beamLen;
-        let hitBeam = pointToSegmentDist(p.x, p.y, b.x, b.y, ex, ey) < p.radius + 11;
-        // Soberano de Escoria Mk-V barre con un segundo láser opuesto en ángulo
+        const hit1 = raycastObstacles(b.x, b.y, b.laserAngle, beamLen, this.obstacles, 0);
+        let hitBeam = pointToSegmentDist(p.x, p.y, b.x, b.y, hit1.x, hit1.y) < p.radius + 11;
+        // Soberano de Escoria Mk-V barre con un segundo láser en ángulo sincronizado
         if (b.kind === 'slag_sovereign') {
-          const secondAng = b.laserAngle + (1.15 - rage * 0.35);
-          const ex2 = b.x + Math.cos(secondAng) * beamLen;
-          const ey2 = b.y + Math.sin(secondAng) * beamLen;
-          if (pointToSegmentDist(p.x, p.y, b.x, b.y, ex2, ey2) < p.radius + 11) hitBeam = true;
+          const secondAng = b.laserAngle + getSlagSecondLaserOffset(rage);
+          const hit2 = raycastObstacles(b.x, b.y, secondAng, beamLen, this.obstacles, 0);
+          if (pointToSegmentDist(p.x, p.y, b.x, b.y, hit2.x, hit2.y) < p.radius + 11) hitBeam = true;
         }
         if (hitBeam) {
           this.damagePlayer(Math.round(15 + rage * 5));
