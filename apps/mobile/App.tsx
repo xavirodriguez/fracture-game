@@ -20,34 +20,41 @@ import {
   FractureLoopCoordinator,
   FractureReplaySession,
   FractureSimulation,
+  SUPPORTED_LOCALES,
   buildSeedShareUrl,
   createEmptyInput,
   createEmptyTouchState,
   createReplayPlayer,
   deleteSavedReplayAsync,
   encodeReplayCode,
+  formatText,
   fuseControlInput,
   generateRandomSeed,
+  getMessages,
   importReplayCode,
   loadProgressAsync,
   loadSavedReplaysAsync,
   mapEventToHaptic,
   reduceProgressForEvent,
   resetTouchState,
+  sanitizeLocale,
   sanitizeSeed,
   saveProgressAsync,
   saveReplayEntryAsync,
+  setCurrentLocale,
   type AppView,
   type ChassisId,
   type ExpeditionMode,
   type FractureHudSnapshot,
   type FractureInput,
+  type FractureLocale,
   type FractureStoredProgress,
   type ReplayPlaybackBinding,
   type SavedReplayEntry,
   type TouchControlState,
   type WeaponId,
 } from './src/fractureCore';
+import { MobileI18nProvider } from './src/i18n';
 import { FractureSkiaRenderer } from './src/render/skiaRenderer';
 import { ContractsScreen } from './src/screens/ContractsScreen';
 import { GarageScreen } from './src/screens/GarageScreen';
@@ -55,12 +62,7 @@ import { GuideScreen } from './src/screens/GuideScreen';
 import { PlayScreen } from './src/screens/PlayScreen';
 import { MOBILE_COLORS } from './src/theme';
 
-const NAV_TABS: Array<{ id: AppView; label: string }> = [
-  { id: 'play', label: 'Jugar' },
-  { id: 'garage', label: 'Garaje' },
-  { id: 'contracts', label: 'Core' },
-  { id: 'guide', label: 'Guía' },
-];
+const NAV_TAB_IDS: AppView[] = ['play', 'garage', 'contracts', 'guide'];
 
 function FractureMobileApp() {
   const insets = useSafeAreaInsets();
@@ -87,6 +89,10 @@ function FractureMobileApp() {
   const activeGhostRef = useRef<SavedReplayEntry | null>(null);
   const progressRef = useRef<FractureStoredProgress>(DEFAULT_PROGRESS);
   progressRef.current = progress;
+  const activeLocale = sanitizeLocale(progress.locale);
+  const localeRef = useRef<FractureLocale>(activeLocale);
+  localeRef.current = activeLocale;
+  setCurrentLocale(activeLocale);
 
   const touchStateRef = useRef<TouchControlState>(createEmptyTouchState());
   const inputRef = useRef<FractureInput>(createEmptyInput());
@@ -130,6 +136,7 @@ function FractureMobileApp() {
     const sim = simRef.current!;
     const unsub = sim.subscribe((event) => {
       audioRef.current?.handleEvent(event);
+      rendererRef.current?.notifyEvent(event);
       const haptic = mapEventToHaptic(event);
       if (haptic) {
         runtime.haptics.trigger(haptic);
@@ -158,6 +165,9 @@ function FractureMobileApp() {
       if (cancelled) return;
 
       const resolvedSeed = deepSeed ? sanitizeSeed(deepSeed) : loadedProgress.lastSeed;
+      const loadedLocale = sanitizeLocale(loadedProgress.locale);
+      localeRef.current = loadedLocale;
+      setCurrentLocale(loadedLocale);
       setProgress(loadedProgress);
       progressRef.current = loadedProgress;
       setSavedReplays(loadedReplays);
@@ -333,13 +343,28 @@ function FractureMobileApp() {
     setHud(simRef.current!.getHudSnapshot());
   }, [persistProgress]);
 
+  const handleChangeLocale = useCallback(
+    (nextLocale: FractureLocale) => {
+      const safe = sanitizeLocale(nextLocale);
+      localeRef.current = safe;
+      setCurrentLocale(safe);
+      persistProgress((prev) => ({ ...prev, locale: safe }));
+      setStatusMessage(null);
+      if (simRef.current) {
+        setHud(simRef.current.getHudSnapshot());
+      }
+    },
+    [persistProgress],
+  );
+
   const handleSaveReplay = useCallback(async () => {
+    const m = getMessages(localeRef.current).replay;
     const sim = simRef.current!;
     const compiled = replaySessionRef.current.compileAndVerify(sim);
     if (!compiled || !compiled.result.verified) {
       setStatusMessage({
         ok: false,
-        text: 'No se pudo verificar el replay determinista de esta partida.',
+        text: m.saveVerifyFail,
       });
       return;
     }
@@ -348,16 +373,14 @@ function FractureMobileApp() {
     setCanSaveReplay(false);
     setStatusMessage({
       ok: saved.outcome !== 'failed',
-      text:
-        saved.outcome === 'failed'
-          ? 'Error al guardar replay en almacenamiento local.'
-          : 'Replay FR5 verificado y guardado.',
+      text: saved.outcome === 'failed' ? m.saveStorageFail : m.saveOkMobile,
     });
     setActiveView('garage');
   }, [runtime]);
 
   const handleImportReplay = useCallback(
     async (rawCode: string) => {
+      const m = getMessages(localeRef.current).replay;
       const res = importReplayCode(rawCode);
       if (!res.ok) {
         setStatusMessage({ ok: false, text: res.error });
@@ -365,20 +388,28 @@ function FractureMobileApp() {
       }
       const saved = await saveReplayEntryAsync(res.entry, runtime.storage);
       setSavedReplays(saved.entries);
+      if (saved.outcome === 'failed') {
+        setStatusMessage({ ok: false, text: m.saveStorageFail });
+        return;
+      }
       activeGhostRef.current = res.entry;
       setStatusMessage({
-        ok: true,
-        text: `Replay ${res.entry.seed} importado (${res.verified ? '0 divergencias' : 'sin verificar'}).`,
+        ok: res.verified,
+        text: formatText(m.importedMobile, {
+          seed: res.entry.seed,
+          status: res.verified ? m.verifiedOk : m.importedUnverified,
+        }),
       });
     },
     [runtime],
   );
 
   const handlePlayReplay = useCallback((entry: SavedReplayEntry) => {
+    const m = getMessages(localeRef.current).replay;
     if ((entry.version ?? 1) < 5) {
       setStatusMessage({
         ok: false,
-        text: `Replay v${entry.version ?? 1} incompatible con la física e IA v5.`,
+        text: formatText(m.incompatiblePlay, { version: entry.version ?? 1 }),
       });
       return;
     }
@@ -395,10 +426,11 @@ function FractureMobileApp() {
 
   const handleCopyReplayCode = useCallback(
     async (entry: SavedReplayEntry) => {
+      const m = getMessages(localeRef.current).replay;
       if ((entry.version ?? 1) < 5) {
         setStatusMessage({
           ok: false,
-          text: `Replay v${entry.version ?? 1} incompatible con exportación FR5.`,
+          text: formatText(m.incompatibleExport, { version: entry.version ?? 1 }),
         });
         return;
       }
@@ -406,19 +438,22 @@ function FractureMobileApp() {
       const ok = await runtime.clipboard.writeText(code);
       setStatusMessage({
         ok,
-        text: ok ? 'Código FR5-... copiado al portapapeles.' : 'No se pudo copiar el código.',
+        text: ok
+          ? formatText(m.copiedToClipboard, { label: m.codeLabel })
+          : m.codeCopyFail,
       });
     },
     [runtime],
   );
 
   const handleCopySeedLink = useCallback(async () => {
+    const m = getMessages(localeRef.current).replay;
     const clean = sanitizeSeed(seedInput || progressRef.current.lastSeed);
     const url = buildSeedShareUrl(clean, runtime.lifecycle.getBaseShareUrl());
     const ok = await runtime.clipboard.writeText(url);
     setStatusMessage({
       ok,
-      text: ok ? `Enlace de semilla ${clean} copiado.` : 'No se pudo copiar el enlace.',
+      text: ok ? formatText(m.seedLinkCopied, { seed: clean }) : m.seedLinkCopyFail,
     });
   }, [runtime, seedInput]);
 
@@ -447,45 +482,75 @@ function FractureMobileApp() {
   }, []);
 
   const showTopNav = activeView !== 'play' || hud.phase === 'TITLE_MENU';
+  const curMessages = getMessages(activeLocale);
+  const navLabels: Record<AppView, string> = {
+    play: curMessages.nav.play,
+    garage: curMessages.nav.garage,
+    contracts: curMessages.nav.contractsMobile,
+    guide: curMessages.nav.guide,
+  };
 
   return (
-    <View style={styles.root}>
-      <StatusBar style="light" hidden={activeView === 'play' && hud.phase === 'PLAYING'} />
+    <MobileI18nProvider locale={activeLocale} onChangeLocale={handleChangeLocale}>
+      <View style={styles.root}>
+        <StatusBar style="light" hidden={activeView === 'play' && hud.phase === 'PLAYING'} />
 
-      {showTopNav ? (
-        <View
-          style={[
-            styles.navBar,
-            {
-              paddingTop: Math.max(6, insets.top),
-              paddingLeft: Math.max(14, insets.left + 8),
-              paddingRight: Math.max(14, insets.right + 8),
-            },
-          ]}
-        >
-          <View style={styles.brandWrap}>
-            <View style={styles.brandMark} />
-            <Text style={styles.brand}>FRACTURE</Text>
+        {showTopNav ? (
+          <View
+            style={[
+              styles.navBar,
+              {
+                paddingTop: Math.max(6, insets.top),
+                paddingLeft: Math.max(14, insets.left + 8),
+                paddingRight: Math.max(14, insets.right + 8),
+              },
+            ]}
+          >
+            <View style={styles.brandWrap}>
+              <View style={styles.brandMark} />
+              <Text style={styles.brand}>FRACTURE</Text>
+            </View>
+            <View style={styles.navRight}>
+              <View style={styles.navTabs}>
+                {NAV_TAB_IDS.map((tabId) => {
+                  const active = activeView === tabId;
+                  return (
+                    <Pressable
+                      key={tabId}
+                      onPress={() => setActiveView(tabId)}
+                      style={styles.navTab}
+                    >
+                      <Text style={[styles.navTabText, active && styles.navTabTextActive]}>
+                        {navLabels[tabId]}
+                      </Text>
+                      {active ? <View style={styles.navTabIndicator} /> : null}
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <View style={styles.langSwitch}>
+                {SUPPORTED_LOCALES.map((code) => {
+                  const active = activeLocale === code;
+                  return (
+                    <Pressable
+                      key={code}
+                      onPress={() => handleChangeLocale(code)}
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        code === 'gl' ? curMessages.meta.glName : curMessages.meta.enName
+                      }
+                      style={[styles.langBtn, active && styles.langBtnActive]}
+                    >
+                      <Text style={[styles.langBtnText, active && styles.langBtnTextActive]}>
+                        {code === 'gl' ? curMessages.meta.glShort : curMessages.meta.enShort}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
           </View>
-          <View style={styles.navTabs}>
-            {NAV_TABS.map((tab) => {
-              const active = activeView === tab.id;
-              return (
-                <Pressable
-                  key={tab.id}
-                  onPress={() => setActiveView(tab.id)}
-                  style={styles.navTab}
-                >
-                  <Text style={[styles.navTabText, active && styles.navTabTextActive]}>
-                    {tab.label}
-                  </Text>
-                  {active ? <View style={styles.navTabIndicator} /> : null}
-                </Pressable>
-              );
-            })}
-          </View>
-        </View>
-      ) : null}
+        ) : null}
 
       <View style={styles.body}>
         {activeView === 'play' ? (
@@ -571,6 +636,7 @@ function FractureMobileApp() {
               void deleteSavedReplayAsync(id, runtime.storage).then(setSavedReplays)
             }
             onCopySeedLink={() => void handleCopySeedLink()}
+            onChangeLocale={handleChangeLocale}
           />
         ) : activeView === 'contracts' ? (
           <ContractsScreen replayCount={savedReplays.length} />
@@ -578,7 +644,8 @@ function FractureMobileApp() {
           <GuideScreen />
         )}
       </View>
-    </View>
+      </View>
+    </MobileI18nProvider>
   );
 }
 
@@ -626,9 +693,36 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: 1.2,
   },
+  navRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+  },
   navTabs: {
     flexDirection: 'row',
-    gap: 16,
+    gap: 14,
+  },
+  langSwitch: {
+    flexDirection: 'row',
+    borderWidth: 1,
+    borderColor: MOBILE_COLORS.border,
+    marginBottom: 8,
+  },
+  langBtn: {
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    backgroundColor: 'transparent',
+  },
+  langBtnActive: {
+    backgroundColor: MOBILE_COLORS.accent,
+  },
+  langBtnText: {
+    color: MOBILE_COLORS.textSecondary,
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  langBtnTextActive: {
+    color: MOBILE_COLORS.accentInk,
   },
   navTab: {
     position: 'relative',

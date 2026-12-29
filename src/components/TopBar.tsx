@@ -1,4 +1,6 @@
+import { SUPPORTED_LOCALES } from '../fracture/i18n';
 import type { AppView, GamePhase } from '../fracture/types';
+import { useI18n } from '../i18n/I18nContext';
 import { FractureButton, FractureMark } from './ui/FractureUI';
 
 interface TopBarProps {
@@ -8,29 +10,30 @@ interface TopBarProps {
   onPrimaryAction: () => void;
 }
 
-const NAV_ITEMS: Array<{ id: AppView; label: string }> = [
-  { id: 'play', label: 'Jugar' },
-  { id: 'garage', label: 'Garaje' },
-  { id: 'contracts', label: 'Contratos' },
-  { id: 'guide', label: 'Guía' },
-];
-
 export function TopBar({ activeView, phase, onSelectView, onPrimaryAction }: TopBarProps) {
+  const { locale, setLocale, messages } = useI18n();
+  const navItems: Array<{ id: AppView; label: string }> = [
+    { id: 'play', label: messages.nav.play },
+    { id: 'garage', label: messages.nav.garage },
+    { id: 'contracts', label: messages.nav.contracts },
+    { id: 'guide', label: messages.nav.guide },
+  ];
+
   const isChoice = activeView === 'play' && phase === 'CHOICE';
   const isReplay = activeView === 'play' && phase === 'REPLAY';
   const primaryLabel =
     activeView === 'play' && phase === 'PLAYING'
-      ? 'Pausar'
+      ? messages.nav.pause
       : activeView === 'play' && phase === 'PAUSED'
-        ? 'Reanudar'
+        ? messages.nav.resume
         : isChoice
-          ? 'Elige ruta'
+          ? messages.nav.chooseRoute
           : isReplay
-            ? 'Salir del replay'
-            : 'Iniciar expedición';
+            ? messages.nav.exitReplay
+            : messages.nav.startExpedition;
 
   return (
-    <header className="h-14 shrink-0 flex items-center justify-between gap-2.5 sm:gap-8 px-3 sm:px-6 border-b border-[#2E323C] bg-[#0B0C0F]">
+    <header className="h-14 shrink-0 flex items-center justify-between gap-2.5 sm:gap-6 px-3 sm:px-6 border-b border-[#2E323C] bg-[#0B0C0F]">
       <button
         type="button"
         onClick={() => onSelectView('play')}
@@ -40,8 +43,8 @@ export function TopBar({ activeView, phase, onSelectView, onPrimaryAction }: Top
         <span>FRACTURE</span>
       </button>
 
-      <nav className="h-full flex items-stretch gap-3.5 sm:gap-7 overflow-x-auto min-w-0" aria-label="Navegación principal">
-        {NAV_ITEMS.map((item) => {
+      <nav className="h-full flex items-stretch gap-3.5 sm:gap-7 overflow-x-auto min-w-0" aria-label={messages.nav.ariaLabel}>
+        {navItems.map((item) => {
           const active = activeView === item.id;
           return (
             <button
@@ -62,7 +65,33 @@ export function TopBar({ activeView, phase, onSelectView, onPrimaryAction }: Top
         })}
       </nav>
 
-      <div className="shrink-0">
+      <div className="flex items-center gap-2 shrink-0">
+        <div
+          role="group"
+          aria-label={messages.meta.languageLabel}
+          className="inline-flex border border-[#2E323C] bg-[#17191F]"
+        >
+          {SUPPORTED_LOCALES.map((code) => {
+            const active = locale === code;
+            return (
+              <button
+                key={code}
+                type="button"
+                aria-pressed={active}
+                aria-label={code === 'gl' ? messages.meta.glName : messages.meta.enName}
+                onClick={() => setLocale(code)}
+                className={`px-2 py-1.5 text-[10px] sm:text-[11px] font-mono-tabular font-bold transition-colors cursor-pointer fracture-focus ${
+                  active
+                    ? 'bg-[#22252D] text-[#FF633D]'
+                    : 'text-[#9296A1] hover:text-[#F4F3EF]'
+                }`}
+              >
+                {code === 'gl' ? messages.meta.glShort : messages.meta.enShort}
+              </button>
+            );
+          })}
+        </div>
+
         <FractureButton
           variant="primary"
           size="md"

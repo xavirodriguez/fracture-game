@@ -5,6 +5,7 @@ import {
   DEFAULT_AIM_FIRE_THRESHOLD,
   clampStickVector,
 } from '../fractureCore';
+import { useMobileI18n } from '../i18n';
 import { MOBILE_COLORS } from '../theme';
 
 interface TouchControlsNativeProps {
@@ -30,6 +31,7 @@ export function TouchControlsNative({
   leftInset = 0,
   rightInset = 0,
 }: TouchControlsNativeProps) {
+  const { messages } = useMobileI18n();
   const [moveKnob, setMoveKnob] = useState({ x: 0, y: 0, active: false });
   const [aimKnob, setAimKnob] = useState({ x: 0, y: 0, active: false, firing: false });
   const [driftHeld, setDriftHeld] = useState(false);
@@ -165,7 +167,7 @@ export function TouchControlsNative({
             />
           </View>
         </GestureDetector>
-        <Text style={styles.stickLabel}>Conducir</Text>
+        <Text style={styles.stickLabel}>{messages.touch.drive}</Text>
       </View>
 
       {/* Right cluster: turbo/drift + turret stick */}
@@ -179,7 +181,7 @@ export function TouchControlsNative({
               ]}
             >
               <Text style={[styles.actionText, turboHeld && styles.turboTextActive]}>
-                Turbo
+                {messages.touch.turbo}
               </Text>
             </View>
           </GestureDetector>
@@ -191,7 +193,7 @@ export function TouchControlsNative({
               ]}
             >
               <Text style={[styles.actionText, driftHeld && styles.driftTextActive]}>
-                Derrape
+                {messages.touch.drift}
               </Text>
             </View>
           </GestureDetector>
@@ -224,7 +226,7 @@ export function TouchControlsNative({
               />
             </View>
           </GestureDetector>
-          <Text style={styles.stickLabel}>Torreta</Text>
+          <Text style={styles.stickLabel}>{messages.touch.turret}</Text>
         </View>
       </View>
     </View>

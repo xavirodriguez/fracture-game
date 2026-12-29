@@ -1,6 +1,11 @@
 import { useState } from 'react';
 import { Copy, Link2, Play, RefreshCw, Trash2, Upload } from 'lucide-react';
 import {
+  SUPPORTED_LOCALES,
+  getLocalizedChassis,
+  getLocalizedWeapon,
+} from '../fracture/i18n';
+import {
   computePilotAchievements,
   computeScoreMultiplier,
   getFractureMutators,
@@ -14,6 +19,7 @@ import {
   type TouchControlsMode,
   type WeaponId,
 } from '../fracture/types';
+import { useI18n } from '../i18n/I18nContext';
 import { FractureBar, FractureButton } from './ui/FractureUI';
 
 interface GarageViewProps {
@@ -125,10 +131,11 @@ export function GarageView({
   onStartExpedition,
   onStartTutorial,
 }: GarageViewProps) {
+  const { locale, intlLocale, messages, setLocale, fmt } = useI18n();
   const [importDraft, setImportDraft] = useState('');
-  const mutators = getFractureMutators();
+  const mutators = getFractureMutators(locale);
   const scoreMul = computeScoreMultiplier(activeMutators);
-  const achievements = computePilotAchievements(progress);
+  const achievements = computePilotAchievements(progress, locale);
   const unlockedCount = achievements.filter((a) => a.unlocked).length;
 
   return (
@@ -138,25 +145,25 @@ export function GarageView({
         <div className="flex flex-wrap items-end justify-between gap-6 border-b border-[#2E323C] pb-6">
           <div className="space-y-1.5">
             <h1 className="font-display text-4xl font-bold tracking-tight text-[#F4F3EF]">
-              Garaje y preparación
+              {messages.garage.heading}
             </h1>
             <p className="text-sm text-[#9296A1]">
-              Configura chasis, arma de torreta, mutadores y semilla antes de entrar al sector.
+              {messages.garage.subtitle}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-6 text-xs font-mono-tabular">
             <div>
-              <span className="text-[#9296A1] block mb-0.5">Mejor marca</span>
+              <span className="text-[#9296A1] block mb-0.5">{messages.garage.bestScore}</span>
               <span className="text-[#F4F3EF] font-bold text-base">
-                {progress.bestScore.toLocaleString('es-ES')}
+                {progress.bestScore.toLocaleString(intlLocale)}
               </span>
             </div>
             <div>
-              <span className="text-[#9296A1] block mb-0.5">Mejor oleada</span>
+              <span className="text-[#9296A1] block mb-0.5">{messages.garage.bestWave}</span>
               <span className="text-[#F4F3EF] font-bold text-base">{progress.bestWave}</span>
             </div>
             <div>
-              <span className="text-[#9296A1] block mb-0.5">Chatarra total</span>
+              <span className="text-[#9296A1] block mb-0.5">{messages.garage.totalScrap}</span>
               <span className="text-[#E8C15D] font-bold text-base">{progress.totalScrap}</span>
             </div>
           </div>
@@ -165,11 +172,12 @@ export function GarageView({
         {/* Selección de chasis */}
         <section className="space-y-4">
           <h2 className="font-display text-2xl font-bold tracking-tight text-[#F4F3EF]">
-            Chasis
+            {messages.garage.chassisHeading}
           </h2>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {CHASSIS_LIST.map((c) => {
               const active = c.id === selectedChassis;
+              const loc = getLocalizedChassis(c.id, locale);
               return (
                 <button
                   key={c.id}
@@ -185,18 +193,18 @@ export function GarageView({
                   <div className="flex items-start justify-between gap-3">
                     <div className="space-y-1">
                       <div className={`text-xs font-mono-tabular ${active ? 'text-[#FF633D] font-bold' : 'text-[#9296A1]'}`}>
-                        {c.code} · {active ? 'Seleccionado' : 'Disponible'}
+                        {c.code} · {active ? messages.garage.selected : messages.garage.available}
                       </div>
-                      <h3 className="font-display text-2xl font-bold text-[#F4F3EF]">{c.name}</h3>
+                      <h3 className="font-display text-2xl font-bold text-[#F4F3EF]">{loc.name}</h3>
                     </div>
                     <ChassisBlueprint id={c.id} active={active} />
                   </div>
-                  <p className="text-xs text-[#9296A1] leading-relaxed">{c.description}</p>
+                  <p className="text-xs text-[#9296A1] leading-relaxed">{loc.description}</p>
                   <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 pt-3 border-t border-[#2E323C]">
-                    <StatBar label="Velocidad" value={c.stats.speed} active={active} />
-                    <StatBar label="Derrape" value={c.stats.drift} active={active} />
-                    <StatBar label="Blindaje" value={c.stats.armor} active={active} />
-                    <StatBar label="Recarga turbo" value={c.stats.turbo} active={active} />
+                    <StatBar label={messages.garage.statSpeed} value={c.stats.speed} active={active} />
+                    <StatBar label={messages.garage.statDrift} value={c.stats.drift} active={active} />
+                    <StatBar label={messages.garage.statArmor} value={c.stats.armor} active={active} />
+                    <StatBar label={messages.garage.statTurbo} value={c.stats.turbo} active={active} />
                   </div>
                 </button>
               );
@@ -207,11 +215,12 @@ export function GarageView({
         {/* Selección de arma como lista técnica con separadores */}
         <section className="space-y-3">
           <h2 className="font-display text-2xl font-bold tracking-tight text-[#F4F3EF]">
-            Arma de torreta
+            {messages.garage.weaponHeading}
           </h2>
           <div className="border-t border-[#2E323C] divide-y divide-[#2E323C]">
             {WEAPON_LIST.map((w) => {
               const active = w.id === selectedWeapon;
+              const loc = getLocalizedWeapon(w.id, locale);
               return (
                 <button
                   key={w.id}
@@ -226,29 +235,31 @@ export function GarageView({
                 >
                   <div className="md:col-span-4 space-y-0.5">
                     <div className="flex items-baseline gap-2.5">
-                      <h3 className="font-display text-xl font-bold text-[#F4F3EF]">{w.name}</h3>
+                      <h3 className="font-display text-xl font-bold text-[#F4F3EF]">{loc.name}</h3>
                       {active && (
                         <span className="text-xs font-mono-tabular font-bold text-[#FF633D]">
-                          Activa
+                          {messages.garage.activeFem}
                         </span>
                       )}
                     </div>
-                    <div className="text-xs text-[#E8C15D]">{w.role}</div>
+                    <div className="text-xs text-[#E8C15D]">{loc.role}</div>
                   </div>
                   <p className="md:col-span-5 text-xs text-[#9296A1] leading-relaxed">
-                    {w.description}
+                    {loc.description}
                   </p>
                   <div className="md:col-span-3 grid grid-cols-3 gap-2 text-xs font-mono-tabular md:text-right">
                     <div>
-                      <div className="text-[#9296A1]">Daño</div>
+                      <div className="text-[#9296A1]">{messages.garage.damage}</div>
                       <div className="text-[#F4F3EF] font-bold">{w.damage}</div>
                     </div>
                     <div>
-                      <div className="text-[#9296A1]">Cadencia</div>
+                      <div className="text-[#9296A1]">{messages.garage.cadence}</div>
                       <div className="text-[#F4F3EF] font-bold">{(1 / w.cooldown).toFixed(1)}/s</div>
                     </div>
                     <div>
-                      <div className="text-[#9296A1]">{w.blastRadius > 0 ? 'Radio' : 'Perfora'}</div>
+                      <div className="text-[#9296A1]">
+                        {w.blastRadius > 0 ? messages.garage.radius : messages.garage.pierce}
+                      </div>
                       <div className="text-[#F4F3EF] font-bold">
                         {w.blastRadius > 0 ? `${w.blastRadius}px` : w.pierce}
                       </div>
@@ -264,10 +275,10 @@ export function GarageView({
         <section className="space-y-4">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="font-display text-2xl font-bold tracking-tight text-[#F4F3EF]">
-              Mutadores de expedición
+              {messages.garage.mutatorsHeading}
             </h2>
             <span className="text-xs font-mono-tabular text-[#E8C15D] font-bold">
-              Multiplicador x{scoreMul.toFixed(2)}
+              {fmt(messages.garage.multiplier, { value: scoreMul.toFixed(2) })}
             </span>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 border-t border-[#2E323C]">
@@ -311,7 +322,11 @@ export function GarageView({
                             : 'text-[#9296A1]'
                       }`}
                     >
-                      {active ? 'Activo' : isRisk ? `+${Math.round(m.scoreDelta * 100)}% pts` : 'Ventaja'}
+                      {active
+                        ? messages.garage.activeMasc
+                        : isRisk
+                          ? fmt(messages.garage.ptsSuffix, { pct: Math.round(m.scoreDelta * 100) })
+                          : messages.garage.advantage}
                     </span>
                   </div>
                   <p className="text-xs text-[#9296A1] leading-relaxed pl-4">{m.description}</p>
@@ -325,7 +340,7 @@ export function GarageView({
         <section className="flex flex-wrap items-end justify-between gap-6 border-t border-[#2E323C] pt-8">
           <div className="space-y-2 max-w-md">
             <label htmlFor="sector-seed" className="block font-display text-lg font-bold text-[#F4F3EF]">
-              Semilla determinista del sector
+              {messages.garage.seedHeading}
             </label>
             <div className="flex flex-wrap items-center gap-2">
               <input
@@ -339,24 +354,24 @@ export function GarageView({
               />
               <FractureButton variant="ghost" size="md" onClick={onRandomSeed}>
                 <RefreshCw className="w-3.5 h-3.5" />
-                <span>Aleatoria</span>
+                <span>{messages.garage.random}</span>
               </FractureButton>
               <FractureButton variant="ghost" size="md" onClick={onCopySeedLink}>
                 <Link2 className="w-3.5 h-3.5" />
-                <span>Enlace</span>
+                <span>{messages.garage.link}</span>
               </FractureButton>
             </div>
             <p className="text-xs text-[#9296A1]">
-              La misma semilla genera los mismos búnkeres, grietas, barriles y orden de aparición.
+              {messages.garage.seedHint}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
             <FractureButton variant="secondary" size="lg" onClick={onStartTutorial}>
-              {progress.tutorialCompleted ? 'Repetir tutorial' : 'Tutorial rápido'}
+              {progress.tutorialCompleted ? messages.garage.repeatTutorial : messages.garage.quickTutorial}
             </FractureButton>
             <FractureButton variant="primary" size="lg" onClick={onStartExpedition} className="px-7">
-              Iniciar campaña
+              {messages.garage.startCampaign}
             </FractureButton>
           </div>
         </section>
@@ -365,10 +380,10 @@ export function GarageView({
         <section className="space-y-4 border-t border-[#2E323C] pt-8">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="font-display text-2xl font-bold tracking-tight text-[#F4F3EF]">
-              Hitos de piloto
+              {messages.garage.achievementsHeading}
             </h2>
             <span className="text-xs font-mono-tabular text-[#9296A1]">
-              {unlockedCount}/{achievements.length} desbloqueados
+              {fmt(messages.garage.unlockedCount, { unlocked: unlockedCount, total: achievements.length })}
             </span>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 border-t border-[#2E323C]">
@@ -380,7 +395,7 @@ export function GarageView({
                 }`}
               >
                 <div className={`font-mono-tabular font-bold ${a.unlocked ? 'text-[#3DDC97]' : 'text-[#9296A1]'}`}>
-                  {a.unlocked ? 'Completado' : 'Pendiente'}
+                  {a.unlocked ? messages.garage.completed : messages.garage.pending}
                 </div>
                 <div className="text-sm font-semibold text-[#F4F3EF]">{a.title}</div>
                 <p className="text-[#9296A1] leading-relaxed">{a.description}</p>
@@ -393,15 +408,15 @@ export function GarageView({
         <section className="space-y-4 border-t border-[#2E323C] pt-8">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="font-display text-2xl font-bold tracking-tight text-[#F4F3EF]">
-              Replays guardados y fantasma
+              {messages.garage.replaysHeading}
             </h2>
             <span className="text-xs font-mono-tabular text-[#9296A1]">
-              {savedReplays.length}/5 guardados
+              {fmt(messages.garage.replaysSavedCount, { count: savedReplays.length })}
             </span>
           </div>
           {savedReplays.length === 0 ? (
             <div className="border-y border-[#2E323C] py-6 text-xs text-[#9296A1]">
-              Aún no hay replays guardados. Al finalizar una expedición, pulsa &quot;Guardar y verificar replay&quot; para validar su determinismo y competir contra tu fantasma.
+              {messages.garage.noReplaysWeb}
             </div>
           ) : (
             <div className="border-y border-[#2E323C] divide-y divide-[#2E323C]">
@@ -416,11 +431,13 @@ export function GarageView({
                   >
                     <div className="space-y-1 min-w-0">
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono-tabular">
-                        <span className="text-[#F4F3EF] font-bold">Semilla {rep.seed}</span>
+                        <span className="text-[#F4F3EF] font-bold">
+                          {messages.common.seed} {rep.seed}
+                        </span>
                         <span className="text-[#454A58]">·</span>
-                        <span className="text-[#F4F3EF]">{rep.score.toLocaleString('es-ES')} pts</span>
+                        <span className="text-[#F4F3EF]">{rep.score.toLocaleString(intlLocale)} pts</span>
                         <span className="text-[#454A58]">·</span>
-                        <span className="text-[#9296A1]">Sector {rep.sector}</span>
+                        <span className="text-[#9296A1]">{messages.common.sector} {rep.sector}</span>
                         <span className="text-[#454A58]">·</span>
                         <span className="text-[#9296A1]">{rep.durationSec.toFixed(1)}s</span>
                       </div>
@@ -435,10 +452,10 @@ export function GarageView({
                           }
                         >
                           {isLegacy
-                            ? `Legacy v${rep.version ?? 1} · Incompatible`
+                            ? fmt(messages.garage.legacyIncompatible, { version: rep.version ?? 1 })
                             : verified
-                              ? 'v5 · 0 divergencias'
-                              : `v5 · Div. tick ${rep.divergenceTick}`}
+                              ? messages.garage.verifiedTag
+                              : fmt(messages.garage.divergenceTag, { tick: rep.divergenceTick })}
                         </span>
                         <span>Hash {rep.finalHash}</span>
                         <span>{rep.totalTicks} ticks</span>
@@ -452,7 +469,7 @@ export function GarageView({
                         onClick={() => onPlayReplay(rep.id)}
                       >
                         <Play className="w-3.5 h-3.5" />
-                        <span>Reproducir</span>
+                        <span>{messages.garage.play}</span>
                       </FractureButton>
                       <FractureButton
                         variant="ghost"
@@ -461,19 +478,19 @@ export function GarageView({
                         onClick={() => onExportReplayCode(rep.id)}
                       >
                         <Copy className="w-3.5 h-3.5" />
-                        <span>Copiar código</span>
+                        <span>{messages.common.copyCode}</span>
                       </FractureButton>
                       <FractureButton
                         variant={isGhost ? 'outline-accent' : 'ghost'}
                         size="sm"
                         onClick={() => onToggleGhost(rep.id)}
                       >
-                        {isGhost ? 'Fantasma activo' : 'Activar fantasma'}
+                        {isGhost ? messages.garage.ghostActive : messages.garage.enableGhost}
                       </FractureButton>
                       <button
                         type="button"
                         onClick={() => onDeleteReplay(rep.id)}
-                        aria-label="Eliminar replay"
+                        aria-label={messages.garage.deleteReplayAria}
                         className="p-1.5 border border-[#2E323C] text-[#9296A1] hover:text-[#FF4D6D] hover:border-[#FF4D6D] transition-colors cursor-pointer fracture-focus"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -488,7 +505,7 @@ export function GarageView({
           {exportedCode && (
             <div className="bg-[#17191F] border border-[#2E323C] p-4 space-y-1.5">
               <label className="block text-[11px] font-mono-tabular text-[#9296A1]">
-                Último código portable exportado (selección manual disponible)
+                {messages.garage.lastExportedLabel}
               </label>
               <input
                 type="text"
@@ -503,10 +520,10 @@ export function GarageView({
           <div className="bg-[#17191F] border border-[#2E323C] p-5 space-y-3">
             <div className="space-y-1">
               <label htmlFor="import-replay-code" className="block text-sm font-semibold text-[#F4F3EF]">
-                Importar código de replay (FR5-...)
+                {messages.garage.importHeading}
               </label>
               <p className="text-xs text-[#9296A1]">
-                Valida el formato v5, el checksum y re-simula la partida antes de guardarla y activar su fantasma.
+                {messages.garage.importDesc}
               </p>
             </div>
             <div className="flex flex-col sm:flex-row gap-2">
@@ -515,7 +532,7 @@ export function GarageView({
                 value={importDraft}
                 onChange={(e) => setImportDraft(e.target.value)}
                 rows={2}
-                placeholder="Pega aquí un código FR5-..."
+                placeholder={messages.garage.importPlaceholder}
                 className="flex-1 px-3 py-2 bg-[#0B0C0F] border border-[#2E323C] text-xs font-mono-tabular text-[#F4F3EF] placeholder:text-[#9296A1] focus:outline-none focus:border-[#FF633D] resize-y"
               />
               <FractureButton
@@ -529,7 +546,7 @@ export function GarageView({
                 className="shrink-0"
               >
                 <Upload className="w-3.5 h-3.5" />
-                <span>Validar e importar</span>
+                <span>{messages.garage.validateAndImport}</span>
               </FractureButton>
             </div>
             {shareFeedback && (
@@ -540,29 +557,58 @@ export function GarageView({
           </div>
         </section>
 
-        {/* Controles móviles y accesibilidad */}
+        {/* Controles móviles, idioma y accesibilidad */}
         <section className="space-y-4 border-t border-[#2E323C] pt-8">
           <div className="space-y-1">
             <h2 className="font-display text-2xl font-bold tracking-tight text-[#F4F3EF]">
-              Controles y accesibilidad
+              {messages.garage.controlsHeading}
             </h2>
             <p className="text-xs text-[#9296A1]">
-              Preferencias guardadas localmente para controles táctiles y modo de baja estimulación.
+              {messages.garage.controlsSubtitle}
             </p>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 border-y border-[#2E323C]">
+          <div className="grid grid-cols-1 md:grid-cols-3 border-y border-[#2E323C]">
             <div className="py-5 md:pr-6 space-y-3 border-b md:border-b-0 md:border-r border-[#2E323C]">
               <div className="space-y-1">
-                <div className="text-sm font-semibold text-[#F4F3EF]">Controles táctiles en pantalla</div>
+                <div className="text-sm font-semibold text-[#F4F3EF]">{messages.meta.languageLabel}</div>
                 <p className="text-xs text-[#9296A1]">
-                  Automático los activa en pantallas táctiles o ventanas estrechas (&lt; 900 px).
+                  {messages.meta.languageDesc}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2" role="group" aria-label={messages.meta.languageLabel}>
+                {SUPPORTED_LOCALES.map((code) => {
+                  const active = locale === code;
+                  return (
+                    <button
+                      key={code}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setLocale(code)}
+                      className={`px-3.5 py-2 border text-xs font-mono-tabular transition-colors cursor-pointer fracture-focus ${
+                        active
+                          ? 'border-[#FF633D] bg-[#FF633D] text-[#0B0C0F] font-bold'
+                          : 'border-[#2E323C] text-[#9296A1] hover:text-[#F4F3EF] hover:border-[#454A58]'
+                      }`}
+                    >
+                      {code === 'gl' ? messages.meta.glName : messages.meta.enName}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="py-5 md:px-6 space-y-3 border-b md:border-b-0 md:border-r border-[#2E323C]">
+              <div className="space-y-1">
+                <div className="text-sm font-semibold text-[#F4F3EF]">{messages.garage.touchTitle}</div>
+                <p className="text-xs text-[#9296A1]">
+                  {messages.garage.touchDesc}
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
                 {([
-                  ['auto', 'Automático'],
-                  ['on', 'Siempre'],
-                  ['off', 'Ocultar'],
+                  ['auto', messages.garage.touchAuto],
+                  ['on', messages.garage.touchAlways],
+                  ['off', messages.garage.touchOff],
                 ] as const).map(([value, label]) => {
                   const active = progress.touchMode === value;
                   return (
@@ -586,9 +632,9 @@ export function GarageView({
 
             <div className="py-5 md:pl-6 flex items-start justify-between gap-4">
               <div className="space-y-1">
-                <div className="text-sm font-semibold text-[#F4F3EF]">Movimiento reducido</div>
+                <div className="text-sm font-semibold text-[#F4F3EF]">{messages.garage.reducedMotionTitle}</div>
                 <p className="text-xs text-[#9296A1]">
-                  Atenúa sacudidas de cámara, destellos, transiciones de interfaz y ondas del shader.
+                  {messages.garage.reducedMotionDesc}
                 </p>
               </div>
               <button
@@ -601,7 +647,7 @@ export function GarageView({
                     : 'border-[#2E323C] text-[#9296A1] hover:text-[#F4F3EF] hover:border-[#454A58]'
                 }`}
               >
-                {progress.reducedMotion ? 'Activado' : 'Desactivado'}
+                {progress.reducedMotion ? messages.common.enabled : messages.common.disabled}
               </button>
             </div>
           </div>

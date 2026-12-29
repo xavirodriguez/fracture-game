@@ -2,6 +2,12 @@ import {
   MutatorRegistry,
   type BeneficialMutator,
 } from '@arcadekernel/gameplay-kit';
+import {
+  getCurrentLocale,
+  getLocalizedAchievement,
+  getLocalizedMutator,
+  type FractureLocale,
+} from './i18n';
 import type { FractureMutatorInfo, FractureStoredProgress, PilotAchievement } from './types';
 
 export const FRACTURE_GAME_ID = 'fracture';
@@ -76,7 +82,7 @@ export function ensureFractureMutatorsRegistered(): void {
   }
 }
 
-export function getFractureMutators(): FractureMutatorInfo[] {
+export function getFractureMutators(locale: FractureLocale = getCurrentLocale()): FractureMutatorInfo[] {
   ensureFractureMutatorsRegistered();
   const fromRegistry = MutatorRegistry.getAvailableForGame(FRACTURE_GAME_ID).filter((m) =>
     Object.prototype.hasOwnProperty.call(MUTATOR_META, m.id),
@@ -85,10 +91,11 @@ export function getFractureMutators(): FractureMutatorInfo[] {
   const source = fromRegistry.length > 0 ? fromRegistry : FRACTURE_MUTATOR_DEFS;
   return source.map((m) => {
     const meta = MUTATOR_META[m.id] ?? { polarity: 'beneficial', scoreDelta: 0 };
+    const loc = getLocalizedMutator(m.id, locale);
     return {
       id: m.id,
-      name: m.name,
-      description: m.description,
+      name: loc?.name ?? m.name,
+      description: loc?.description ?? m.description,
       polarity: meta.polarity,
       scoreDelta: meta.scoreDelta,
       rarity: m.rarity,
@@ -117,7 +124,10 @@ export function sanitizeMutatorIds(raw: unknown): string[] {
   return out;
 }
 
-export function computePilotAchievements(progress: FractureStoredProgress): PilotAchievement[] {
+export function computePilotAchievements(
+  progress: FractureStoredProgress,
+  locale: FractureLocale = getCurrentLocale(),
+): PilotAchievement[] {
   const usedNewWeapons =
     progress.newWeaponsUsed.includes('scatter') && progress.newWeaponsUsed.includes('tesla');
   const defeatedAllBosses =
@@ -125,54 +135,58 @@ export function computePilotAchievements(progress: FractureStoredProgress): Pilo
     progress.bossKindsDefeated.includes('slag_sovereign') &&
     progress.bossKindsDefeated.includes('voltaic_guardian');
 
-  return [
+  const raw: PilotAchievement[] = [
     {
       id: 'first_run',
-      title: 'Primera expedición',
-      description: 'Completa una expedición en cualquier semilla.',
+      title: 'Primeira expedición',
+      description: 'Completa unha expedición en calquera semente.',
       unlocked: progress.runsCompleted >= 1 || progress.campaignWins >= 1,
     },
     {
       id: 'chain_master',
-      title: 'Detonador en cadena',
-      description: 'Encadena 3 o más barriles reactivos en una sola expedición.',
+      title: 'Detonador en cadea',
+      description: 'Encadea 3 ou máis barrís reactivos nunha soa expedición.',
       unlocked: progress.maxChainSeen >= 3,
     },
     {
       id: 'boss_slayer',
-      title: 'Verdugo del Dragador',
-      description: 'Desmantela al jefe Núcleo Dragador Mk-III (sector 3).',
+      title: 'Verdugo do Dragador',
+      description: 'Desmantela ao xefe Núcleo Dragador Mk-III (sector 3).',
       unlocked: progress.bossesDefeated >= 1 || progress.bossKindsDefeated.includes('dredger_mk3'),
     },
     {
       id: 'campaign_clear',
-      title: 'Campaña cerrada',
-      description: 'Derrota al Soberano de Escoria Mk-V en el sector 6.',
+      title: 'Campaña pechada',
+      description: 'Derrota ao Soberano de Escoria Mk-V no sector 6.',
       unlocked: progress.campaignWins >= 1 || progress.bossKindsDefeated.includes('slag_sovereign'),
     },
     {
       id: 'all_biomes',
       title: 'Cartógrafo industrial',
-      description: 'Recorre Patio Ocre, Fundición Ceniza y Salar Industrial.',
+      description: 'Percorre Patio Ocre, Fundición Cinza e Salar Industrial.',
       unlocked: progress.biomesVisited.length >= 3,
     },
     {
       id: 'arsenal_master',
-      title: 'Arsenales avanzados',
-      description: 'Combate con Escopeta de escoria y Bobina Tesla.',
+      title: 'Arsenais avanzados',
+      description: 'Combate con Escopeta de escoria e Bobina Tesla.',
       unlocked: usedNewWeapons,
     },
     {
       id: 'apex_hunter',
-      title: 'Cazador de los tres núcleos',
-      description: 'Derrota a Mk-III, Soberano Mk-V y Guardiana Voltáica K-9.',
+      title: 'Cazador dos tres núcleos',
+      description: 'Derrota a Mk-III, Soberano Mk-V e Gardiá Voltaica K-9.',
       unlocked: defeatedAllBosses,
     },
     {
       id: 'verified_pilot',
       title: 'Piloto determinista',
-      description: 'Verifica un replay con 0 divergencias o importa uno compartido.',
+      description: 'Verifica un replay con 0 diverxencias ou importa un compartido.',
       unlocked: progress.verifiedReplaysCount >= 1 || progress.importedReplaysCount >= 1,
     },
   ];
+  return raw.map((item) => {
+    const loc = getLocalizedAchievement(item.id, locale);
+    return loc ? { ...item, title: loc.title, description: loc.description } : item;
+  });
 }

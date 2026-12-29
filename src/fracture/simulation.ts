@@ -17,6 +17,14 @@ import {
   requestHitStop,
 } from '@arcadekernel/gameplay-kit';
 import { getBiomeForSector, type BiomeId } from './biomes';
+import {
+  formatText,
+  getLocalizedBiome,
+  getLocalizedBossName,
+  getLocalizedBossPhaseLabel,
+  getLocalizedModule,
+  getMessages,
+} from './i18n';
 import { computeScoreMultiplier, sanitizeMutatorIds } from './mutators';
 import { FRACTURE_PALETTE } from './palette';
 import { hashSeedToUint32 } from './seed';
@@ -605,7 +613,10 @@ export class FractureSimulation {
     this.sector = 1;
     this.biomeId = getBiomeForSector(1).id;
     this.biomeBannerTimer = this.expeditionMode === 'tutorial' ? 0 : 2.6;
-    this.activeRouteName = this.expeditionMode === 'tutorial' ? 'Entrenamiento' : 'Sector inicial';
+    this.activeRouteName =
+      this.expeditionMode === 'tutorial'
+        ? getMessages().sim.training
+        : getMessages().sim.initialSector;
     this.activeModules = [];
     this.routeChoices = [];
     this.boss = null;
@@ -655,12 +666,17 @@ export class FractureSimulation {
       this.spawnBarrelCluster(ARENA_WIDTH / 2, ARENA_HEIGHT / 2 - 110, 3);
       this.spawnBarrelCluster(ARENA_WIDTH / 2 + 230, ARENA_HEIGHT / 2 + 40, 2);
       this.phase = 'PLAYING';
-      this.setNotice('Tutorial 1/4 · Conduce por la arena');
+      this.setNotice(getMessages().sim.tutorialNotice1);
     } else {
       this.spawnWave(1);
       this.phase = 'PLAYING';
       this.emit({ type: 'waveStarted', wave: 1 });
-      this.setNotice(`${getBiomeForSector(1).name} · Sector 1`);
+      this.setNotice(
+        formatText(getMessages().sim.sectorNotice, {
+          biome: getLocalizedBiome(getBiomeForSector(1).id).name,
+          sector: 1,
+        }),
+      );
     }
   }
 
@@ -668,30 +684,31 @@ export class FractureSimulation {
     if (this.phase !== 'VICTORY') return;
     this.expeditionMode = 'endless';
     this.openRouteChoice();
-    this.setNotice('Modo infinito desbloqueado · Elige ruta hacia el sector 7');
+    this.setNotice(getMessages().sim.endlessUnlocked);
   }
 
   public getTutorialStepState(): TutorialStepState | null {
     if (this.expeditionMode !== 'tutorial') return null;
+    const tSteps = getMessages().sim.tutorialSteps;
     const steps: Array<{ title: string; instruction: string; progress: number }> = [
       {
-        title: 'Conducción y giro',
-        instruction: 'Avanza y gira por la arena con WASD, flechas o joystick izquierdo.',
+        title: tSteps[0].title,
+        instruction: tSteps[0].instruction,
         progress: clamp(this.tutorialDriveDist / 260, 0, 1),
       },
       {
-        title: 'Derrape y recarga de turbo',
-        instruction: 'Mantén Espacio (o botón Derrape) mientras giras para cargar el turbo.',
+        title: tSteps[1].title,
+        instruction: tSteps[1].instruction,
         progress: clamp(this.tutorialDriftTime / 1.1, 0, 1),
       },
       {
-        title: 'Detonación en cadena',
-        instruction: 'Apunta y dispara a un barril naranja para activar una reacción en cadena.',
+        title: tSteps[2].title,
+        instruction: tSteps[2].instruction,
         progress: this.tutorialBarrelBoom ? 1 : 0,
       },
       {
-        title: 'Esquiva un ataque telegrafiado',
-        instruction: 'Evita la línea o carril ámbar del hostil y mantén el casco intacto.',
+        title: tSteps[3].title,
+        instruction: tSteps[3].instruction,
         progress: clamp(this.tutorialDodgeTimer / 2.2, 0, 1),
       },
     ];
@@ -1296,8 +1313,8 @@ export class FractureSimulation {
       this.tutorialDriveDist += speed * dt;
       if (this.tutorialDriveDist >= 260) {
         this.tutorialIndex = 1;
-        this.setNotice('Tutorial 2/4 · Mantén Espacio al girar para derrapar');
-        this.addFloatingText(p.x, p.y - 36, 'Paso 1 completado', FRACTURE_PALETTE.cyan);
+        this.setNotice(getMessages().sim.tutorialNotice2);
+        this.addFloatingText(p.x, p.y - 36, getMessages().sim.step1Done, FRACTURE_PALETTE.cyan);
       }
     } else if (this.tutorialIndex === 1) {
       if (p.isDrifting && Math.abs(p.slipAngle) > 0.16) {
@@ -1308,8 +1325,8 @@ export class FractureSimulation {
         if (this.barrels.filter((b) => !b.destroyed).length === 0) {
           this.spawnBarrelCluster(clamp(p.x + 220, 200, ARENA_WIDTH - 200), clamp(p.y - 90, 200, ARENA_HEIGHT - 200), 3);
         }
-        this.setNotice('Tutorial 3/4 · Dispara a un barril naranja');
-        this.addFloatingText(p.x, p.y - 36, 'Turbo recargado', FRACTURE_PALETTE.cyan);
+        this.setNotice(getMessages().sim.tutorialNotice3);
+        this.addFloatingText(p.x, p.y - 36, getMessages().sim.turboCharged, FRACTURE_PALETTE.cyan);
       }
     } else if (this.tutorialIndex === 2) {
       if (this.tutorialBarrelBoom) {
@@ -1327,8 +1344,8 @@ export class FractureSimulation {
         }
         this.tutorialDodgeSawTelegraph = false;
         this.tutorialDodgeTimer = 0;
-        this.setNotice('Tutorial 4/4 · Esquiva la línea láser ámbar');
-        this.addFloatingText(p.x, p.y - 36, 'Cadena activada', FRACTURE_PALETTE.amber);
+        this.setNotice(getMessages().sim.tutorialNotice4);
+        this.addFloatingText(p.x, p.y - 36, getMessages().sim.chainActivated, FRACTURE_PALETTE.amber);
       }
     } else if (this.tutorialIndex === 3) {
       if (this.enemies.some((e) => e.state === 'telegraph' || e.state === 'attack')) {
@@ -1340,8 +1357,8 @@ export class FractureSimulation {
       if (this.tutorialDodgeTimer >= 2.2 || this.enemies.length === 0) {
         this.tutorialFinished = true;
         this.enemies = [];
-        this.setNotice('Tutorial completado · Listo para la campaña');
-        this.addFloatingText(p.x, p.y - 36, 'Entrenamiento completado', FRACTURE_PALETTE.repair);
+        this.setNotice(getMessages().sim.tutorialNoticeDone);
+        this.addFloatingText(p.x, p.y - 36, getMessages().sim.trainingDone, FRACTURE_PALETTE.repair);
         this.emit({ type: 'tutorialCompleted', x: p.x, y: p.y });
       }
     }
@@ -1491,7 +1508,7 @@ export class FractureSimulation {
       const minD = p.radius + b.radius;
       if (d < minD && d > 0.001) {
         if (speed > 260) {
-          this.detonateBarrel(b, 'Embestida');
+          this.detonateBarrel(b, getMessages().sim.barrelRam);
         } else {
           const nx = dx / d;
           const ny = dy / d;
@@ -1830,7 +1847,7 @@ export class FractureSimulation {
         points.push({ x: curX, y: curY });
         bestBarrel.hp -= Math.round(dmg);
         bestBarrel.flashTimer = 0.08;
-        if (bestBarrel.hp <= 0) this.detonateBarrel(bestBarrel, 'Arco');
+        if (bestBarrel.hp <= 0) this.detonateBarrel(bestBarrel, getMessages().sim.barrelArc);
       } else if (targetKind === 'boss' && this.boss) {
         hitBoss = true;
         curX = this.boss.x;
@@ -1915,7 +1932,7 @@ export class FractureSimulation {
             b.hp -= proj.damage;
             b.flashTimer = 0.08;
             if (b.hp <= 0) {
-              this.detonateBarrel(b, 'Cadena');
+              this.detonateBarrel(b, getMessages().sim.barrelChain);
             }
             if (proj.blastRadius > 0) {
               this.triggerExplosion(proj.x, proj.y, proj.blastRadius, proj.damage, true);
@@ -1957,7 +1974,7 @@ export class FractureSimulation {
               const diff = Math.abs(normalizeAngle(incomingAngle - e.angle));
               if (diff <= e.shieldArc) {
                 this.spawnImpactSparks(proj.x, proj.y, FRACTURE_PALETTE.cyanCore, 5);
-                this.addFloatingText(e.x, e.y - e.radius - 10, 'Bloqueado', FRACTURE_PALETTE.trimSteel);
+                this.addFloatingText(e.x, e.y - e.radius - 10, getMessages().sim.blocked, FRACTURE_PALETTE.trimSteel);
                 this.emit({ type: 'shieldDeflect', x: proj.x, y: proj.y });
                 proj.active = false;
                 break;
@@ -2785,7 +2802,7 @@ export class FractureSimulation {
         e.vx *= -0.28;
         e.vy *= -0.28;
         this.spawnImpactSparks(e.x, e.y, FRACTURE_PALETTE.amberHot, 9);
-        this.addFloatingText(e.x, e.y - e.radius - 12, 'ATURDIDO', '#3DDC97');
+        this.addFloatingText(e.x, e.y - e.radius - 12, getMessages().sim.stunned, '#3DDC97');
       }
 
       // Contacto enemigo-jugador (recompensa embestida con turbo o roce lateral en derrape)
@@ -2820,7 +2837,7 @@ export class FractureSimulation {
             p.vx += (-ny * (p.slipAngle >= 0 ? 1 : -1) + nx * 0.6) * 95;
             p.vy += (nx * (p.slipAngle >= 0 ? 1 : -1) + ny * 0.6) * 95;
             this.spawnImpactSparks(p.x - nx * p.radius, p.y - ny * p.radius, FRACTURE_PALETTE.cyanCore, 7);
-            this.addFloatingText(p.x, p.y - 38, 'ROCE', FRACTURE_PALETTE.cyanCore);
+            this.addFloatingText(p.x, p.y - 38, getMessages().sim.graze, FRACTURE_PALETTE.cyanCore);
             this.emit({ type: 'driftGraze', x: p.x, y: p.y });
           } else {
             this.damagePlayer(contactDmg);
@@ -2950,7 +2967,7 @@ export class FractureSimulation {
       this.chainDetonations += blasts.length;
       const bonus = this.addScore(blasts.length * 150);
       this.addFloatingText(barrel.x, barrel.y - 26, `${label} x${blasts.length} · +${bonus}`, FRACTURE_PALETTE.amber);
-      this.setNotice(`Detonación en cadena x${blasts.length}`);
+      this.setNotice(formatText(getMessages().sim.chainDetonation, { count: blasts.length }));
       this.triggerHitStop(68, HitStopPriority.HIGH);
       this.emit({ type: 'chainBlast', count: blasts.length, x: barrel.x, y: barrel.y });
     } else {
@@ -3051,8 +3068,13 @@ export class FractureSimulation {
 
     const riskyMod = pool[firstIdx];
     const safeMod = pool[secondIdx];
-    const riskTemplate = RISK_ROUTES[this.gameplayRng.rangeInt(0, RISK_ROUTES.length - 1)];
-    const safeTemplate = SAFE_ROUTES[this.gameplayRng.rangeInt(0, SAFE_ROUTES.length - 1)];
+    const riskIdx = this.gameplayRng.rangeInt(0, RISK_ROUTES.length - 1);
+    const safeIdx = this.gameplayRng.rangeInt(0, SAFE_ROUTES.length - 1);
+    const msgs = getMessages();
+    const riskTemplate = msgs.riskRoutes[riskIdx] ?? RISK_ROUTES[riskIdx];
+    const safeTemplate = msgs.safeRoutes[safeIdx] ?? SAFE_ROUTES[safeIdx];
+    const riskyModLoc = getLocalizedModule(riskyMod.id);
+    const safeModLoc = getLocalizedModule(safeMod.id);
 
     const riskScrap = 120 + this.sector * 35;
     const safeScrap = 55 + this.sector * 18;
@@ -3063,38 +3085,42 @@ export class FractureSimulation {
         id: `route-risk-${nextSector}`,
         routeName: riskTemplate.name,
         riskTier: nextIsBoss ? 'Crítico' : 'Alto',
-        rewardSummary: `+${riskScrap} chatarra · +14% casco · 14 barriles`,
+        rewardSummary: formatText(msgs.choice.rewardSummary, { scrap: riskScrap, healPct: 14, barrels: 14 }),
         description: riskTemplate.desc,
         moduleId: riskyMod.id,
-        moduleName: riskyMod.name,
-        moduleEffect: riskyMod.effect,
+        moduleName: riskyModLoc.name,
+        moduleEffect: riskyModLoc.effect,
         scrapBonus: riskScrap,
         healRatio: 0.14,
         barrelCount: 14,
         enemyMultiplier: Number((nextMulBase + 0.18).toFixed(2)),
         nextIsBoss,
         nextBossName,
+        routeTemplateKind: 'risk',
+        routeTemplateIndex: riskIdx,
       },
       {
         id: `route-safe-${nextSector}`,
         routeName: safeTemplate.name,
         riskTier: 'Moderado',
-        rewardSummary: `+${safeScrap} chatarra · +34% casco · 9 barriles`,
+        rewardSummary: formatText(msgs.choice.rewardSummary, { scrap: safeScrap, healPct: 34, barrels: 9 }),
         description: safeTemplate.desc,
         moduleId: safeMod.id,
-        moduleName: safeMod.name,
-        moduleEffect: safeMod.effect,
+        moduleName: safeModLoc.name,
+        moduleEffect: safeModLoc.effect,
         scrapBonus: safeScrap,
         healRatio: 0.34,
         barrelCount: 9,
         enemyMultiplier: Number(nextMulBase.toFixed(2)),
         nextIsBoss,
         nextBossName,
+        routeTemplateKind: 'safe',
+        routeTemplateIndex: safeIdx,
       },
     ];
 
     this.phase = 'CHOICE';
-    this.setNotice(`Sector ${this.sector} despejado · Elige ruta`);
+    this.setNotice(formatText(msgs.sim.sectorClearedChoose, { sector: this.sector }));
   }
 
   public selectRoute(choiceId: string): void {
@@ -3142,15 +3168,17 @@ export class FractureSimulation {
       this.spawnBarrelCluster(bx, by, 2);
     }
 
+    const msgs = getMessages();
+    const localizedBiome = getLocalizedBiome(nextBiome.id);
     if (this.sector % 3 === 0) {
       this.spawnBoss();
-      const bossName = this.boss?.name ?? 'Jefe de sector';
-      this.addFloatingText(this.player.x, this.player.y - 36, `Jefe: ${bossName} · +${heal} casco`, FRACTURE_PALETTE.amber);
-      this.setNotice(`Alerta: ${bossName} en el sector`);
+      const bossName = this.boss ? getLocalizedBossName(this.boss.kind) : msgs.sim.bossGeneric;
+      this.addFloatingText(this.player.x, this.player.y - 36, formatText(msgs.sim.bossIncoming, { name: bossName, heal }), FRACTURE_PALETTE.amber);
+      this.setNotice(formatText(msgs.sim.bossAlertNotice, { name: bossName }));
     } else {
       this.spawnWave(this.wave);
-      this.addFloatingText(this.player.x, this.player.y - 36, `${nextBiome.name} · S${this.sector} · +${heal} casco`, FRACTURE_PALETTE.cyan);
-      this.setNotice(`${nextBiome.name} · Sector ${this.sector}`);
+      this.addFloatingText(this.player.x, this.player.y - 36, formatText(msgs.sim.sectorHealFloat, { biome: localizedBiome.name, sector: this.sector, heal }), FRACTURE_PALETTE.cyan);
+      this.setNotice(formatText(msgs.sim.sectorNotice, { biome: localizedBiome.name, sector: this.sector }));
     }
 
     this.phase = 'PLAYING';
@@ -3227,7 +3255,7 @@ export class FractureSimulation {
     if (node.hp <= 0 && this.boss) {
       node.destroyed = true;
       this.boss.weakNodesActive = Math.max(0, this.boss.weakNodes.filter((n) => !n.destroyed).length);
-      this.addFloatingText(this.boss.x, this.boss.y - this.boss.radius - 18, 'Nodo destruido · Blindaje reducido', FRACTURE_PALETTE.cyan);
+      this.addFloatingText(this.boss.x, this.boss.y - this.boss.radius - 18, getMessages().sim.nodeDestroyed, FRACTURE_PALETTE.cyan);
       this.triggerHitStop(60, HitStopPriority.HIGH);
       this.spawnExplosionParticles(
         this.boss.x + Math.cos(node.angle) * (this.boss.radius + 12),
@@ -3502,13 +3530,13 @@ export class FractureSimulation {
         maxLife: 0.45,
         color: b.kind === 'voltaic_guardian' ? FRACTURE_PALETTE.cyan : FRACTURE_PALETTE.amber,
       });
-      this.addFloatingText(b.x, b.y - b.radius - 16, `Fase 2 · ${b.phaseLabel}`, FRACTURE_PALETTE.amber);
-      this.setNotice(`${b.name} · Fase 2`);
+      this.addFloatingText(b.x, b.y - b.radius - 16, formatText(getMessages().sim.bossPhase2Float, { label: getLocalizedBossPhaseLabel(b.kind, 2) }), FRACTURE_PALETTE.amber);
+      this.setNotice(formatText(getMessages().sim.bossPhase2Notice, { name: getLocalizedBossName(b.kind) }));
       this.triggerHitStop(70, HitStopPriority.HIGH);
       this.emit({ type: 'bossPhase', bossKind: b.kind, x: b.x, y: b.y, count: 2 });
     } else if (b.phase === 2 && ratio <= 0.33 && b.hp > 0) {
       b.phase = 3;
-      b.phaseLabel = 'Sobrecarga crítica';
+      b.phaseLabel = getLocalizedBossPhaseLabel(b.kind, 3);
       b.weakNodesActive = Math.max(0, b.weakNodes.filter((n) => !n.destroyed).length);
       b.transitionFlash = 1.0;
       b.state = 'overdrive';
@@ -3522,8 +3550,8 @@ export class FractureSimulation {
         maxLife: 0.55,
         color: b.kind === 'voltaic_guardian' ? FRACTURE_PALETTE.cyan : FRACTURE_PALETTE.rust,
       });
-      this.addFloatingText(b.x, b.y - b.radius - 16, 'Fase 3 · Núcleo expuesto (+35% daño)', FRACTURE_PALETTE.amberHot);
-      this.setNotice(`${b.name} · Sobrecarga crítica`);
+      this.addFloatingText(b.x, b.y - b.radius - 16, getMessages().sim.bossPhase3Float, FRACTURE_PALETTE.amberHot);
+      this.setNotice(formatText(getMessages().sim.bossPhase3Notice, { name: getLocalizedBossName(b.kind) }));
       this.triggerHitStop(90, HitStopPriority.CRITICAL);
       this.emit({ type: 'bossPhase', bossKind: b.kind, x: b.x, y: b.y, count: 3 });
     }
@@ -3532,14 +3560,14 @@ export class FractureSimulation {
       const bx = b.x;
       const by = b.y;
       const defeatedKind = b.kind;
-      const defeatedName = b.name;
+      const defeatedName = getLocalizedBossName(defeatedKind);
       this.boss = null;
       this.electricZones = [];
       this.mines = [];
       this.kills++;
       const bossBonus = this.addScore(defeatedKind === 'slag_sovereign' ? 4000 : 2500);
-      this.addFloatingText(bx, by - 20, `${defeatedName} desmantelado · +${bossBonus}`, FRACTURE_PALETTE.amberHot);
-      this.setNotice('Jefe neutralizado · Sector despejado');
+      this.addFloatingText(bx, by - 20, formatText(getMessages().sim.bossDefeatedFloat, { name: defeatedName, bonus: bossBonus }), FRACTURE_PALETTE.amberHot);
+      this.setNotice(getMessages().sim.bossDefeatedNotice);
       this.triggerHitStop(120, HitStopPriority.CRITICAL);
       if (!this.reducedMotion) this.camera.shake = Math.max(this.camera.shake, 16);
 
@@ -3649,10 +3677,10 @@ export class FractureSimulation {
           this.addScore(gainedScrap * 5);
         } else if (item.kind === 'repair') {
           p.hp = Math.min(p.maxHp, p.hp + item.value);
-          this.addFloatingText(p.x, p.y - 22, `+${item.value} integridad`, FRACTURE_PALETTE.repair);
+          this.addFloatingText(p.x, p.y - 22, formatText(getMessages().sim.integrityPickup, { value: item.value }), FRACTURE_PALETTE.repair);
         } else {
           p.turbo = Math.min(p.turboMax, p.turbo + item.value);
-          this.addFloatingText(p.x, p.y - 22, `+${item.value} turbo`, FRACTURE_PALETTE.cyan);
+          this.addFloatingText(p.x, p.y - 22, formatText(getMessages().sim.turboPickup, { value: item.value }), FRACTURE_PALETTE.cyan);
         }
         this.emit({ type: 'pickupCollected', kind: item.kind, x: item.x, y: item.y });
         this.pickups.splice(i, 1);
@@ -3911,21 +3939,49 @@ export class FractureSimulation {
       sector: this.sector,
       expeditionMode: this.expeditionMode,
       biomeId: this.biomeId,
-      biomeName: getBiomeForSector(this.sector).name,
-      biomeSubtitle: getBiomeForSector(this.sector).subtitle,
+      biomeName: getLocalizedBiome(this.biomeId).name,
+      biomeSubtitle: getLocalizedBiome(this.biomeId).subtitle,
       biomeBannerTimer: this.biomeBannerTimer,
       activeRouteName: this.activeRouteName,
-      activeModules: this.activeModules,
-      routeChoices: this.routeChoices,
+      activeModules: this.activeModules.map((m) => ({
+        id: m.id,
+        name: getLocalizedModule(m.id).name,
+      })),
+      routeChoices: this.routeChoices.map((c) => {
+        const msgs = getMessages();
+        const modLoc = getLocalizedModule(c.moduleId);
+        const tpl =
+          c.routeTemplateKind === 'risk' && typeof c.routeTemplateIndex === 'number'
+            ? msgs.riskRoutes[c.routeTemplateIndex]
+            : c.routeTemplateKind === 'safe' && typeof c.routeTemplateIndex === 'number'
+              ? msgs.safeRoutes[c.routeTemplateIndex]
+              : undefined;
+        const healPct = Math.round(c.healRatio * 100);
+        return {
+          ...c,
+          routeName: tpl?.name ?? c.routeName,
+          description: tpl?.desc ?? c.description,
+          moduleName: modLoc.name,
+          moduleEffect: modLoc.effect,
+          rewardSummary: formatText(msgs.choice.rewardSummary, {
+            scrap: c.scrapBonus,
+            healPct,
+            barrels: c.barrelCount,
+          }),
+          nextBossName: c.nextIsBoss
+            ? getLocalizedBossName(this.getBossSpecForSector(this.sector + 1).kind)
+            : c.nextBossName,
+        };
+      }),
       tutorialStep: this.getTutorialStepState(),
       boss: this.boss
         ? {
             kind: this.boss.kind,
-            name: this.boss.name,
+            name: getLocalizedBossName(this.boss.kind),
             hp: Math.ceil(this.boss.hp),
             maxHp: this.boss.maxHp,
             phase: this.boss.phase,
-            phaseLabel: this.boss.phaseLabel,
+            phaseLabel: getLocalizedBossPhaseLabel(this.boss.kind, this.boss.phase),
             state: this.boss.state,
             weakNodesAlive: this.boss.weakNodes.filter((n) => !n.destroyed).length,
           }

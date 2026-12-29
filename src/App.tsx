@@ -9,7 +9,16 @@ import type { DeterministicReplayPlayer } from '@arcadekernel/core';
 import { FractureAudioEngine } from './fracture/audio';
 import { screenToWorldPoint } from './fracture/cameraMath';
 import { FIXED_SIM_DT } from './fracture/gameLoop';
+import {
+  formatText,
+  getIntlLocale,
+  getMessages,
+  sanitizeLocale,
+  setCurrentLocale,
+  type FractureLocale,
+} from './fracture/i18n';
 import { FractureLoopCoordinator } from './fracture/loopCoordinator';
+import { I18nProvider } from './i18n/I18nContext';
 import {
   createEmptyInput,
   createEmptyTouchState,
@@ -96,6 +105,11 @@ export default function App() {
   const activeGhostRef = useRef<SavedReplayEntry | null>(null);
   const lastSavedReplayRef = useRef<SavedReplayEntry | null>(null);
 
+  const activeLocale = sanitizeLocale(progress.locale);
+  const localeRef = useRef<FractureLocale>(activeLocale);
+  localeRef.current = activeLocale;
+  setCurrentLocale(activeLocale);
+
   if (!simRef.current) {
     simRef.current = new FractureSimulation({
       seed: seedInput,
@@ -153,15 +167,16 @@ export default function App() {
 
   const copyTextWithFallback = useCallback(
     (text: string, label: string) => {
+      const m = getMessages(localeRef.current).replay;
       setExportedCode(text);
       const showFallback = () => {
-        const msg = `${label} listo en el campo de selección manual.`;
+        const msg = formatText(m.manualFieldReady, { label });
         setShareNotice(msg);
         setShareFeedback({ ok: true, text: msg });
       };
       void runtime.clipboard.writeText(text).then((ok) => {
         if (ok) {
-          const msg = `${label} copiado al portapapeles.`;
+          const msg = formatText(m.copiedToClipboard, { label });
           setShareNotice(msg);
           setShareFeedback({ ok: true, text: msg });
         } else {
@@ -379,10 +394,11 @@ export default function App() {
     setCanSaveReplay(false);
     const code = encodeReplayCode(compiled.entry);
     setExportedCode(code);
+    const m = getMessages(localeRef.current).replay;
     setShareNotice(
       saved.outcome === 'saved-compact'
-        ? 'Replay guardado (modo compacto) y código FR5 generado.'
-        : 'Replay guardado y código FR5 generado.',
+        ? m.savedCompactNotice
+        : m.savedNotice,
     );
     if (compiled.result.verified) {
       syncProgress((p) => ({
@@ -397,17 +413,18 @@ export default function App() {
     const target = lastSavedReplayRef.current ?? savedReplays.find((r) => r.version === 5);
     if (!target || target.version !== 5) return;
     const code = encodeReplayCode(target);
-    copyTextWithFallback(code, 'Código de replay');
+    copyTextWithFallback(code, getMessages(localeRef.current).replay.codeLabel);
   }, [copyTextWithFallback, savedReplays]);
 
   const handleExportReplayCode = useCallback((id: string) => {
     const target = savedReplays.find((r) => r.id === id);
     if (!target || target.version !== 5) return;
     const code = encodeReplayCode(target);
-    copyTextWithFallback(code, 'Código de replay');
+    copyTextWithFallback(code, getMessages(localeRef.current).replay.codeLabel);
   }, [copyTextWithFallback, savedReplays]);
 
   const handleImportReplayCode = useCallback((raw: string): boolean => {
+    const m = getMessages(localeRef.current).replay;
     const result = importReplayCode(raw);
     if (!result.ok) {
       setShareFeedback({ ok: false, text: result.error });
@@ -417,6 +434,7 @@ export default function App() {
     setSavedReplays(saved.entries);
     if (saved.outcome === 'failed') {
       console.warn('[fracture:app] Imported replay could not be persisted.', saved.error, saved.detail);
+      setShareFeedback({ ok: false, text: m.saveStorageFail });
       return false;
     }
     setSeedInput(result.entry.seed);
@@ -428,17 +446,20 @@ export default function App() {
       verifiedReplaysCount: result.verified ? p.verifiedReplaysCount + 1 : p.verifiedReplaysCount,
     }));
     const text = result.verified
-      ? `Replay importado y verificado (0 divergencias) · Semilla ${result.entry.seed} · Fantasma activado.`
-      : `Replay importado con aviso de divergencia en tick ${result.divergenceTick}.`;
+      ? formatText(m.importedVerified, { seed: result.entry.seed })
+      : formatText(m.importedDivergence, { tick: result.divergenceTick });
     setShareFeedback({ ok: result.verified, text });
     return true;
   }, [runtime, syncProgress]);
 
   const handleCopySeedLink = useCallback(() => {
+    const m = getMessages(localeRef.current).replay;
     const cleanSeed = sanitizeSeed(seedInput);
     const url = buildSeedShareUrl(cleanSeed, runtime.lifecycle.getBaseShareUrl());
     void runtime.clipboard.writeText(url).then((ok) => {
-      const msg = ok ? `Enlace de semilla ${cleanSeed} copiado.` : `Enlace listo: ${url}`;
+      const msg = ok
+        ? formatText(m.seedLinkCopied, { seed: cleanSeed })
+        : formatText(m.seedLinkReady, { url });
       setShareNotice(msg);
       setShareFeedback({ ok: true, text: msg });
     });
@@ -457,7 +478,12 @@ export default function App() {
     replayAdapterRef.current = adapter;
     sim.replaySpeed = 1;
     sim.replayProgress = 0;
-    sim.replayLabel = `Semilla ${entry.seed} · ${entry.score.toLocaleString('es-ES')} pts · Hash ${entry.finalHash}`;
+    const cur = localeRef.current;
+    sim.replayLabel = formatText(getMessages(cur).replay.replayLabelWeb, {
+      seed: entry.seed,
+      score: entry.score.toLocaleString(getIntlLocale(cur)),
+      hash: entry.finalHash,
+    });
     sim.setPhase('REPLAY');
     setReplayVerification(null);
     setCanSaveReplay(false);
@@ -508,6 +534,18 @@ export default function App() {
 
   const handleToggleReducedMotion = useCallback(() => {
     syncProgress((p) => ({ ...p, reducedMotion: !p.reducedMotion }));
+  }, [syncProgress]);
+
+  const handleChangeLocale = useCallback((nextLocale: FractureLocale) => {
+    const safe = sanitizeLocale(nextLocale);
+    localeRef.current = safe;
+    setCurrentLocale(safe);
+    syncProgress((p) => ({ ...p, locale: safe }));
+    setShareNotice(null);
+    setShareFeedback(null);
+    if (simRef.current) {
+      setHud(simRef.current.getHudSnapshot());
+    }
   }, [syncProgress]);
 
   const handleMoveStick = useCallback((steer: number, throttle: number, active: boolean) => {
@@ -814,11 +852,12 @@ export default function App() {
   }, [progress, seedInput, syncProgress]);
 
   return (
-    <ErrorBoundary>
-      <div
-        data-reduced-motion={progress.reducedMotion ? 'true' : 'false'}
-        className="h-screen flex flex-col bg-[#0B0C0F] text-[#F4F3EF] overflow-hidden"
-      >
+    <I18nProvider locale={activeLocale} onChangeLocale={handleChangeLocale}>
+      <ErrorBoundary>
+        <div
+          data-reduced-motion={progress.reducedMotion ? 'true' : 'false'}
+          className="h-screen flex flex-col bg-[#0B0C0F] text-[#F4F3EF] overflow-hidden"
+        >
         <TopBar
           activeView={activeView}
           phase={hud.phase}
@@ -894,7 +933,8 @@ export default function App() {
         )}
 
         {activeView === 'guide' && <GuideView />}
-      </div>
-    </ErrorBoundary>
+        </div>
+      </ErrorBoundary>
+    </I18nProvider>
   );
 }

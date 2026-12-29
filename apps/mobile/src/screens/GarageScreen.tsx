@@ -10,14 +10,19 @@ import {
 } from 'react-native';
 import {
   CHASSIS_LIST,
+  SUPPORTED_LOCALES,
   WEAPON_LIST,
   computeScoreMultiplier,
   getFractureMutators,
+  getLocalizedChassis,
+  getLocalizedWeapon,
   type ChassisId,
+  type FractureLocale,
   type FractureStoredProgress,
   type SavedReplayEntry,
   type WeaponId,
 } from '../fractureCore';
+import { useMobileI18n } from '../i18n';
 import { MOBILE_COLORS } from '../theme';
 
 interface GarageScreenProps {
@@ -38,6 +43,7 @@ interface GarageScreenProps {
   onPlayReplay: (entry: SavedReplayEntry) => void;
   onDeleteReplay: (id: string) => void;
   onCopySeedLink: () => void;
+  onChangeLocale: (locale: FractureLocale) => void;
 }
 
 export function GarageScreen({
@@ -58,22 +64,28 @@ export function GarageScreen({
   onPlayReplay,
   onDeleteReplay,
   onCopySeedLink,
+  onChangeLocale,
 }: GarageScreenProps) {
+  const { locale, intlLocale, messages, fmt } = useMobileI18n();
   const [importText, setImportText] = useState('');
-  const mutators = getFractureMutators();
+  const mutators = getFractureMutators(locale);
   const multiplier = computeScoreMultiplier(progress.activeMutators);
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
       <View style={styles.headerRow}>
         <View style={styles.headerCopy}>
-          <Text style={styles.heading}>Garaje y preparación</Text>
+          <Text style={styles.heading}>{messages.garage.heading}</Text>
           <Text style={styles.headerSub}>
-            Mejor marca {progress.bestScore} · Mejor oleada {progress.bestWave} · Chatarra {progress.totalScrap}
+            {fmt(messages.garage.mobileStats, {
+              best: progress.bestScore.toLocaleString(intlLocale),
+              wave: progress.bestWave,
+              scrap: progress.totalScrap,
+            })}
           </Text>
         </View>
         <Pressable onPress={onLaunchRun} style={styles.launchBtn}>
-          <Text style={styles.launchText}>Iniciar campaña</Text>
+          <Text style={styles.launchText}>{messages.garage.startCampaign}</Text>
         </Pressable>
       </View>
 
@@ -96,10 +108,11 @@ export function GarageScreen({
       ) : null}
 
       {/* Chasis */}
-      <Text style={styles.sectionTitle}>Chasis</Text>
+      <Text style={styles.sectionTitle}>{messages.garage.chassisHeading}</Text>
       <View style={styles.rowWrap}>
         {CHASSIS_LIST.map((ch) => {
           const active = progress.selectedChassis === ch.id;
+          const loc = getLocalizedChassis(ch.id, locale);
           return (
             <Pressable
               key={ch.id}
@@ -107,11 +120,11 @@ export function GarageScreen({
               style={[styles.chassisItem, active && styles.chassisItemActive]}
             >
               <Text style={[styles.cardCode, active && styles.accentText]}>
-                {ch.code} · {ch.name}
+                {ch.code} · {loc.name}
               </Text>
-              <Text style={styles.cardSub}>{ch.role}</Text>
+              <Text style={styles.cardSub}>{loc.role}</Text>
               <Text style={styles.cardStats}>
-                HP {ch.maxHp} · Vel {ch.stats.speed} · Der {ch.stats.drift}
+                {messages.hud.hpShort} {ch.maxHp} · {messages.garage.statVelShort} {ch.stats.speed} · {messages.garage.statDriftShort} {ch.stats.drift}
               </Text>
             </Pressable>
           );
@@ -119,10 +132,11 @@ export function GarageScreen({
       </View>
 
       {/* Arma de torreta como lista técnica */}
-      <Text style={styles.sectionTitle}>Arma de torreta</Text>
+      <Text style={styles.sectionTitle}>{messages.garage.weaponHeading}</Text>
       <View style={styles.ledger}>
         {WEAPON_LIST.map((wp) => {
           const active = progress.selectedWeapon === wp.id;
+          const loc = getLocalizedWeapon(wp.id, locale);
           return (
             <Pressable
               key={wp.id}
@@ -131,13 +145,13 @@ export function GarageScreen({
             >
               <View style={styles.ledgerLeft}>
                 <Text style={styles.cardCode}>
-                  {wp.shortName}
-                  {active ? ' · Activa' : ''}
+                  {loc.shortName}
+                  {active ? ` · ${messages.garage.activeFem}` : ''}
                 </Text>
-                <Text style={styles.cardSub}>{wp.role}</Text>
+                <Text style={styles.cardSub}>{loc.role}</Text>
               </View>
               <Text style={styles.cardStats}>
-                Daño {wp.damage} · Cad {wp.stats.cadence}
+                {messages.garage.damage} {wp.damage} · {messages.garage.cadenceShort} {wp.stats.cadence}
               </Text>
             </Pressable>
           );
@@ -147,7 +161,7 @@ export function GarageScreen({
       {/* Semilla y preferencias */}
       <View style={styles.twoCol}>
         <View style={styles.sectionBlock}>
-          <Text style={styles.sectionTitle}>Semilla del sector</Text>
+          <Text style={styles.sectionTitle}>{messages.garage.seedHeadingShort}</Text>
           <View style={styles.inputRow}>
             <TextInput
               value={seedInput}
@@ -158,18 +172,37 @@ export function GarageScreen({
               style={styles.input}
             />
             <Pressable onPress={onRandomSeed} style={styles.smallBtn}>
-              <Text style={styles.smallBtnText}>Azar</Text>
+              <Text style={styles.smallBtnText}>{messages.garage.randomShort}</Text>
             </Pressable>
             <Pressable onPress={onCopySeedLink} style={styles.smallBtn}>
-              <Text style={styles.smallBtnText}>Enlace</Text>
+              <Text style={styles.smallBtnText}>{messages.garage.link}</Text>
             </Pressable>
           </View>
         </View>
 
         <View style={styles.sectionBlock}>
-          <Text style={styles.sectionTitle}>Opciones</Text>
+          <Text style={styles.sectionTitle}>{messages.garage.optionsHeading}</Text>
           <View style={styles.toggleRow}>
-            <Text style={styles.toggleLabel}>Audio silenciado</Text>
+            <Text style={styles.toggleLabel}>{messages.meta.languageLabel}</Text>
+            <View style={styles.langRow}>
+              {SUPPORTED_LOCALES.map((code) => {
+                const active = locale === code;
+                return (
+                  <Pressable
+                    key={code}
+                    onPress={() => onChangeLocale(code)}
+                    style={[styles.smallBtn, active && styles.langBtnActive]}
+                  >
+                    <Text style={[styles.smallBtnText, active && styles.langBtnTextActive]}>
+                      {code === 'gl' ? messages.meta.glName : messages.meta.enName}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+          <View style={styles.toggleRow}>
+            <Text style={styles.toggleLabel}>{messages.garage.mutedAudio}</Text>
             <Switch
               value={progress.muted}
               onValueChange={onToggleMuted}
@@ -177,7 +210,7 @@ export function GarageScreen({
             />
           </View>
           <View style={styles.toggleRow}>
-            <Text style={styles.toggleLabel}>Movimiento reducido</Text>
+            <Text style={styles.toggleLabel}>{messages.garage.reducedMotionTitle}</Text>
             <Switch
               value={progress.reducedMotion}
               onValueChange={onToggleReducedMotion}
@@ -189,8 +222,10 @@ export function GarageScreen({
 
       {/* Mutadores */}
       <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>Mutadores de expedición</Text>
-        <Text style={styles.multiplierText}>Multiplicador x{multiplier.toFixed(2)}</Text>
+        <Text style={styles.sectionTitle}>{messages.garage.mutatorsHeading}</Text>
+        <Text style={styles.multiplierText}>
+          {fmt(messages.garage.multiplier, { value: multiplier.toFixed(2) })}
+        </Text>
       </View>
       <View style={styles.ledger}>
         {mutators.map((m) => {
@@ -223,7 +258,11 @@ export function GarageScreen({
                   },
                 ]}
               >
-                {active ? 'Activo' : m.scoreDelta > 0 ? `+${Math.round(m.scoreDelta * 100)}%` : 'Ventaja'}
+                {active
+                  ? messages.garage.activeMasc
+                  : m.scoreDelta > 0
+                    ? `+${Math.round(m.scoreDelta * 100)}%`
+                    : messages.garage.advantage}
               </Text>
             </Pressable>
           );
@@ -232,12 +271,12 @@ export function GarageScreen({
 
       {/* Replays */}
       <View style={styles.sectionBlock}>
-        <Text style={styles.sectionTitle}>Replays FR5</Text>
+        <Text style={styles.sectionTitle}>{messages.common.replay} FR5</Text>
         <View style={styles.inputRow}>
           <TextInput
             value={importText}
             onChangeText={setImportText}
-            placeholder="Pega código FR5-..."
+            placeholder={messages.garage.importPlaceholderMobile}
             placeholderTextColor={MOBILE_COLORS.textSecondary}
             autoCapitalize="none"
             autoCorrect={false}
@@ -252,13 +291,13 @@ export function GarageScreen({
             }}
             style={styles.outlineBtn}
           >
-            <Text style={styles.outlineBtnText}>Importar</Text>
+            <Text style={styles.outlineBtnText}>{messages.garage.importBtn}</Text>
           </Pressable>
         </View>
 
         {savedReplays.length === 0 ? (
           <Text style={styles.cardStats}>
-            Aún no hay replays guardados. Termina una expedición o importa un código FR5-.
+            {messages.garage.noReplaysMobile}
           </Text>
         ) : (
           <View style={styles.replayList}>
@@ -268,16 +307,17 @@ export function GarageScreen({
                 <View key={entry.id} style={styles.replayRow}>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.replayTitle}>
-                      {entry.seed} · {entry.score} pts · Sector {entry.sector}
+                      {entry.seed} · {entry.score.toLocaleString(intlLocale)} pts · {messages.common.sector} {entry.sector}
                     </Text>
                     <Text style={styles.cardStats}>
-                      {entry.chassisId} / {entry.weaponId} · {isLegacy ? `Legacy v${entry.version ?? 1}` : 'v5'}
+                      {entry.chassisId} / {entry.weaponId} ·{' '}
+                      {isLegacy ? fmt(messages.garage.legacyTag, { version: entry.version ?? 1 }) : 'v5'}
                     </Text>
                   </View>
                   {!isLegacy ? (
                     <>
                       <Pressable onPress={() => onPlayReplay(entry)} style={styles.smallBtn}>
-                        <Text style={styles.smallBtnText}>Ver</Text>
+                        <Text style={styles.smallBtnText}>{messages.garage.view}</Text>
                       </Pressable>
                       <Pressable onPress={() => onCopyReplayCode(entry)} style={styles.smallBtn}>
                         <Text style={styles.smallBtnText}>FR5</Text>
@@ -433,6 +473,15 @@ const styles = StyleSheet.create({
     paddingBottom: 8,
   },
   toggleLabel: { color: MOBILE_COLORS.textSecondary, fontSize: 12 },
+  langRow: { flexDirection: 'row', gap: 6 },
+  langBtnActive: {
+    borderColor: MOBILE_COLORS.accent,
+    backgroundColor: MOBILE_COLORS.accent,
+  },
+  langBtnTextActive: {
+    color: MOBILE_COLORS.accentInk,
+    fontWeight: '700',
+  },
   replayList: { borderTopWidth: 1, borderTopColor: MOBILE_COLORS.border },
   replayRow: {
     flexDirection: 'row',

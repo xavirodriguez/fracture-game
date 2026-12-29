@@ -10,6 +10,7 @@ import {
   drawRivet,
   type ShieldDeflectWaveFX,
 } from './enemyRenderer';
+import { getMessages } from './i18n';
 import { FRACTURE_PALETTE, FRACTURE_UI_TOKENS } from './palette';
 import {
   SUN_DIR_X,
@@ -19,6 +20,7 @@ import {
   type FracturePuddle,
 } from './proceduralTextures';
 import { ARENA_HEIGHT, ARENA_WIDTH, type FractureSimulation } from './simulation';
+import { getChassisSilhouettePoints } from './geometry';
 import { hashSeedToUint32 } from './seed';
 import {
   createVoronoiCrater,
@@ -40,55 +42,14 @@ function clamp(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v;
 }
 
-/** Traza la silueta distintiva de cada chasis (compartida entre jugador, Fresnel rim, motion blur y ghost replay). */
+/** Traza la silueta distintiva de cada chasis (compartida entre jugador, Fresnel rim, motion blur, ghost replay y Skia móvil). */
 export function traceChassisPath(ctx: CanvasRenderingContext2D, chassisId: ChassisId, r: number): void {
+  const pts = getChassisSilhouettePoints(chassisId, r);
   ctx.beginPath();
-  if (chassisId === 'siege') {
-    // Plataforma pesada con pala frontal ancha en ángulo, cintura rehundida y zaga cuadrada
-    ctx.moveTo(r * 1.18, -r * 0.72);
-    ctx.lineTo(r * 1.32, -r * 0.44);
-    ctx.lineTo(r * 1.32, r * 0.44);
-    ctx.lineTo(r * 1.18, r * 0.72);
-    ctx.lineTo(r * 0.62, r * 0.94);
-    ctx.lineTo(r * 0.08, r * 0.84);
-    ctx.lineTo(-r * 0.48, r * 0.96);
-    ctx.lineTo(-r * 1.16, r * 0.92);
-    ctx.lineTo(-r * 1.16, -r * 0.92);
-    ctx.lineTo(-r * 0.48, -r * 0.96);
-    ctx.lineTo(r * 0.08, -r * 0.84);
-    ctx.lineTo(r * 0.62, -r * 0.94);
-  } else if (chassisId === 'harpoon') {
-    // Proa bifurcada en V profunda tipo catamarán con flotadores laterales escalonados
-    ctx.moveTo(r * 1.48, -r * 0.34);
-    ctx.lineTo(r * 1.42, -r * 0.14);
-    ctx.lineTo(r * 0.74, -r * 0.1);
-    ctx.lineTo(r * 0.74, r * 0.1);
-    ctx.lineTo(r * 1.42, r * 0.14);
-    ctx.lineTo(r * 1.48, r * 0.34);
-    ctx.lineTo(r * 1.06, r * 0.74);
-    ctx.lineTo(r * 0.18, r * 0.66);
-    ctx.lineTo(-r * 0.36, r * 0.82);
-    ctx.lineTo(-r * 1.06, r * 0.76);
-    ctx.lineTo(-r * 1.16, r * 0.36);
-    ctx.lineTo(-r * 0.72, 0);
-    ctx.lineTo(-r * 1.16, -r * 0.36);
-    ctx.lineTo(-r * 1.06, -r * 0.76);
-    ctx.lineTo(-r * 0.36, -r * 0.82);
-    ctx.lineTo(r * 0.18, -r * 0.66);
-    ctx.lineTo(r * 1.06, -r * 0.74);
-  } else {
-    // Interceptor K-4: aguja aerodinámica con alerones delta agudos y cola cónica
-    ctx.moveTo(r * 1.56, 0);
-    ctx.lineTo(r * 0.64, r * 0.38);
-    ctx.lineTo(r * 0.12, r * 0.86);
-    ctx.lineTo(-r * 0.56, r * 0.72);
-    ctx.lineTo(-r * 1.24, r * 0.42);
-    ctx.lineTo(-r * 0.94, 0);
-    ctx.lineTo(-r * 1.24, -r * 0.42);
-    ctx.lineTo(-r * 0.56, -r * 0.72);
-    ctx.lineTo(r * 0.12, -r * 0.86);
-    ctx.lineTo(r * 0.64, -r * 0.38);
-  }
+  pts.forEach((pt, idx) => {
+    if (idx === 0) ctx.moveTo(pt.x, pt.y);
+    else ctx.lineTo(pt.x, pt.y);
+  });
   ctx.closePath();
 }
 
@@ -1625,7 +1586,7 @@ export class FractureCanvasRenderer {
     ctx.font = '500 10px "IBM Plex Mono", monospace';
     ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(103, 232, 249, 0.72)';
-    ctx.fillText('FANTASMA', 0, -r - 12);
+    ctx.fillText(getMessages().sim.ghostLabel, 0, -r - 12);
 
     // Chasis translúcido fiel a la silueta grabada
     ctx.save();

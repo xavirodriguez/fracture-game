@@ -1,5 +1,6 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { getMessages } from '../fractureCore';
 import { MOBILE_COLORS } from '../theme';
 
 interface ErrorBoundaryState {
@@ -16,7 +17,7 @@ export class ErrorBoundary extends React.Component<
   static getDerivedStateFromError(error: Error): ErrorBoundaryState {
     return {
       hasError: true,
-      message: error?.message || 'Error inesperado en la aplicación.',
+      message: error?.message || getMessages().errorBoundary.fallback,
     };
   }
 
@@ -26,16 +27,17 @@ export class ErrorBoundary extends React.Component<
 
   render() {
     if (this.state.hasError) {
+      const m = getMessages().errorBoundary;
       return (
         <View style={styles.container}>
           <View style={styles.panel}>
-            <Text style={styles.title}>Error al cargar la sesión</Text>
+            <Text style={styles.title}>{m.title}</Text>
             <Text style={styles.message}>{this.state.message}</Text>
             <Pressable
               onPress={() => this.setState({ hasError: false, message: '' })}
               style={styles.button}
             >
-              <Text style={styles.buttonText}>Reintentar</Text>
+              <Text style={styles.buttonText}>{m.retry}</Text>
             </Pressable>
           </View>
         </View>

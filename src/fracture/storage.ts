@@ -1,4 +1,5 @@
 import { BIOME_ORDER, type BiomeId } from './biomes';
+import { DEFAULT_LOCALE, sanitizeLocale } from './i18n';
 import { sanitizeMutatorIds } from './mutators';
 import {
   createWebLocalStorageAdapter,
@@ -82,6 +83,7 @@ export const DEFAULT_PROGRESS: FractureStoredProgress = {
   muted: false,
   touchMode: 'auto',
   reducedMotion: false,
+  locale: DEFAULT_LOCALE,
 };
 
 function sanitizeSetArray<T extends string>(raw: unknown, allowed: ReadonlySet<T>, fallback: T[] = []): T[] {
@@ -129,6 +131,7 @@ export function sanitizeProgress(
     muted: Boolean(parsed.muted),
     touchMode: parsed.touchMode && VALID_TOUCH_MODES.has(parsed.touchMode) ? parsed.touchMode : 'auto',
     reducedMotion: typeof parsed.reducedMotion === 'boolean' ? parsed.reducedMotion : defaultReduced,
+    locale: sanitizeLocale(parsed.locale),
   };
 }
 

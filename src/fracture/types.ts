@@ -1,4 +1,5 @@
 import type { BiomeId } from './biomes';
+import type { FractureLocale } from './i18n';
 
 export type GamePhase =
   | 'TITLE_MENU'
@@ -37,6 +38,8 @@ export interface RouteChoiceOption {
   enemyMultiplier: number;
   nextIsBoss: boolean;
   nextBossName?: string;
+  routeTemplateKind?: 'risk' | 'safe';
+  routeTemplateIndex?: number;
 }
 
 export interface BossWeakNode {
@@ -644,6 +647,7 @@ export interface FractureStoredProgress {
   muted: boolean;
   touchMode: TouchControlsMode;
   reducedMotion: boolean;
+  locale?: FractureLocale;
 }
 
 export type FractureEventName =

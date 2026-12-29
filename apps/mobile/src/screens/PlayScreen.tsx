@@ -7,7 +7,12 @@ import {
   type LayoutChangeEvent,
 } from 'react-native';
 import { Canvas, Picture, type SkPicture } from '@shopify/react-native-skia';
-import type { FractureHudSnapshot, RouteChoiceOption } from '../fractureCore';
+import {
+  getLocalizedRiskTier,
+  type FractureHudSnapshot,
+  type RouteChoiceOption,
+} from '../fractureCore';
+import { useMobileI18n } from '../i18n';
 import { TouchControlsNative } from '../components/TouchControlsNative';
 import { MOBILE_COLORS } from '../theme';
 
@@ -81,6 +86,7 @@ export function PlayScreen({
   onDriftChange,
   onTurboChange,
 }: PlayScreenProps) {
+  const { locale, intlLocale, messages, fmt } = useMobileI18n();
   const [size, setSize] = useState({ width: 0, height: 0 });
 
   const handleLayout = (e: LayoutChangeEvent) => {
@@ -114,7 +120,7 @@ export function PlayScreen({
           <View style={styles.hudGroup}>
             <View style={styles.gaugeWrap}>
               <Text style={[styles.gaugeLabel, hud.integrityAlert && styles.gaugeLabelAlert]}>
-                HP {Math.ceil(hud.hp)}
+                {messages.hud.hpShort} {Math.ceil(hud.hp)}
               </Text>
               <View style={styles.gaugeTrack}>
                 <View
@@ -131,7 +137,7 @@ export function PlayScreen({
               </View>
             </View>
             <View style={styles.gaugeWrap}>
-              <Text style={styles.gaugeLabel}>Turbo</Text>
+              <Text style={styles.gaugeLabel}>{messages.hud.turbo}</Text>
               <View style={styles.gaugeTrack}>
                 <View
                   style={[
@@ -149,9 +155,9 @@ export function PlayScreen({
           </View>
 
           <View style={styles.hudCenter}>
-            <Text style={styles.hudScore}>{hud.score.toLocaleString()}</Text>
+            <Text style={styles.hudScore}>{hud.score.toLocaleString(intlLocale)}</Text>
             <Text style={styles.hudMeta}>
-              S{hud.sector} · Ola {hud.wave} · {hud.biomeName}
+              S{hud.sector} · {fmt(messages.hud.waveShort, { wave: hud.wave })} · {hud.biomeName}
               {hud.combo > 1 ? ` · x${hud.combo}` : ''}
             </Text>
           </View>
@@ -161,7 +167,9 @@ export function PlayScreen({
               onPress={onToggleMute}
               style={[styles.hudBtn, hud.muted && styles.hudBtnMuted]}
             >
-              <Text style={styles.hudBtnText}>{hud.muted ? 'Mute' : 'Audio'}</Text>
+              <Text style={styles.hudBtnText}>
+                {hud.muted ? messages.common.muted : messages.common.audio}
+              </Text>
             </Pressable>
             {hud.phase === 'REPLAY' ? (
               <>
@@ -169,7 +177,7 @@ export function PlayScreen({
                   <Text style={styles.hudBtnText}>{hud.replaySpeed}x</Text>
                 </Pressable>
                 <Pressable onPress={onExitReplay} style={styles.hudBtnAccent}>
-                  <Text style={styles.hudBtnAccentText}>Salir</Text>
+                  <Text style={styles.hudBtnAccentText}>{messages.common.exit}</Text>
                 </Pressable>
               </>
             ) : (
@@ -240,20 +248,23 @@ export function PlayScreen({
               <Text style={styles.wordmark}>URE</Text>
             </View>
             <Text style={styles.subtitle}>
-              Semilla {hud.seed} · Mejor marca {hud.bestScore.toLocaleString()}
+              {fmt(messages.title.seedBestMeta, {
+                seed: hud.seed,
+                best: hud.bestScore.toLocaleString(intlLocale),
+              })}
             </Text>
             <View style={styles.btnRow}>
               <Pressable onPress={onStartCampaign} style={styles.primaryBtn}>
-                <Text style={styles.primaryBtnText}>Iniciar campaña</Text>
+                <Text style={styles.primaryBtnText}>{messages.title.startCampaign}</Text>
               </Pressable>
               <Pressable onPress={onStartEndless} style={styles.secondaryBtn}>
-                <Text style={styles.secondaryBtnText}>Infinito</Text>
+                <Text style={styles.secondaryBtnText}>{messages.common.endless}</Text>
               </Pressable>
               <Pressable onPress={onStartTutorial} style={styles.secondaryBtn}>
-                <Text style={styles.secondaryBtnText}>Tutorial</Text>
+                <Text style={styles.secondaryBtnText}>{messages.common.tutorial}</Text>
               </Pressable>
               <Pressable onPress={onOpenGarage} style={styles.secondaryBtn}>
-                <Text style={styles.secondaryBtnText}>Garaje</Text>
+                <Text style={styles.secondaryBtnText}>{messages.common.garage}</Text>
               </Pressable>
             </View>
           </View>
@@ -265,19 +276,19 @@ export function PlayScreen({
         <View style={styles.overlay}>
           <View style={styles.panelNarrow}>
             <View style={styles.accentStrip} />
-            <Text style={styles.title}>Pausa</Text>
+            <Text style={styles.title}>{messages.pause.heading}</Text>
             <Text style={styles.subtitle}>
-              Sector {hud.sector} · Ola {hud.wave}
+              {fmt(messages.pause.metaMobile, { sector: hud.sector, wave: hud.wave })}
             </Text>
             <View style={styles.btnStack}>
               <Pressable onPress={onTogglePause} style={styles.primaryBtnFull}>
-                <Text style={styles.primaryBtnText}>Reanudar</Text>
+                <Text style={styles.primaryBtnText}>{messages.pause.resume}</Text>
               </Pressable>
               <Pressable onPress={onRestart} style={styles.secondaryBtnFull}>
-                <Text style={styles.secondaryBtnText}>Reiniciar sector</Text>
+                <Text style={styles.secondaryBtnText}>{messages.pause.restartSector}</Text>
               </Pressable>
               <Pressable onPress={onOpenGarage} style={styles.secondaryBtnFull}>
-                <Text style={styles.secondaryBtnText}>Garaje</Text>
+                <Text style={styles.secondaryBtnText}>{messages.common.garage}</Text>
               </Pressable>
             </View>
           </View>
@@ -289,8 +300,12 @@ export function PlayScreen({
         <View style={styles.overlay}>
           <View style={styles.panelWide}>
             <View style={styles.choiceHeader}>
-              <Text style={styles.titleSm}>Sector {hud.sector + 1}: elige ruta</Text>
-              <Text style={styles.subtitle}>Sector {hud.sector} despejado</Text>
+              <Text style={styles.titleSm}>
+                {fmt(messages.choice.heading, { sector: hud.sector + 1 })}
+              </Text>
+              <Text style={styles.subtitle}>
+                {fmt(messages.choice.cleared, { sector: hud.sector })}
+              </Text>
             </View>
             <View style={styles.routeRow}>
               {hud.routeChoices.map((route: RouteChoiceOption) => {
@@ -312,7 +327,9 @@ export function PlayScreen({
                           { color: isRisky ? MOBILE_COLORS.accent : MOBILE_COLORS.success },
                         ]}
                       >
-                        Riesgo {route.riskTier}
+                        {fmt(messages.choice.riskLabel, {
+                          tier: getLocalizedRiskTier(route.riskTier, locale),
+                        })}
                       </Text>
                     </View>
                     <Text style={styles.routeMod}>{route.moduleName}</Text>
@@ -338,23 +355,23 @@ export function PlayScreen({
             ]}
           >
             <Text style={styles.titleSm}>
-              {hud.phase === 'VICTORY' ? 'Sector asegurado' : 'Integridad agotada'}
+              {hud.phase === 'VICTORY' ? messages.victory.heading : messages.gameOver.heading}
             </Text>
-            <Text style={styles.heroScore}>{hud.score.toLocaleString()} pts</Text>
+            <Text style={styles.heroScore}>{hud.score.toLocaleString(intlLocale)} pts</Text>
             <Text style={styles.subtitle}>
-              Sector {hud.sector} · Ola {hud.wave} · Bajas {hud.kills} · Chatarra +{hud.scrap}
+              {messages.common.sector} {hud.sector} · {fmt(messages.hud.waveShort, { wave: hud.wave })} · {messages.common.kills} {hud.kills} · {messages.common.scrap} +{hud.scrap}
             </Text>
             <View style={styles.btnRow}>
               <Pressable onPress={onRestart} style={styles.primaryBtn}>
-                <Text style={styles.primaryBtnText}>Reintentar</Text>
+                <Text style={styles.primaryBtnText}>{messages.common.retry}</Text>
               </Pressable>
               {canSaveReplay ? (
                 <Pressable onPress={onSaveReplay} style={styles.outlineBtn}>
-                  <Text style={styles.outlineBtnText}>Guardar FR5</Text>
+                  <Text style={styles.outlineBtnText}>{messages.replay.saveCompactBtn}</Text>
                 </Pressable>
               ) : null}
               <Pressable onPress={onOpenGarage} style={styles.secondaryBtn}>
-                <Text style={styles.secondaryBtnText}>Garaje</Text>
+                <Text style={styles.secondaryBtnText}>{messages.common.garage}</Text>
               </Pressable>
             </View>
           </View>

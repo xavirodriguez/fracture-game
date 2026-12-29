@@ -6,7 +6,14 @@ import type {
   FractureHudSnapshot,
   ReplayVerificationResult,
 } from '../fracture/types';
-import { CAMPAIGN_FINAL_SECTOR, getChassisSpec, getWeaponSpec } from '../fracture/types';
+import {
+  getLocalizedChassis,
+  getLocalizedHpLabel,
+  getLocalizedRiskTier,
+  getLocalizedWeapon,
+} from '../fracture/i18n';
+import { CAMPAIGN_FINAL_SECTOR } from '../fracture/types';
+import { useI18n } from '../i18n/I18nContext';
 
 interface PlayViewProps {
   canvasRef: RefObject<HTMLCanvasElement | null>;
@@ -77,16 +84,17 @@ export function PlayView({
   onToggleReplaySpeed,
   onExitReplay,
 }: PlayViewProps) {
-  const chassis = getChassisSpec(hud.chassisId);
-  const weapon = getWeaponSpec(hud.weaponId);
+  const { locale, intlLocale, messages, fmt } = useI18n();
+  const chassis = getLocalizedChassis(hud.chassisId, locale);
+  const weapon = getLocalizedWeapon(hud.weaponId, locale);
   const hpPct = Math.max(0, Math.min(100, (hud.hp / hud.maxHp) * 100));
   const turboPct = Math.max(0, Math.min(100, (hud.turbo / hud.turboMax) * 100));
   const sectorLabel =
     hud.expeditionMode === 'tutorial'
-      ? 'Tutorial'
+      ? messages.hud.tutorial
       : hud.expeditionMode === 'endless'
-        ? `Infinito · S${hud.sector}`
-        : `Sector ${hud.sector}/${CAMPAIGN_FINAL_SECTOR}`;
+        ? fmt(messages.hud.endlessShort, { sector: hud.sector })
+        : fmt(messages.hud.sectorOf, { sector: hud.sector, total: CAMPAIGN_FINAL_SECTOR });
 
   return (
     <div className="relative flex-1 min-h-0 w-full overflow-hidden bg-[#0B0C0F]">
@@ -108,8 +116,8 @@ export function PlayView({
             <div className="flex items-center gap-2 min-w-[96px] sm:min-w-[184px]">
               <div className="space-y-1 flex-1">
                 <div className="flex items-baseline justify-between gap-1.5 text-[11px]">
-                  <span className="hidden sm:inline text-[#9296A1]">Integridad</span>
-                  <span className="sm:hidden text-[#9296A1]">HP</span>
+                  <span className="hidden sm:inline text-[#9296A1]">{messages.hud.integrity}</span>
+                  <span className="sm:hidden text-[#9296A1]">{messages.hud.hpShort}</span>
                   <span
                     className={`font-mono-tabular font-bold ${
                       hud.integrityAlert ? 'text-[#FF4D6D] anim-fracture-alert' : 'text-[#F4F3EF]'
@@ -117,7 +125,7 @@ export function PlayView({
                   >
                     {hud.hp}/{hud.maxHp}
                     <span className="hidden sm:inline font-normal text-[#9296A1] ml-1.5">
-                      {hud.hpLabel}
+                      {getLocalizedHpLabel(hud.hpLabel, locale)}
                     </span>
                   </span>
                 </div>
@@ -132,7 +140,7 @@ export function PlayView({
             <div className="hidden sm:flex items-center gap-2.5 min-w-[126px]">
               <div className="space-y-1 flex-1">
                 <div className="flex items-baseline justify-between gap-2 text-[11px]">
-                  <span className="text-[#9296A1]">Turbo</span>
+                  <span className="text-[#9296A1]">{messages.hud.turbo}</span>
                   <span className="font-mono-tabular text-[#F4F3EF]">{hud.turbo}%</span>
                 </div>
                 <FractureBar
@@ -152,16 +160,16 @@ export function PlayView({
               )}
             </div>
             <div className="hidden sm:block">
-              <span className="text-[#9296A1] mr-1.5">Hostiles</span>
+              <span className="text-[#9296A1] mr-1.5">{messages.hud.hostiles}</span>
               <span className="text-[#FF633D] font-bold">{hud.enemiesRemaining}</span>
             </div>
             <div className="hidden md:block">
-              <span className="text-[#9296A1] mr-1.5">Chatarra</span>
+              <span className="text-[#9296A1] mr-1.5">{messages.hud.scrap}</span>
               <span className="text-[#E8C15D]">{hud.scrap}</span>
             </div>
             <div>
-              <span className="hidden sm:inline text-[#9296A1] mr-1.5">Puntos</span>
-              <span className="text-[#F4F3EF] font-bold">{hud.score.toLocaleString('es-ES')}</span>
+              <span className="hidden sm:inline text-[#9296A1] mr-1.5">{messages.hud.score}</span>
+              <span className="text-[#F4F3EF] font-bold">{hud.score.toLocaleString(intlLocale)}</span>
             </div>
             {hud.scoreMultiplier > 1 && (
               <div className="text-[#E8C15D] font-bold">
@@ -178,7 +186,7 @@ export function PlayView({
             )}
             {hud.ghostActive && hud.phase === 'PLAYING' && (
               <div className="hidden lg:block text-[#9296A1]">
-                Fantasma
+                {messages.common.ghost}
               </div>
             )}
             <div className="hidden xl:block text-[#9296A1]">
@@ -188,21 +196,21 @@ export function PlayView({
               <FractureToggle
                 active={showTouchControls}
                 onClick={onToggleTouchControls}
-                label="Táctil"
-                ariaLabel={showTouchControls ? 'Ocultar controles táctiles' : 'Mostrar controles táctiles'}
+                label={messages.hud.touch}
+                ariaLabel={showTouchControls ? messages.hud.touchHide : messages.hud.touchShow}
                 className="px-2 sm:px-2.5"
               />
               <FractureToggle
                 active={pbrEnabled}
                 onClick={onTogglePbr}
-                label="PBR"
-                ariaLabel={pbrEnabled ? 'Desactivar iluminación PBR WebGL2' : 'Activar iluminación PBR WebGL2'}
+                label={messages.hud.pbr}
+                ariaLabel={pbrEnabled ? messages.hud.pbrDisable : messages.hud.pbrEnable}
                 className="hidden sm:inline-flex"
               />
               <button
                 type="button"
                 onClick={onToggleMute}
-                aria-label={hud.muted ? 'Activar audio' : 'Silenciar audio'}
+                aria-label={hud.muted ? messages.common.unmuteAudio : messages.common.muteAudio}
                 aria-pressed={hud.muted}
                 className="p-1.5 border border-[#2E323C] text-[#9296A1] hover:text-[#F4F3EF] hover:border-[#454A58] transition-colors cursor-pointer fracture-focus"
               >
@@ -220,8 +228,10 @@ export function PlayView({
             <span className="font-display font-bold text-[#F4F3EF] tracking-tight">
               {hud.boss.name}
               <span className="font-sans text-[#9296A1] font-normal ml-2 text-[11px]">
-                Fase {hud.boss.phase}/3 · {hud.boss.phaseLabel}
-                {hud.boss.weakNodesAlive > 0 ? ` · ${hud.boss.weakNodesAlive} nodos` : ''}
+                {fmt(messages.hud.bossPhaseOf, { phase: hud.boss.phase, label: hud.boss.phaseLabel })}
+                {hud.boss.weakNodesAlive > 0
+                  ? fmt(messages.hud.bossNodes, { count: hud.boss.weakNodesAlive })
+                  : ''}
               </span>
             </span>
             <span className={`font-mono-tabular font-bold text-[11px] ${hud.boss.phase === 3 ? 'text-[#FF4D6D]' : 'text-[#E8C15D]'}`}>
@@ -243,8 +253,11 @@ export function PlayView({
           <div className="flex items-baseline justify-between gap-2">
             <span className="font-mono-tabular font-bold text-[#FF633D]">
               {hud.tutorialStep.completed
-                ? 'Entrenamiento completado'
-                : `Paso ${hud.tutorialStep.index + 1}/${hud.tutorialStep.total}`}
+                ? messages.hud.trainingDone
+                : fmt(messages.hud.stepOf, {
+                    index: hud.tutorialStep.index + 1,
+                    total: hud.tutorialStep.total,
+                  })}
             </span>
             {!hud.tutorialStep.completed && (
               <button
@@ -252,7 +265,7 @@ export function PlayView({
                 onClick={onSkipTutorial}
                 className="text-[#9296A1] hover:text-[#F4F3EF] underline underline-offset-2 cursor-pointer fracture-focus"
               >
-                Omitir
+                {messages.common.skip}
               </button>
             )}
           </div>
@@ -269,7 +282,7 @@ export function PlayView({
           />
           {hud.tutorialStep.completed && (
             <FractureButton variant="primary" size="md" onClick={onStart} className="w-full">
-              Iniciar campaña
+              {messages.hud.startCampaign}
             </FractureButton>
           )}
         </div>
@@ -307,7 +320,7 @@ export function PlayView({
         <div className="absolute bottom-0 left-0 right-0 flex flex-wrap items-center justify-between gap-4 px-4 sm:px-5 py-2.5 bg-[#0B0C0F]/92 border-t border-[#FF633D]/60 text-xs">
           <div className="flex items-center gap-3 min-w-0">
             <span className="font-mono-tabular font-bold text-[#FF633D] whitespace-nowrap">
-              Replay
+              {messages.common.replay}
             </span>
             <span className="text-[#9296A1] truncate">{hud.replayLabel}</span>
           </div>
@@ -320,7 +333,7 @@ export function PlayView({
               {hud.replaySpeed}x
             </FractureButton>
             <FractureButton variant="primary" size="sm" onClick={onExitReplay}>
-              Salir
+              {messages.common.exit}
             </FractureButton>
           </div>
         </div>
@@ -355,11 +368,11 @@ export function PlayView({
             >
               {hud.isDrifting
                 ? hud.driftBonusActive
-                  ? `Derrape ${hud.slipDeg}° · +20% daño`
-                  : `Derrape ${hud.slipDeg}°`
+                  ? fmt(messages.hud.driftBonus, { deg: hud.slipDeg })
+                  : fmt(messages.hud.driftAngle, { deg: hud.slipDeg })
                 : hud.isTurbo
-                  ? 'Turbo activo'
-                  : 'Tracción normal'}
+                  ? messages.hud.turboActive
+                  : messages.hud.normalTraction}
             </span>
             <span className="hidden md:inline text-[#454A58]">|</span>
             <span className="hidden md:inline text-[#9296A1] whitespace-nowrap">{chassis.name}</span>
@@ -384,7 +397,7 @@ export function PlayView({
               />
             </div>
             <span className="hidden lg:inline text-[#9296A1] font-mono-tabular whitespace-nowrap">
-              WASD · Espacio derrape · Shift turbo · P pausa
+              {messages.hud.controlsHint}
             </span>
             <span className="hidden sm:inline text-[#9296A1] font-mono-tabular whitespace-nowrap">
               {formatTime(hud.elapsedSec)}
@@ -419,57 +432,57 @@ export function PlayView({
                 </h1>
               </div>
               <p className="text-sm sm:text-base text-[#9296A1] leading-relaxed max-w-md anim-fracture-bottom">
-                Conducción cenital con derrape táctico y combate twin-stick en arena industrial.
+                {messages.title.tagline}
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-x-6 gap-y-3 py-4 border-y border-[#2E323C] text-xs">
               <div>
-                <div className="text-[#9296A1]">Chasis</div>
+                <div className="text-[#9296A1]">{messages.title.chassis}</div>
                 <div className="mt-0.5 font-medium text-[#F4F3EF]">{chassis.name}</div>
               </div>
               <span aria-hidden="true" className="hidden sm:block h-6 w-px bg-[#2E323C]" />
               <div>
-                <div className="text-[#9296A1]">Arma</div>
+                <div className="text-[#9296A1]">{messages.title.weapon}</div>
                 <div className="mt-0.5 font-medium text-[#F4F3EF]">{weapon.shortName}</div>
               </div>
               <span aria-hidden="true" className="hidden sm:block h-6 w-px bg-[#2E323C]" />
               <div>
-                <div className="text-[#9296A1]">Semilla</div>
+                <div className="text-[#9296A1]">{messages.title.seed}</div>
                 <div className="mt-0.5 font-mono-tabular font-bold text-[#F4F3EF]">{hud.seed}</div>
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
               <FractureButton variant="primary" size="lg" onClick={onStart} className="px-7">
-                Iniciar campaña
+                {messages.title.startCampaign}
               </FractureButton>
               <FractureButton variant="secondary" size="lg" onClick={onOpenGarage}>
-                Garaje
+                {messages.common.garage}
               </FractureButton>
               <FractureButton variant="ghost" size="lg" onClick={onStartTutorial}>
-                Tutorial
+                {messages.common.tutorial}
               </FractureButton>
               <button
                 type="button"
                 onClick={onToggleMute}
-                aria-label={hud.muted ? 'Activar audio' : 'Silenciar audio'}
+                aria-label={hud.muted ? messages.common.unmuteAudio : messages.common.muteAudio}
                 aria-pressed={hud.muted}
                 className="ml-auto px-3 py-3 border border-[#2E323C] text-[#9296A1] hover:text-[#F4F3EF] hover:border-[#454A58] text-xs flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap fracture-focus"
               >
                 {hud.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-                <span>{hud.muted ? 'Silenciado' : 'Audio'}</span>
+                <span>{hud.muted ? messages.common.muted : messages.common.audio}</span>
               </button>
             </div>
 
             <div className="text-[11px] text-[#9296A1] flex flex-wrap gap-x-3 gap-y-1 font-mono-tabular">
-              <span>WASD o flechas</span>
+              <span>{messages.title.hintMove}</span>
               <span className="text-[#454A58]">·</span>
-              <span>Espacio derrape</span>
+              <span>{messages.title.hintDrift}</span>
               <span className="text-[#454A58]">·</span>
-              <span>Shift turbo</span>
+              <span>{messages.title.hintTurbo}</span>
               <span className="text-[#454A58]">·</span>
-              <span>Ratón + clic disparar</span>
+              <span>{messages.title.hintFire}</span>
             </div>
           </div>
         </div>
@@ -493,25 +506,29 @@ export function PlayView({
                 id="fracture-pause-heading"
                 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#F4F3EF]"
               >
-                Pausa
+                {messages.pause.heading}
               </h2>
               <p className="text-xs text-[#9296A1] font-mono-tabular">
-                Sector {hud.sector} · {hud.enemiesRemaining} hostiles · {formatTime(hud.elapsedSec)}
+                {fmt(messages.pause.meta, {
+                  sector: hud.sector,
+                  enemies: hud.enemiesRemaining,
+                  time: formatTime(hud.elapsedSec),
+                })}
               </p>
             </div>
             <div className="flex flex-col gap-2.5">
               <FractureButton variant="primary" size="lg" onClick={onResume} className="w-full">
-                Reanudar
+                {messages.pause.resume}
               </FractureButton>
               <FractureButton variant="secondary" size="lg" onClick={onStart} className="w-full">
-                Reiniciar sector
+                {messages.pause.restartSector}
               </FractureButton>
               <FractureButton variant="ghost" size="lg" onClick={onOpenGarage} className="w-full">
-                Volver al garaje
+                {messages.pause.backToGarage}
               </FractureButton>
             </div>
             <button type="button" onClick={onTogglePause} className="sr-only">
-              Alternar pausa
+              {messages.pause.toggleAria}
             </button>
           </div>
         </div>
@@ -531,10 +548,10 @@ export function PlayView({
                 id="fracture-choice-heading"
                 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#F4F3EF]"
               >
-                Sector {hud.sector + 1}: elige ruta
+                {fmt(messages.choice.heading, { sector: hud.sector + 1 })}
               </h2>
               <span className="text-xs font-mono-tabular text-[#9296A1]">
-                Sector {hud.sector} despejado
+                {fmt(messages.choice.cleared, { sector: hud.sector })}
               </span>
             </div>
 
@@ -560,14 +577,16 @@ export function PlayView({
                             isRisky ? 'text-[#FF633D]' : 'text-[#3DDC97]'
                           }`}
                         >
-                          Riesgo {choice.riskTier}
+                          {fmt(messages.choice.riskLabel, {
+                            tier: getLocalizedRiskTier(choice.riskTier, locale),
+                          })}
                         </span>
                       </div>
                       <p className="text-xs text-[#9296A1] leading-relaxed">
                         {choice.description}
                       </p>
                       <div className="pt-3 border-t border-[#2E323C] space-y-1 text-xs">
-                        <div className="text-[#9296A1]">Módulo</div>
+                        <div className="text-[#9296A1]">{messages.choice.moduleLabel}</div>
                         <div className="font-semibold text-[#F4F3EF]">{choice.moduleName}</div>
                         <div className="text-[#9296A1]">{choice.moduleEffect}</div>
                       </div>
@@ -576,7 +595,9 @@ export function PlayView({
                       </div>
                       {choice.nextIsBoss && (
                         <div className="text-xs font-mono-tabular font-bold text-[#FF4D6D]">
-                          Jefe del sector · {choice.nextBossName ?? 'Jefe del sector'}
+                          {fmt(messages.choice.bossAlert, {
+                            name: choice.nextBossName ?? messages.sim.bossGeneric,
+                          })}
                         </div>
                       )}
                     </div>
@@ -587,7 +608,7 @@ export function PlayView({
                       onClick={() => onSelectRoute(choice.id)}
                       className="w-full"
                     >
-                      Elegir ruta
+                      {messages.choice.selectRoute}
                     </FractureButton>
                   </div>
                 );
@@ -612,47 +633,47 @@ export function PlayView({
                   id="fracture-victory-heading"
                   className="font-display text-4xl sm:text-5xl font-bold tracking-tight text-[#F4F3EF]"
                 >
-                  Sector asegurado
+                  {messages.victory.heading}
                 </h2>
                 <span className="text-xs font-mono-tabular text-[#3DDC97]">
                   {hud.seed}
                 </span>
               </div>
               <p className="text-sm text-[#9296A1]">
-                {hud.biomeName} despejado. Guarda el replay verificado o sigue en modo infinito.
+                {fmt(messages.victory.subtitle, { biome: hud.biomeName })}
               </p>
             </div>
 
             <div className="py-4 border-y border-[#2E323C] space-y-4">
               <div className="flex flex-wrap items-end justify-between gap-4">
                 <div>
-                  <div className="text-xs text-[#9296A1]">Puntuación</div>
+                  <div className="text-xs text-[#9296A1]">{messages.common.score}</div>
                   <div className="font-display text-5xl font-bold text-[#F4F3EF] tabular-nums leading-none mt-1">
-                    {hud.score.toLocaleString('es-ES')}
+                    {hud.score.toLocaleString(intlLocale)}
                   </div>
                 </div>
                 <div className="text-right">
-                  <div className="text-xs text-[#9296A1]">Mejor marca</div>
+                  <div className="text-xs text-[#9296A1]">{messages.common.bestScore}</div>
                   <div className="font-mono-tabular text-xl font-bold text-[#3DDC97] mt-1">
-                    {hud.bestScore.toLocaleString('es-ES')}
+                    {hud.bestScore.toLocaleString(intlLocale)}
                   </div>
                 </div>
               </div>
               <div className="grid grid-cols-4 gap-3 pt-3 border-t border-[#2E323C]/80 text-xs font-mono-tabular">
                 <div>
-                  <div className="text-[#9296A1]">Tiempo</div>
+                  <div className="text-[#9296A1]">{messages.common.time}</div>
                   <div className="text-[#F4F3EF] font-bold mt-0.5">{formatTime(hud.elapsedSec)}</div>
                 </div>
                 <div>
-                  <div className="text-[#9296A1]">Bajas</div>
+                  <div className="text-[#9296A1]">{messages.common.kills}</div>
                   <div className="text-[#F4F3EF] font-bold mt-0.5">{hud.kills}</div>
                 </div>
                 <div>
-                  <div className="text-[#9296A1]">Cadenas</div>
+                  <div className="text-[#9296A1]">{messages.common.chains}</div>
                   <div className="text-[#E8C15D] font-bold mt-0.5">{hud.chainDetonations}</div>
                 </div>
                 <div>
-                  <div className="text-[#9296A1]">Chatarra</div>
+                  <div className="text-[#9296A1]">{messages.common.scrap}</div>
                   <div className="text-[#F4F3EF] font-bold mt-0.5">{hud.scrap}</div>
                 </div>
               </div>
@@ -663,8 +684,8 @@ export function PlayView({
                 <div className="px-4 py-2.5 bg-[#0B0C0F] border border-[#2E323C] text-xs font-mono-tabular flex flex-wrap items-center justify-between gap-2">
                   <span className={replayVerification.verified ? 'text-[#3DDC97] font-bold' : 'text-[#FF4D6D] font-bold'}>
                     {replayVerification.verified
-                      ? 'Replay verificado · 0 divergencias'
-                      : `Divergencia en tick ${replayVerification.divergenceTick}`}
+                      ? messages.replay.verifiedOk
+                      : fmt(messages.replay.divergenceAt, { tick: replayVerification.divergenceTick })}
                   </span>
                   <span className="text-[#9296A1]">
                     {replayVerification.finalHash} · {replayVerification.totalTicks} ticks
@@ -673,7 +694,7 @@ export function PlayView({
                 {exportedCode && (
                   <div className="space-y-1">
                     <label className="block text-[11px] font-mono-tabular text-[#9296A1]">
-                      Código portable de replay
+                      {messages.replay.portableCodeLabel}
                     </label>
                     <input
                       type="text"
@@ -693,23 +714,23 @@ export function PlayView({
 
             <div className="flex flex-wrap items-center gap-2.5">
               <FractureButton variant="primary" size="lg" onClick={onContinueEndless}>
-                Continuar en modo infinito
+                {messages.victory.continueEndless}
               </FractureButton>
               {canSaveReplay && !replayVerification && (
                 <FractureButton variant="outline-accent" size="lg" onClick={onSaveReplay}>
-                  Guardar y verificar replay
+                  {messages.replay.saveAndVerify}
                 </FractureButton>
               )}
               {replayVerification && (
                 <FractureButton variant="outline-accent" size="lg" onClick={onExportLastReplayCode}>
-                  Copiar código
+                  {messages.common.copyCode}
                 </FractureButton>
               )}
               <FractureButton variant="ghost" size="lg" onClick={onCopySeedLink}>
-                Compartir semilla
+                {messages.common.shareSeed}
               </FractureButton>
               <FractureButton variant="secondary" size="lg" onClick={onOpenGarage}>
-                Garaje
+                {messages.common.garage}
               </FractureButton>
             </div>
           </div>
@@ -730,7 +751,7 @@ export function PlayView({
                 id="fracture-gameover-heading"
                 className="font-display text-4xl sm:text-5xl font-bold tracking-tight text-[#F4F3EF]"
               >
-                Integridad agotada
+                {messages.gameOver.heading}
               </h2>
               <span className="text-xs font-mono-tabular text-[#9296A1]">
                 {sectorLabel} · {hud.seed}
@@ -740,33 +761,33 @@ export function PlayView({
             <div className="py-4 border-y border-[#2E323C] space-y-4">
               <div className="flex flex-wrap items-end justify-between gap-4">
                 <div>
-                  <div className="text-xs text-[#9296A1]">Puntuación</div>
+                  <div className="text-xs text-[#9296A1]">{messages.common.score}</div>
                   <div className="font-display text-5xl font-bold text-[#F4F3EF] tabular-nums leading-none mt-1">
-                    {hud.score.toLocaleString('es-ES')}
+                    {hud.score.toLocaleString(intlLocale)}
                   </div>
                 </div>
                 <div className="text-right">
-                  <div className="text-xs text-[#9296A1]">Mejor marca</div>
+                  <div className="text-xs text-[#9296A1]">{messages.common.bestScore}</div>
                   <div className="font-mono-tabular text-xl font-bold text-[#3DDC97] mt-1">
-                    {hud.bestScore.toLocaleString('es-ES')}
+                    {hud.bestScore.toLocaleString(intlLocale)}
                   </div>
                 </div>
               </div>
               <div className="grid grid-cols-4 gap-3 pt-3 border-t border-[#2E323C]/80 text-xs font-mono-tabular">
                 <div>
-                  <div className="text-[#9296A1]">Sector</div>
+                  <div className="text-[#9296A1]">{messages.common.sector}</div>
                   <div className="text-[#F4F3EF] font-bold mt-0.5">{hud.sector}</div>
                 </div>
                 <div>
-                  <div className="text-[#9296A1]">Bajas</div>
+                  <div className="text-[#9296A1]">{messages.common.kills}</div>
                   <div className="text-[#F4F3EF] font-bold mt-0.5">{hud.kills}</div>
                 </div>
                 <div>
-                  <div className="text-[#9296A1]">Cadenas</div>
+                  <div className="text-[#9296A1]">{messages.common.chains}</div>
                   <div className="text-[#E8C15D] font-bold mt-0.5">{hud.chainDetonations}</div>
                 </div>
                 <div>
-                  <div className="text-[#9296A1]">Tiempo</div>
+                  <div className="text-[#9296A1]">{messages.common.time}</div>
                   <div className="text-[#F4F3EF] font-bold mt-0.5">{formatTime(hud.elapsedSec)}</div>
                 </div>
               </div>
@@ -777,8 +798,8 @@ export function PlayView({
                 <div className="px-4 py-2.5 bg-[#0B0C0F] border border-[#2E323C] text-xs font-mono-tabular flex flex-wrap items-center justify-between gap-2">
                   <span className={replayVerification.verified ? 'text-[#3DDC97] font-bold' : 'text-[#FF4D6D] font-bold'}>
                     {replayVerification.verified
-                      ? 'Replay verificado · 0 divergencias'
-                      : `Divergencia en tick ${replayVerification.divergenceTick}`}
+                      ? messages.replay.verifiedOk
+                      : fmt(messages.replay.divergenceAt, { tick: replayVerification.divergenceTick })}
                   </span>
                   <span className="text-[#9296A1]">
                     {replayVerification.finalHash} · {replayVerification.totalTicks} ticks
@@ -787,7 +808,7 @@ export function PlayView({
                 {exportedCode && (
                   <div className="space-y-1">
                     <label className="block text-[11px] font-mono-tabular text-[#9296A1]">
-                      Código portable de replay
+                      {messages.replay.portableCodeLabel}
                     </label>
                     <input
                       type="text"
@@ -807,20 +828,20 @@ export function PlayView({
 
             <div className="flex flex-wrap items-center gap-2.5">
               <FractureButton variant="primary" size="lg" onClick={onStart}>
-                Reintentar
+                {messages.common.retry}
               </FractureButton>
               {canSaveReplay && !replayVerification && (
                 <FractureButton variant="outline-accent" size="lg" onClick={onSaveReplay}>
-                  Guardar y verificar replay
+                  {messages.replay.saveAndVerify}
                 </FractureButton>
               )}
               {replayVerification && (
                 <FractureButton variant="outline-accent" size="lg" onClick={onExportLastReplayCode}>
-                  Copiar código
+                  {messages.common.copyCode}
                 </FractureButton>
               )}
               <FractureButton variant="secondary" size="lg" onClick={onOpenGarage}>
-                Garaje
+                {messages.common.garage}
               </FractureButton>
             </div>
           </div>

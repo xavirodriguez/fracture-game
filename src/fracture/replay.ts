@@ -9,6 +9,7 @@ import {
 } from '@arcadekernel/core';
 import { z } from 'zod';
 import { fromBase64Url, toBase64Url } from './encoding';
+import { formatText, getMessages } from './i18n';
 import { sanitizeMutatorIds } from './mutators';
 import {
   createWebLocalStorageAdapter,
@@ -563,35 +564,36 @@ export function encodeReplayCode(entry: SavedReplayEntry): string {
  *  - Protección anticheat frente a manipulación deliberada del payload y recálculo del checksum.
  */
 export function importReplayCode(raw: string): ImportReplayResult {
+  const rm = getMessages().replay;
   const trimmed = raw.trim().replace(/\s+/g, '');
   if (!trimmed) {
-    return { ok: false, error: 'Introduce un código de replay válido.' };
+    return { ok: false, error: rm.errEmpty };
   }
   if (trimmed.length > MAX_REPLAY_CODE_LENGTH) {
-    return { ok: false, error: 'El código supera el tamaño máximo permitido.' };
+    return { ok: false, error: rm.errTooLarge };
   }
   if (trimmed.startsWith('FR1-') || trimmed.startsWith('FR3-') || trimmed.startsWith('FR4-')) {
     const legacyTag = trimmed.startsWith('FR4-') ? 'v4' : trimmed.startsWith('FR3-') ? 'v3' : 'v2';
     return {
       ok: false,
-      error: `Este código pertenece a la versión ${legacyTag} y no es compatible con la física e IA v5.`,
+      error: formatText(rm.errLegacyVersion, { version: legacyTag }),
     };
   }
   const match = trimmed.match(/^FR5-([A-Za-z0-9_-]+)-([0-9a-fA-F]{8})$/);
   if (!match) {
-    return { ok: false, error: 'Formato inválido. El código debe ser FR5-<datos>-<checksum>.' };
+    return { ok: false, error: rm.errBadFormat };
   }
   const [, body, checksum] = match;
   const expectedChecksum = fnv1aHex(body);
   if (expectedChecksum !== checksum.toLowerCase()) {
-    return { ok: false, error: 'Código alterado o corrupto: el checksum no coincide.' };
+    return { ok: false, error: rm.errBadChecksum };
   }
 
   let parsedJson: unknown;
   try {
     parsedJson = JSON.parse(fromBase64Url(body));
   } catch {
-    return { ok: false, error: 'No se pudo decodificar la carga útil del replay.' };
+    return { ok: false, error: rm.errDecodeFail };
   }
 
   if (typeof parsedJson === 'object' && parsedJson !== null) {
@@ -599,14 +601,14 @@ export function importReplayCode(raw: string): ImportReplayResult {
     if (rawVersion === 1 || rawVersion === 2 || rawVersion === 3 || rawVersion === 4) {
       return {
         ok: false,
-        error: `Este replay pertenece a la versión v${rawVersion} y no es compatible con la física e IA v5.`,
+        error: formatText(rm.errLegacyVersion, { version: `v${rawVersion}` }),
       };
     }
   }
 
   const parsed = PORTABLE_REPLAY_SCHEMA_V5.safeParse(parsedJson);
   if (!parsed.success) {
-    return { ok: false, error: 'El replay no cumple el esquema de validación v5.' };
+    return { ok: false, error: rm.errSchemaFail };
   }
 
   const data = parsed.data;

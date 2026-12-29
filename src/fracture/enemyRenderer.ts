@@ -1,3 +1,4 @@
+import { getEnemySilhouettePoints } from './geometry';
 import { FRACTURE_PALETTE } from './palette';
 import type { FractureBossState, FractureEnemy } from './types';
 
@@ -21,7 +22,7 @@ function traceRegularPoly(ctx: CanvasRenderingContext2D, sides: number, r: numbe
 }
 
 /**
- * Traza la silueta principal del enemigo en coordenadas locales (usada para contornos de telegrafiado y pruebas de silueta).
+ * Traza la silueta principal del enemigo en coordenadas locales (fuente única compartida con Skia móvil).
  */
 export function traceEnemySilhouette(
   ctx: CanvasRenderingContext2D,
@@ -29,61 +30,13 @@ export function traceEnemySilhouette(
   r: number,
   shieldArc = 1.25,
 ): void {
+  const pts = getEnemySilhouettePoints(role, r, shieldArc);
   ctx.beginPath();
-  if (role === 'drone') {
-    ctx.moveTo(r + 5, 0);
-    ctx.lineTo(r * 0.24, -r * 0.54);
-    ctx.lineTo(-r * 0.28, -r * 1.04);
-    ctx.lineTo(-r * 0.98, -r * 0.7);
-    ctx.lineTo(-r * 0.58, -r * 0.24);
-    ctx.lineTo(-r * 0.8, 0);
-    ctx.lineTo(-r * 0.58, r * 0.24);
-    ctx.lineTo(-r * 0.98, r * 0.7);
-    ctx.lineTo(-r * 0.28, r * 1.04);
-    ctx.lineTo(r * 0.24, r * 0.54);
-    ctx.closePath();
-  } else if (role === 'turret') {
-    const cr = r * 0.94;
-    ctx.moveTo(-cr + 4, -cr);
-    ctx.lineTo(cr - 4, -cr);
-    ctx.lineTo(cr, -cr + 4);
-    ctx.lineTo(cr, cr - 4);
-    ctx.lineTo(cr - 4, cr);
-    ctx.lineTo(-cr + 4, cr);
-    ctx.lineTo(-cr, cr - 4);
-    ctx.lineTo(-cr, -cr + 4);
-    ctx.closePath();
-  } else if (role === 'rammer') {
-    ctx.moveTo(r + 14, 0);
-    ctx.lineTo(r * 0.34, -r * 1.02);
-    ctx.lineTo(-r * 0.96, -r * 0.84);
-    ctx.lineTo(-r * 1.12, -r * 0.32);
-    ctx.lineTo(-r * 0.88, 0);
-    ctx.lineTo(-r * 1.12, r * 0.32);
-    ctx.lineTo(-r * 0.96, r * 0.84);
-    ctx.lineTo(r * 0.34, r * 1.02);
-    ctx.closePath();
-  } else if (role === 'miner') {
-    for (let i = 0; i < 6; i++) {
-      const a = (Math.PI * 2 * i) / 6;
-      const x = Math.cos(a) * r * 1.05;
-      const y = Math.sin(a) * r * 1.05;
-      if (i === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    }
-    ctx.closePath();
-  } else if (role === 'shield') {
-    const sr = r + 7;
-    const halfArc = shieldArc * 0.5;
-    ctx.arc(0, 0, sr, -halfArc, halfArc);
-    ctx.lineTo(-r * 0.68, r * 0.72);
-    ctx.lineTo(-r * 1.04, r * 0.44);
-    ctx.lineTo(-r * 1.04, -r * 0.44);
-    ctx.lineTo(-r * 0.68, -r * 0.72);
-    ctx.closePath();
-  } else {
-    ctx.arc(0, 0, r * 1.02, 0, Math.PI * 2);
-  }
+  pts.forEach((pt, idx) => {
+    if (idx === 0) ctx.moveTo(pt.x, pt.y);
+    else ctx.lineTo(pt.x, pt.y);
+  });
+  ctx.closePath();
 }
 
 /**

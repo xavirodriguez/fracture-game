@@ -4,6 +4,7 @@ import {
   DEFAULT_AIM_FIRE_THRESHOLD,
   clampStickVector,
 } from '../fracture/inputFusion';
+import { useI18n } from '../i18n/I18nContext';
 
 interface TouchControlsProps {
   onMoveStick: (steer: number, throttle: number, active: boolean) => void;
@@ -20,6 +21,7 @@ export function TouchControls({
   onDriftChange,
   onTurboChange,
 }: TouchControlsProps) {
+  const { messages } = useI18n();
   const movePointerRef = useRef<number | null>(null);
   const aimPointerRef = useRef<number | null>(null);
   const driftPointerRef = useRef<number | null>(null);
@@ -166,7 +168,7 @@ export function TouchControls({
   return (
     <div
       className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:pl-[max(1.5rem,env(safe-area-inset-left))] sm:pr-[max(1.5rem,env(safe-area-inset-right))] pb-[max(3.5rem,env(safe-area-inset-bottom))] select-none touch-none"
-      aria-label="Controles táctiles twin-stick"
+      aria-label={messages.touch.ariaGroup}
     >
       {/* Stick izquierdo: conducción */}
       <div className="pointer-events-auto flex flex-col items-center gap-2 touch-none">
@@ -177,7 +179,7 @@ export function TouchControls({
           onPointerCancel={handleMoveUp}
           onLostPointerCapture={handleMoveUp}
           role="application"
-          aria-label="Control de dirección y aceleración"
+          aria-label={messages.touch.moveAria}
           className={`relative w-[118px] h-[118px] rounded-full border bg-[#0B0C0F]/60 touch-none flex items-center justify-center transition-colors ${
             moveKnob.active ? 'border-[#F4F3EF]' : 'border-[#2E323C]'
           }`}
@@ -194,7 +196,7 @@ export function TouchControls({
           />
         </div>
         <span className="font-mono-tabular text-[10px] tracking-wide text-[#9296A1]">
-          Conducir
+          {messages.touch.drive}
         </span>
       </div>
 
@@ -213,7 +215,7 @@ export function TouchControls({
                 : 'border-[#2E323C] bg-[#0B0C0F]/72 text-[#F4F3EF]'
             }`}
           >
-            Turbo
+            {messages.touch.turbo}
           </button>
           <button
             type="button"
@@ -227,7 +229,7 @@ export function TouchControls({
                 : 'border-[#2E323C] bg-[#0B0C0F]/72 text-[#F4F3EF]'
             }`}
           >
-            Derrape
+            {messages.touch.drift}
           </button>
         </div>
 
@@ -240,7 +242,7 @@ export function TouchControls({
             onPointerCancel={handleAimUp}
             onLostPointerCapture={handleAimUp}
             role="application"
-            aria-label="Control de apuntado y disparo"
+            aria-label={messages.touch.aimAria}
             className={`relative w-[118px] h-[118px] rounded-full border bg-[#0B0C0F]/60 touch-none flex items-center justify-center transition-colors ${
               aimKnob.firing
                 ? 'border-[#FF633D]'
@@ -263,7 +265,7 @@ export function TouchControls({
             />
           </div>
           <span className="font-mono-tabular text-[10px] tracking-wide text-[#9296A1]">
-            Torreta
+            {messages.touch.turret}
           </span>
         </div>
       </div>
