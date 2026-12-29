@@ -1,20 +1,21 @@
 @import "tailwindcss";
 
 :root {
-  --bg-chrome: #141619;
-  --bg-surface: #1c1f24;
-  --bg-elevated: #23272e;
-  --border-hairline: #2e333c;
-  --ink-primary: #eaecef;
-  --ink-secondary: #a7b0bd;
-  --ink-muted: #7f8896;
-  --accent-cyan: #22d3ee;
-  --accent-cyan-dim: #0891b2;
-  --accent-amber: #f59e0b;
-  --accent-rust: #ea580c;
-  --accent-danger: #ef4444;
-  --arena-ochre: #8a775d;
-  --arena-ochre-dark: #78664e;
+  --fr-bg: #0b0c0f;
+  --fr-surface: #17191f;
+  --fr-surface-elevated: #22252d;
+  --fr-border: #2e323c;
+  --fr-border-strong: #454a58;
+  --fr-text: #f4f3ef;
+  --fr-text-secondary: #9296a1;
+  --fr-text-muted: #9296a1;
+  --fr-accent: #ff633d;
+  --fr-accent-hover: #ff7a59;
+  --fr-accent-active: #e54e29;
+  --fr-accent-ink: #0b0c0f;
+  --fr-success: #3ddc97;
+  --fr-error: #ff4d6d;
+  --fr-warning: #e8c15d;
 }
 
 @layer base {
@@ -22,22 +23,126 @@
   body,
   #root {
     height: 100%;
-    background-color: var(--bg-chrome);
-    color: var(--ink-primary);
-    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    background-color: var(--fr-bg);
+    color: var(--fr-text);
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
     -webkit-font-smoothing: antialiased;
+  }
+
+  ::selection {
+    background-color: var(--fr-accent);
+    color: var(--fr-accent-ink);
   }
 }
 
 .font-display {
-  font-family: 'Barlow Condensed', system-ui, sans-serif;
+  font-family: 'Space Grotesk', system-ui, sans-serif;
 }
 
 .font-mono-tabular {
-  font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+  font-family: 'Space Mono', ui-monospace, SFMono-Regular, monospace;
   font-variant-numeric: tabular-nums;
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
+
+/* Cortes de fractura discretos para acciones principales y overlays de pausa/fin */
+.clip-fracture-sm {
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px));
+}
+
+.clip-fracture-md {
+  clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 16px 100%, 0 calc(100% - 16px));
+}
+
+.fracture-seam {
+  background-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--fr-border-strong) 18%,
+    var(--fr-border) 50%,
+    transparent 100%
+  );
+}
+
+/* Foco visible de alto contraste */
+.fracture-focus:focus-visible {
+  outline: 2px solid var(--fr-accent);
+  outline-offset: 2px;
+}
+
+/* Animaciones breves basadas en transformación/opacidad para momentos clave */
+@keyframes fracture-settle {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes fracture-split-top {
+  from {
+    opacity: 0;
+    transform: translate3d(-8px, -2px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes fracture-split-bottom {
+  from {
+    opacity: 0;
+    transform: translate3d(8px, 2px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes fracture-pulse-alert {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.72;
+  }
+}
+
+@keyframes fracture-pop {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1.16);
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-reduced-motion='false'] .anim-fracture-settle {
+    animation: fracture-settle 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  [data-reduced-motion='false'] .anim-fracture-top {
+    animation: fracture-split-top 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  [data-reduced-motion='false'] .anim-fracture-bottom {
+    animation: fracture-split-bottom 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  [data-reduced-motion='false'] .anim-fracture-alert {
+    animation: fracture-pulse-alert 900ms ease-in-out infinite;
+  }
+  [data-reduced-motion='false'] .anim-fracture-pop {
+    animation: fracture-pop 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+

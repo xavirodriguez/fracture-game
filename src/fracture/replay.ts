@@ -31,12 +31,12 @@ import type {
 } from './types';
 
 export const REPLAY_STORAGE_KEY = 'fracture_arcadekernel_replays_v1';
-export const REPLAY_FORMAT_VERSION = 4 as const;
+export const REPLAY_FORMAT_VERSION = 5 as const;
 const MAX_SAVED_REPLAYS = 5;
 const GHOST_SAMPLE_INTERVAL = 3;
 const REPLAY_DT = 1 / 60;
 const MAX_REPLAY_CODE_LENGTH = 120_000;
-const REPLAY_CODE_PREFIX = 'FR4';
+const REPLAY_CODE_PREFIX = 'FR5';
 
 let defaultReplayStorage: SyncKeyValueStorage | null = null;
 function getDefaultReplayStorage(): SyncKeyValueStorage {
@@ -83,7 +83,7 @@ const GHOST_SAMPLE_SCHEMA = z.object({
 });
 
 /**
- * F-09 / F-13: Contrato compartido para el payload portable FR4 (v4) y registros locales v4.
+ * F-09 / F-13: Contrato compartido para el payload portable FR5 (v5) y registros locales v5.
  * Semántica explícita de `totalTicks`: número exacto de frames de input grabados (`inputs.length`).
  */
 const REPLAY_CORE_FIELDS = {
@@ -127,14 +127,14 @@ function validateReplayInvariants(
   }
 }
 
-const PORTABLE_REPLAY_SCHEMA_V4 = z
+const PORTABLE_REPLAY_SCHEMA_V5 = z
   .object({
     v: z.literal(REPLAY_FORMAT_VERSION),
     ...REPLAY_CORE_FIELDS,
   })
   .superRefine(validateReplayInvariants);
 
-const SAVED_REPLAY_ENTRY_SCHEMA_V4 = z
+const SAVED_REPLAY_ENTRY_SCHEMA_V5 = z
   .object({
     id: z.string().min(1).max(160),
     version: z.literal(REPLAY_FORMAT_VERSION),
@@ -146,12 +146,12 @@ const SAVED_REPLAY_ENTRY_SCHEMA_V4 = z
   .superRefine(validateReplayInvariants);
 
 /**
- * Esquema restringido únicamente para mostrar entradas históricas v1/v2/v3
+ * Esquema restringido únicamente para mostrar entradas históricas v1/v2/v3/v4
  * como legado incompatible (solo fantasma y eliminación; reproducción/exportación bloqueadas).
  */
 const LEGACY_REPLAY_ENTRY_SCHEMA = z.object({
   id: z.string().min(1).max(160),
-  version: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
+  version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(),
   createdAt: z.string().min(1).max(64).default('1970-01-01T00:00:00.000Z'),
   seed: z.string().min(1).max(32),
   chassisId: CHASSIS_SCHEMA.default('interceptor'),
@@ -551,12 +551,12 @@ export function encodeReplayCode(entry: SavedReplayEntry): string {
 }
 
 /**
- * F-14: Modelo de confianza de importación de códigos FR4.
+ * F-14: Modelo de confianza de importación de códigos FR5.
  *
  * Qué garantiza este pipeline:
  *  - Integridad accidental mediante checksum FNV-1a de 32 bits.
  *  - Compatibilidad estructural y de invariantes (`totalTicks === inputs.length`, ticks crecientes).
- *  - Consistencia determinista frente a `FractureSimulation` mediante re-simulación y hash canónico v4.
+ *  - Consistencia determinista frente a `FractureSimulation` mediante re-simulación y hash canónico v5.
  *
  * Qué NO garantiza:
  *  - Autenticidad del autor (el checksum NO es una firma criptográfica).
@@ -570,16 +570,16 @@ export function importReplayCode(raw: string): ImportReplayResult {
   if (trimmed.length > MAX_REPLAY_CODE_LENGTH) {
     return { ok: false, error: 'El código supera el tamaño máximo permitido.' };
   }
-  if (trimmed.startsWith('FR1-') || trimmed.startsWith('FR3-')) {
-    const legacyTag = trimmed.startsWith('FR3-') ? 'v3' : 'v2';
+  if (trimmed.startsWith('FR1-') || trimmed.startsWith('FR3-') || trimmed.startsWith('FR4-')) {
+    const legacyTag = trimmed.startsWith('FR4-') ? 'v4' : trimmed.startsWith('FR3-') ? 'v3' : 'v2';
     return {
       ok: false,
-      error: `Este código pertenece a la versión ${legacyTag} y no es compatible con la física v4.`,
+      error: `Este código pertenece a la versión ${legacyTag} y no es compatible con la física e IA v5.`,
     };
   }
-  const match = trimmed.match(/^FR4-([A-Za-z0-9_-]+)-([0-9a-fA-F]{8})$/);
+  const match = trimmed.match(/^FR5-([A-Za-z0-9_-]+)-([0-9a-fA-F]{8})$/);
   if (!match) {
-    return { ok: false, error: 'Formato inválido. El código debe ser FR4-<datos>-<checksum>.' };
+    return { ok: false, error: 'Formato inválido. El código debe ser FR5-<datos>-<checksum>.' };
   }
   const [, body, checksum] = match;
   const expectedChecksum = fnv1aHex(body);
@@ -596,17 +596,17 @@ export function importReplayCode(raw: string): ImportReplayResult {
 
   if (typeof parsedJson === 'object' && parsedJson !== null) {
     const rawVersion = (parsedJson as { v?: number }).v;
-    if (rawVersion === 1 || rawVersion === 2 || rawVersion === 3) {
+    if (rawVersion === 1 || rawVersion === 2 || rawVersion === 3 || rawVersion === 4) {
       return {
         ok: false,
-        error: `Este replay pertenece a la versión v${rawVersion} y no es compatible con la física v4.`,
+        error: `Este replay pertenece a la versión v${rawVersion} y no es compatible con la física e IA v5.`,
       };
     }
   }
 
-  const parsed = PORTABLE_REPLAY_SCHEMA_V4.safeParse(parsedJson);
+  const parsed = PORTABLE_REPLAY_SCHEMA_V5.safeParse(parsedJson);
   if (!parsed.success) {
-    return { ok: false, error: 'El replay no cumple el esquema de validación v4.' };
+    return { ok: false, error: 'El replay no cumple el esquema de validación v5.' };
   }
 
   const data = parsed.data;
@@ -771,8 +771,8 @@ export function sampleGhostAtTick(ghost: GhostSample[], tick: number): GhostSamp
 
 /**
  * F-09: Validación estricta de registros locales de replays.
- * - v4 se valida con `SAVED_REPLAY_ENTRY_SCHEMA_V4` (mismo contrato que el código portable FR4).
- * - v1/v2/v3 se validan con `LEGACY_REPLAY_ENTRY_SCHEMA` para conservar solo fantasma y borrado.
+ * - v5 se valida con `SAVED_REPLAY_ENTRY_SCHEMA_V5` (mismo contrato que el código portable FR5).
+ * - v1/v2/v3/v4 se validan con `LEGACY_REPLAY_ENTRY_SCHEMA` para conservar solo fantasma y borrado.
  * - Cualquier registro corrupto o con versión desconocida se descarta y registra técnicamente.
  */
 function parseSavedReplays(raw: string | null): SavedReplayEntry[] {
@@ -799,22 +799,22 @@ function parseSavedReplays(raw: string | null): SavedReplayEntry[] {
 
     const version = (item as { version?: unknown }).version;
     if (version === REPLAY_FORMAT_VERSION) {
-      const res = SAVED_REPLAY_ENTRY_SCHEMA_V4.safeParse(item);
+      const res = SAVED_REPLAY_ENTRY_SCHEMA_V5.safeParse(item);
       if (res.success) {
         valid.push({
           ...res.data,
           activeMutators: sanitizeMutatorIds(res.data.activeMutators),
         });
       } else {
-        console.warn('[fracture:replay] Dropped corrupt v4 replay record at index', i, res.error.issues);
+        console.warn('[fracture:replay] Dropped corrupt v5 replay record at index', i, res.error.issues);
       }
       continue;
     }
 
-    if (version === undefined || version === 1 || version === 2 || version === 3) {
+    if (version === undefined || version === 1 || version === 2 || version === 3 || version === 4) {
       const res = LEGACY_REPLAY_ENTRY_SCHEMA.safeParse(item);
       if (res.success) {
-        const legacyVersion = (res.data.version ?? 1) as 1 | 2 | 3;
+        const legacyVersion = (res.data.version ?? 1) as 1 | 2 | 3 | 4;
         valid.push({
           ...res.data,
           version: legacyVersion,

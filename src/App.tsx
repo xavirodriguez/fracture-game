@@ -381,8 +381,8 @@ export default function App() {
     setExportedCode(code);
     setShareNotice(
       saved.outcome === 'saved-compact'
-        ? 'Replay guardado (modo compacto) y código FR4 generado.'
-        : 'Replay guardado y código FR4 generado.',
+        ? 'Replay guardado (modo compacto) y código FR5 generado.'
+        : 'Replay guardado y código FR5 generado.',
     );
     if (compiled.result.verified) {
       syncProgress((p) => ({
@@ -394,15 +394,15 @@ export default function App() {
   }, [runtime, syncProgress]);
 
   const handleExportLastReplayCode = useCallback(() => {
-    const target = lastSavedReplayRef.current ?? savedReplays.find((r) => r.version === 4);
-    if (!target || target.version !== 4) return;
+    const target = lastSavedReplayRef.current ?? savedReplays.find((r) => r.version === 5);
+    if (!target || target.version !== 5) return;
     const code = encodeReplayCode(target);
     copyTextWithFallback(code, 'Código de replay');
   }, [copyTextWithFallback, savedReplays]);
 
   const handleExportReplayCode = useCallback((id: string) => {
     const target = savedReplays.find((r) => r.id === id);
-    if (!target || target.version !== 4) return;
+    if (!target || target.version !== 5) return;
     const code = encodeReplayCode(target);
     copyTextWithFallback(code, 'Código de replay');
   }, [copyTextWithFallback, savedReplays]);
@@ -446,7 +446,7 @@ export default function App() {
 
   const handlePlayReplay = useCallback((id: string) => {
     const entry = savedReplays.find((r) => r.id === id);
-    if (!entry || (entry.version ?? 1) < 4) return;
+    if (!entry || (entry.version ?? 1) < 5) return;
     const sim = simRef.current!;
     clearInputs();
     activeGhostRef.current = null;
@@ -814,7 +814,10 @@ export default function App() {
 
   return (
     <ErrorBoundary>
-      <div className="h-screen flex flex-col bg-[#141619] text-[#eaecef] overflow-hidden">
+      <div
+        data-reduced-motion={progress.reducedMotion ? 'true' : 'false'}
+        className="h-screen flex flex-col bg-[#0B0C0F] text-[#F4F3EF] overflow-hidden"
+      >
         <TopBar
           activeView={activeView}
           phase={hud.phase}

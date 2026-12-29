@@ -2,7 +2,7 @@
  * Lightweight Hermes stub for the optional peer dependency `msgpackr`
  * imported by @arcadekernel/core/dist/index.js (MultiplayerSystems.ts).
  *
- * FRACTURE mobile runs single-player offline simulation and FR4 replays
+ * FRACTURE mobile runs single-player offline simulation and FR5 replays
  * (pure Base64URL via encoding.ts), so msgpackr networking is never invoked.
  */
 export class Packr {

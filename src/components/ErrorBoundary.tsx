@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { FractureButton } from './ui/FractureUI';
 
 interface Props {
   children: ReactNode;
@@ -23,19 +24,15 @@ export class ErrorBoundary extends Component<Props, State> {
   public render(): ReactNode {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen flex items-center justify-center bg-[#141619] text-[#eaecef] p-6">
-          <div className="max-w-md w-full border border-[#2e333c] bg-[#1c1f24] p-6 space-y-4">
-            <h1 className="font-display text-3xl font-semibold tracking-tight">Error al cargar la sesión</h1>
-            <p className="text-sm text-[#a7b0bd] leading-relaxed">
+        <div className="min-h-screen flex items-center justify-center bg-[#0B0C0F] text-[#F4F3EF] p-6">
+          <div className="max-w-md w-full border border-[#2E323C] border-t-2 border-t-[#FF4D6D] bg-[#17191F] p-7 space-y-5 clip-fracture-md">
+            <h1 className="font-display text-3xl font-bold tracking-tight">Error al cargar la sesión</h1>
+            <p className="text-sm text-[#9296A1] leading-relaxed">
               {this.state.message || 'Se produjo un fallo inesperado en la interfaz.'}
             </p>
-            <button
-              type="button"
-              onClick={() => window.location.reload()}
-              className="px-5 py-2.5 bg-[#22d3ee] text-[#111317] text-sm font-semibold hover:bg-[#67e8f9] transition-colors cursor-pointer whitespace-nowrap"
-            >
+            <FractureButton variant="primary" size="lg" onClick={() => window.location.reload()}>
               Recargar aplicación
-            </button>
+            </FractureButton>
           </div>
         </div>
       );

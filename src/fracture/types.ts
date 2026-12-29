@@ -116,7 +116,8 @@ export interface TutorialStepState {
 export type ChassisId = 'interceptor' | 'siege' | 'harpoon';
 export type WeaponId = 'cannon' | 'rail' | 'mortar' | 'scatter' | 'tesla';
 export type EnemyRole = 'drone' | 'turret' | 'rammer' | 'artillery' | 'miner' | 'shield';
-export type EnemyState = 'idle' | 'telegraph' | 'attack' | 'recover';
+export type EnemyState = 'idle' | 'telegraph' | 'attack' | 'recover' | 'stun';
+export type EnemyAttackKind = 'dive' | 'bolt' | 'charge' | 'lunge' | 'burst' | 'mine';
 
 export interface ChassisSpec {
   id: ChassisId;
@@ -410,6 +411,28 @@ export interface FractureEnemy {
   dodgeCooldown?: number;
   /** Índice de patrón de ataque para torretas (0: abanico 3, 1: abanico 5, 2: par rápido) */
   patternIndex?: number;
+  /** Subtipo de ataque activo o telegrafiado (determinista) */
+  aiAttackKind?: EnemyAttackKind;
+  /** Dirección preferente de flanqueo (+1 / -1) para pinzas reales */
+  flankSign?: 1 | -1;
+  /** Tiempo acumulado sin línea de visión directa hacia el jugador */
+  blockedTimer?: number;
+  /** Tiempo acumulado casi inmóvil mientras intenta desplazarse */
+  stallTimer?: number;
+  /** Última posición muestreada para detección anti-atasco */
+  lastPosX?: number;
+  lastPosY?: number;
+  /** Temporizador y ángulo de maniobra de desbloqueo determinista */
+  unstickTimer?: number;
+  unstickAngle?: number;
+  /** Temporizador de aturdimiento por choque de ariete contra muro/búnker */
+  stunTimer?: number;
+  /** Enfriamiento específico de ataque (separado del timer de estado cuando aplica) */
+  attackCooldown?: number;
+  /** Indica si la torreta ya fijó ángulo antes de disparar */
+  lockOn?: boolean;
+  /** Indica si posee ficha activa del coordinador de escuadrón */
+  hasAttackToken?: boolean;
 }
 
 export interface FractureProjectile {
@@ -562,7 +585,7 @@ export type HitStopRequestOutcome = 'accepted' | 'rejected-by-policy' | 'system-
 
 export interface SavedReplayEntry {
   id: string;
-  version?: 1 | 2 | 3 | 4;
+  version?: 1 | 2 | 3 | 4 | 5;
   createdAt: string;
   seed: string;
   chassisId: ChassisId;

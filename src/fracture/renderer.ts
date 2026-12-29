@@ -6,7 +6,7 @@ import {
   drawDetailedEnemyHealthBar,
   drawDetailedEnemyTelegraphs,
 } from './enemyRenderer';
-import { FRACTURE_PALETTE } from './palette';
+import { FRACTURE_PALETTE, FRACTURE_UI_TOKENS } from './palette';
 import {
   SUN_DIR_X,
   SUN_DIR_Y,
@@ -1802,27 +1802,27 @@ export class FractureCanvasRenderer {
     const sy = mapH / ARENA_HEIGHT;
 
     ctx.save();
-    ctx.fillStyle = 'rgba(20, 22, 25, 0.82)';
-    ctx.strokeStyle = '#2E333C';
-    ctx.lineWidth = 1.5;
+    ctx.fillStyle = FRACTURE_UI_TOKENS.scrimHud;
+    ctx.strokeStyle = FRACTURE_UI_TOKENS.borderStrong;
+    ctx.lineWidth = 1.25;
     ctx.fillRect(mx, my, mapW, mapH);
     ctx.strokeRect(mx, my, mapW, mapH);
 
     // Obstáculos estáticos
-    ctx.fillStyle = 'rgba(127, 136, 150, 0.45)';
+    ctx.fillStyle = 'rgba(146, 150, 161, 0.36)';
     for (const obs of sim.obstacles) {
       ctx.fillRect(mx + obs.x * sx, my + obs.y * sy, Math.max(2, obs.w * sx), Math.max(2, obs.h * sy));
     }
 
     // Barriles activos
-    ctx.fillStyle = 'rgba(234, 88, 12, 0.72)';
+    ctx.fillStyle = 'rgba(255, 99, 61, 0.78)';
     for (const b of sim.barrels) {
       if (b.destroyed) continue;
       ctx.fillRect(mx + b.x * sx - 1.2, my + b.y * sy - 1.2, 2.4, 2.4);
     }
 
     // Minas activas
-    ctx.fillStyle = 'rgba(253, 230, 138, 0.7)';
+    ctx.fillStyle = 'rgba(232, 193, 93, 0.78)';
     for (const m of sim.mines) {
       ctx.fillRect(mx + m.x * sx - 1, my + m.y * sy - 1, 2, 2);
     }
@@ -1837,8 +1837,8 @@ export class FractureCanvasRenderer {
 
     // Jefe
     if (sim.boss) {
-      ctx.fillStyle = sim.boss.kind === 'voltaic_guardian' ? FRACTURE_PALETTE.cyanCore : FRACTURE_PALETTE.amberHot;
-      ctx.strokeStyle = '#141619';
+      ctx.fillStyle = sim.boss.kind === 'voltaic_guardian' ? FRACTURE_PALETTE.cyanCore : FRACTURE_UI_TOKENS.error;
+      ctx.strokeStyle = FRACTURE_UI_TOKENS.bg;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.arc(mx + sim.boss.x * sx, my + sim.boss.y * sy, 4.2, 0, Math.PI * 2);
@@ -1857,8 +1857,8 @@ export class FractureCanvasRenderer {
   private drawCrosshair(ctx: CanvasRenderingContext2D, wx: number, wy: number, weaponId: string): void {
     ctx.save();
     ctx.translate(wx, wy);
-    ctx.strokeStyle = weaponId === 'mortar' || weaponId === 'scatter' ? FRACTURE_PALETTE.amber : FRACTURE_PALETTE.cyan;
-    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = weaponId === 'mortar' || weaponId === 'scatter' ? FRACTURE_UI_TOKENS.warning : FRACTURE_UI_TOKENS.text;
+    ctx.lineWidth = 1.6;
     const r = weaponId === 'mortar' ? 14 : weaponId === 'scatter' ? 13 : weaponId === 'tesla' ? 11 : 10;
     ctx.beginPath();
     ctx.arc(0, 0, r, 0, Math.PI * 2);

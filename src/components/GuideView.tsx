@@ -1,17 +1,21 @@
 export function GuideView() {
   return (
-    <div className="flex-1 overflow-y-auto bg-[#141619]">
-      <div className="max-w-4xl mx-auto px-6 py-8 space-y-10">
-        <div className="space-y-1 border-b border-[#2e333c] pb-5">
-          <h1 className="font-display text-4xl font-bold text-[#eaecef]">Guía rápida de expedición</h1>
-          <p className="text-sm text-[#a7b0bd]">
-            Controles de conducción/torreta, lectura de telegrafiados enemigos y reglas tácticas del sector.
+    <div className="flex-1 overflow-y-auto bg-[#0B0C0F]">
+      <div className="max-w-4xl mx-auto px-5 sm:px-6 py-8 sm:py-10 space-y-12">
+        <div className="space-y-1.5 border-b border-[#2E323C] pb-6">
+          <h1 className="font-display text-4xl font-bold tracking-tight text-[#F4F3EF]">
+            Guía de expedición
+          </h1>
+          <p className="text-sm text-[#9296A1]">
+            Controles de conducción y torreta, señales previas de enemigos y estructura de campaña.
           </p>
         </div>
 
         <section className="space-y-3">
-          <h2 className="font-display text-2xl font-semibold text-[#eaecef]">01. Controles</h2>
-          <div className="border border-[#2e333c] bg-[#1c1f24] divide-y divide-[#2e333c] text-sm">
+          <h2 className="font-display text-2xl font-bold tracking-tight text-[#F4F3EF]">
+            Controles
+          </h2>
+          <div className="border-y border-[#2E323C] divide-y divide-[#2E323C] text-sm">
             {[
               ['W / S o Flechas arriba/abajo', 'Acelerar, frenar y retroceder (reversa más lenta)'],
               ['A / D o Flechas izq/der', 'Girar el chasis según la velocidad actual'],
@@ -19,21 +23,25 @@ export function GuideView() {
               ['Shift', 'Activar turbo: aumenta velocidad y permite embestir enemigos'],
               ['Ratón + clic izquierdo', 'Apuntar y disparar la torreta independientemente del chasis'],
               ['Táctil (stick izq. / der.)', 'Stick izquierdo conduce; stick derecho apunta y dispara automáticamente'],
-              ['Botones táctiles', 'DERRAPE y TURBO con seguimiento multitouch independiente'],
+              ['Botones táctiles', 'Derrape y Turbo con seguimiento multitouch independiente'],
               ['P o Escape', 'Pausar o reanudar (pausa automática al perder el foco)'],
               ['M', 'Silenciar o activar audio procedural'],
             ].map(([keys, desc]) => (
-              <div key={keys} className="grid grid-cols-1 sm:grid-cols-3 gap-2 px-5 py-3">
-                <span className="font-mono-tabular text-xs sm:text-sm text-[#22d3ee] font-medium">{keys}</span>
-                <span className="sm:col-span-2 text-[#a7b0bd]">{desc}</span>
+              <div key={keys} className="grid grid-cols-1 sm:grid-cols-3 gap-2 py-3.5">
+                <span className="font-mono-tabular text-xs sm:text-[13px] text-[#F4F3EF] font-bold">
+                  {keys}
+                </span>
+                <span className="sm:col-span-2 text-[#9296A1]">{desc}</span>
               </div>
             ))}
           </div>
         </section>
 
-        <section className="space-y-3">
-          <h2 className="font-display text-2xl font-semibold text-[#eaecef]">02. Enemigos y señales previas</h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <section className="space-y-4">
+          <h2 className="font-display text-2xl font-bold tracking-tight text-[#F4F3EF]">
+            Enemigos y señales previas
+          </h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-6 border-t border-[#2E323C] pt-6">
             {[
               {
                 name: 'Dron enjambre',
@@ -63,35 +71,66 @@ export function GuideView() {
               {
                 name: 'Escudo de choque',
                 signal: 'Arco frontal metálico grueso',
-                desc: 'Desvía disparos frontales estándar. Flanquea hacia su núcleo trasero cian o atravesarlo con Lanza de arco, explosiones o Bobina Tesla.',
+                desc: 'Desvía disparos frontales estándar. Flanquea hacia su núcleo trasero o atraviesa su defensa con Lanza de arco, explosiones o Bobina Tesla.',
               },
             ].map((enemy) => (
-              <div key={enemy.name} className="border border-[#2e333c] bg-[#1c1f24] p-5 space-y-2">
-                <div className="text-xs font-mono-tabular text-[#f59e0b]">{enemy.signal}</div>
-                <h3 className="font-display text-2xl font-bold text-[#eaecef]">{enemy.name}</h3>
-                <p className="text-sm text-[#a7b0bd] leading-relaxed">{enemy.desc}</p>
+              <div key={enemy.name} className="border-l-2 border-l-[#FF633D]/70 pl-4 space-y-1.5">
+                <h3 className="font-display text-xl font-bold text-[#F4F3EF]">{enemy.name}</h3>
+                <div className="text-xs font-mono-tabular text-[#E8C15D]">{enemy.signal}</div>
+                <p className="text-sm text-[#9296A1] leading-relaxed">{enemy.desc}</p>
               </div>
             ))}
           </div>
         </section>
 
-        <section className="space-y-3">
-          <h2 className="font-display text-2xl font-semibold text-[#eaecef]">03. Campaña, biomas y jefes</h2>
-          <ul className="space-y-2.5 text-sm text-[#a7b0bd] leading-relaxed list-disc pl-5">
-            <li><span className="text-[#eaecef] font-semibold">Campaña de 6 sectores + modo infinito:</span> Sectores 1–2 en <span className="text-[#eaecef]">Patio Ocre</span>, 3–4 en <span className="text-[#eaecef]">Fundición Ceniza</span> y 5–6 en <span className="text-[#eaecef]">Salar Industrial</span>. Al vencer el sector 6 se cierra la campaña con pantalla de victoria y acceso opcional al modo infinito (rotando biomas desde el sector 7).</li>
-            <li><span className="text-[#eaecef] font-semibold">Tres jefes de sector:</span> <span className="text-[#f59e0b]">Núcleo Dragador Mk-III</span> (S3), <span className="text-[#f59e0b]">Soberano de Escoria Mk-V</span> (S6, doble láser y 3 nodos débiles destructibles) y <span className="text-[#22d3ee]">Guardiana Voltáica K-9</span> (S9+ en infinito, embestidas rápidas y zonas electrificadas).</li>
-            <li><span className="text-[#eaecef] font-semibold">Cinco armas de torreta:</span> Cañón rotativo, Lanza de arco perforante, Mortero de fragmentación, <span className="text-[#eaecef]">Escopeta de escoria</span> (abanico de 5 postas) y <span className="text-[#eaecef]">Bobina Tesla</span> (arco en cadena que ignora escudos frontales).</li>
-            <li>Los barriles reactivos marcados con triángulo ámbar detonan en cadena mediante <span className="font-mono-tabular text-[#eaecef]">computeChainDetonations</span> de <span className="font-mono-tabular text-[#eaecef]">@arcadekernel/gameplay-kit</span>.</li>
+        <section className="space-y-4 border-t border-[#2E323C] pt-8">
+          <h2 className="font-display text-2xl font-bold tracking-tight text-[#F4F3EF]">
+            Campaña, biomas y jefes
+          </h2>
+          <ul className="space-y-3 text-sm text-[#9296A1] leading-relaxed list-disc pl-5 marker:text-[#FF633D]">
+            <li>
+              <span className="text-[#F4F3EF] font-semibold">Campaña de 6 sectores + modo infinito:</span> Sectores 1–2 en{' '}
+              <span className="text-[#F4F3EF]">Patio Ocre</span>, 3–4 en{' '}
+              <span className="text-[#F4F3EF]">Fundición Ceniza</span> y 5–6 en{' '}
+              <span className="text-[#F4F3EF]">Salar Industrial</span>. Al vencer el sector 6 se cierra la campaña con pantalla de victoria y acceso opcional al modo infinito.
+            </li>
+            <li>
+              <span className="text-[#F4F3EF] font-semibold">Tres jefes de sector:</span>{' '}
+              <span className="text-[#E8C15D]">Núcleo Dragador Mk-III</span> (S3),{' '}
+              <span className="text-[#E8C15D]">Soberano de Escoria Mk-V</span> (S6, doble láser y 3 nodos débiles destructibles) y{' '}
+              <span className="text-[#3DDC97]">Guardiana Voltáica K-9</span> (S9+ en infinito, embestidas rápidas y zonas electrificadas).
+            </li>
+            <li>
+              <span className="text-[#F4F3EF] font-semibold">Cinco armas de torreta:</span> Cañón rotativo, Lanza de arco perforante, Mortero de fragmentación,{' '}
+              <span className="text-[#F4F3EF]">Escopeta de escoria</span> y{' '}
+              <span className="text-[#F4F3EF]">Bobina Tesla</span> (arco en cadena que ignora escudos frontales).
+            </li>
+            <li>
+              Los barriles reactivos marcados con triángulo ámbar detonan en cadena al ser alcanzados por disparos o explosiones cercanas.
+            </li>
           </ul>
         </section>
 
-        <section className="space-y-3">
-          <h2 className="font-display text-2xl font-semibold text-[#eaecef]">04. Tutorial, replays portables y accesibilidad</h2>
-          <ul className="space-y-2.5 text-sm text-[#a7b0bd] leading-relaxed list-disc pl-5">
-            <li>Desde la pantalla inicial o <span className="font-mono-tabular text-[#eaecef]">Garaje</span> puedes lanzar el <span className="text-[#eaecef]">Tutorial rápido (4 pasos)</span> para practicar conducción, derrape, disparo y cadenas de barriles, con opción de omitir en cualquier momento.</li>
-            <li>Cada replay verificado puede exportarse como código portable <span className="font-mono-tabular text-[#22d3ee]">FR4-...</span> con checksum y validación estricta, o compartirse la semilla mediante enlace <span className="font-mono-tabular text-[#eaecef]">?seed=</span>.</li>
-            <li>La cámara aplica zoom adaptativo sincronizado entre Canvas 2D y la iluminación PBR WebGL2, y el minimapa táctico se reposiciona automáticamente en pantallas estrechas para no estorbar a los controles táctiles.</li>
-            <li>El ajuste de <span className="font-mono-tabular text-[#eaecef]">Movimiento reducido</span> (persistido localmente y respetando la preferencia del sistema) atenúa sacudidas, destellos, blur y ondas en charcos.</li>
+        <section className="space-y-4 border-t border-[#2E323C] pt-8">
+          <h2 className="font-display text-2xl font-bold tracking-tight text-[#F4F3EF]">
+            Tutorial, replays y accesibilidad
+          </h2>
+          <ul className="space-y-3 text-sm text-[#9296A1] leading-relaxed list-disc pl-5 marker:text-[#FF633D]">
+            <li>
+              Desde la pantalla inicial o <span className="text-[#F4F3EF] font-medium">Garaje</span> puedes lanzar el{' '}
+              <span className="text-[#F4F3EF]">Tutorial rápido</span> (4 pasos) para practicar conducción, derrape, disparo y cadenas de barriles, con opción de omitir en cualquier momento.
+            </li>
+            <li>
+              Cada replay verificado puede exportarse como código portable{' '}
+              <span className="font-mono-tabular text-[#3DDC97]">FR5-...</span> con checksum y validación estricta, o compartirse la semilla mediante{' '}
+              <span className="font-mono-tabular text-[#F4F3EF]">?seed=</span>.
+            </li>
+            <li>
+              La cámara aplica zoom adaptativo y el minimapa se reposiciona automáticamente en pantallas estrechas para no estorbar a los controles táctiles.
+            </li>
+            <li>
+              El ajuste de <span className="text-[#F4F3EF] font-medium">Movimiento reducido</span> (respetando también la preferencia del sistema) atenúa sacudidas, destellos, transiciones y ondas en charcos.
+            </li>
           </ul>
         </section>
       </div>

@@ -56,10 +56,10 @@ import { PlayScreen } from './src/screens/PlayScreen';
 import { MOBILE_COLORS } from './src/theme';
 
 const NAV_TABS: Array<{ id: AppView; label: string }> = [
-  { id: 'play', label: 'JUGAR' },
-  { id: 'garage', label: 'GARAJE' },
-  { id: 'contracts', label: 'CORE' },
-  { id: 'guide', label: 'GUÍA' },
+  { id: 'play', label: 'Jugar' },
+  { id: 'garage', label: 'Garaje' },
+  { id: 'contracts', label: 'Core' },
+  { id: 'guide', label: 'Guía' },
 ];
 
 function FractureMobileApp() {
@@ -351,7 +351,7 @@ function FractureMobileApp() {
       text:
         saved.outcome === 'failed'
           ? 'Error al guardar replay en almacenamiento local.'
-          : 'Replay FR4 verificado y guardado.',
+          : 'Replay FR5 verificado y guardado.',
     });
     setActiveView('garage');
   }, [runtime]);
@@ -375,6 +375,13 @@ function FractureMobileApp() {
   );
 
   const handlePlayReplay = useCallback((entry: SavedReplayEntry) => {
+    if ((entry.version ?? 1) < 5) {
+      setStatusMessage({
+        ok: false,
+        text: `Replay v${entry.version ?? 1} incompatible con la física e IA v5.`,
+      });
+      return;
+    }
     void audioRef.current?.unlock();
     const sim = simRef.current!;
     resetTouchState(touchStateRef.current);
@@ -388,11 +395,18 @@ function FractureMobileApp() {
 
   const handleCopyReplayCode = useCallback(
     async (entry: SavedReplayEntry) => {
+      if ((entry.version ?? 1) < 5) {
+        setStatusMessage({
+          ok: false,
+          text: `Replay v${entry.version ?? 1} incompatible con exportación FR5.`,
+        });
+        return;
+      }
       const code = encodeReplayCode(entry);
       const ok = await runtime.clipboard.writeText(code);
       setStatusMessage({
         ok,
-        text: ok ? 'Código FR4-... copiado al portapapeles.' : 'No se pudo copiar el código.',
+        text: ok ? 'Código FR5-... copiado al portapapeles.' : 'No se pudo copiar el código.',
       });
     },
     [runtime],
@@ -449,7 +463,10 @@ function FractureMobileApp() {
             },
           ]}
         >
-          <Text style={styles.brand}>FRACTURE</Text>
+          <View style={styles.brandWrap}>
+            <View style={styles.brandMark} />
+            <Text style={styles.brand}>FRACTURE</Text>
+          </View>
           <View style={styles.navTabs}>
             {NAV_TABS.map((tab) => {
               const active = activeView === tab.id;
@@ -457,11 +474,12 @@ function FractureMobileApp() {
                 <Pressable
                   key={tab.id}
                   onPress={() => setActiveView(tab.id)}
-                  style={[styles.navTab, active && styles.navTabActive]}
+                  style={styles.navTab}
                 >
                   <Text style={[styles.navTabText, active && styles.navTabTextActive]}>
                     {tab.label}
                   </Text>
+                  {active ? <View style={styles.navTabIndicator} /> : null}
                 </Pressable>
               );
             })}
@@ -579,46 +597,61 @@ export default function App() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: MOBILE_COLORS.chromeBg,
+    backgroundColor: MOBILE_COLORS.bg,
   },
   navBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingBottom: 6,
+    paddingBottom: 0,
     borderBottomWidth: 1,
-    borderBottomColor: MOBILE_COLORS.panelBorder,
-    backgroundColor: MOBILE_COLORS.panelSurface,
+    borderBottomColor: MOBILE_COLORS.border,
+    backgroundColor: MOBILE_COLORS.bg,
+  },
+  brandWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingBottom: 10,
+  },
+  brandMark: {
+    width: 3,
+    height: 14,
+    backgroundColor: MOBILE_COLORS.accent,
+    transform: [{ skewX: '-16deg' }],
   },
   brand: {
     color: MOBILE_COLORS.textPrimary,
-    fontSize: 13,
-    fontWeight: '900',
-    letterSpacing: 2.2,
+    fontSize: 15,
+    fontWeight: '700',
+    letterSpacing: 1.2,
   },
   navTabs: {
     flexDirection: 'row',
-    gap: 6,
+    gap: 16,
   },
   navTab: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 5,
-    borderWidth: 1,
-    borderColor: 'transparent',
-  },
-  navTabActive: {
-    borderColor: MOBILE_COLORS.cyan,
-    backgroundColor: 'rgba(34, 211, 238, 0.14)',
+    position: 'relative',
+    paddingHorizontal: 4,
+    paddingTop: 6,
+    paddingBottom: 11,
   },
   navTabText: {
     color: MOBILE_COLORS.textSecondary,
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 0.8,
+    fontSize: 13,
+    fontWeight: '500',
   },
   navTabTextActive: {
-    color: MOBILE_COLORS.cyan,
+    color: MOBILE_COLORS.textPrimary,
+    fontWeight: '600',
+  },
+  navTabIndicator: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 2,
+    backgroundColor: MOBILE_COLORS.accent,
   },
   body: {
     flex: 1,

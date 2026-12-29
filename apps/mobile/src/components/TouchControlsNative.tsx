@@ -3,9 +3,9 @@ import { StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import {
   DEFAULT_AIM_FIRE_THRESHOLD,
-  FRACTURE_PALETTE,
   clampStickVector,
 } from '../fractureCore';
+import { MOBILE_COLORS } from '../theme';
 
 interface TouchControlsNativeProps {
   onMoveStick: (steer: number, throttle: number, active: boolean) => void;
@@ -165,7 +165,7 @@ export function TouchControlsNative({
             />
           </View>
         </GestureDetector>
-        <Text style={styles.stickLabel}>CONDUCIR</Text>
+        <Text style={styles.stickLabel}>Conducir</Text>
       </View>
 
       {/* Right cluster: turbo/drift + turret stick */}
@@ -179,7 +179,7 @@ export function TouchControlsNative({
               ]}
             >
               <Text style={[styles.actionText, turboHeld && styles.turboTextActive]}>
-                TURBO
+                Turbo
               </Text>
             </View>
           </GestureDetector>
@@ -191,7 +191,7 @@ export function TouchControlsNative({
               ]}
             >
               <Text style={[styles.actionText, driftHeld && styles.driftTextActive]}>
-                DERRAPE
+                Derrape
               </Text>
             </View>
           </GestureDetector>
@@ -224,7 +224,7 @@ export function TouchControlsNative({
               />
             </View>
           </GestureDetector>
-          <Text style={styles.stickLabel}>TORRETA</Text>
+          <Text style={styles.stickLabel}>Torreta</Text>
         </View>
       </View>
     </View>
@@ -253,32 +253,32 @@ const styles = StyleSheet.create({
     height: STICK_SIZE,
     borderRadius: STICK_SIZE / 2,
     borderWidth: 1.5,
-    backgroundColor: 'rgba(20, 22, 25, 0.56)',
+    backgroundColor: 'rgba(11, 12, 15, 0.6)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   stickBaseIdle: {
-    borderColor: '#2e333c',
+    borderColor: MOBILE_COLORS.border,
   },
   stickBaseActive: {
-    borderColor: '#eaecef',
+    borderColor: MOBILE_COLORS.textPrimary,
   },
   stickBaseFiring: {
-    borderColor: FRACTURE_PALETTE.cyan,
+    borderColor: MOBILE_COLORS.accent,
   },
   crosshairH: {
     position: 'absolute',
     left: 16,
     right: 16,
     height: 1,
-    backgroundColor: 'rgba(46, 51, 60, 0.72)',
+    backgroundColor: 'rgba(46, 50, 60, 0.8)',
   },
   crosshairV: {
     position: 'absolute',
     top: 16,
     bottom: 16,
     width: 1,
-    backgroundColor: 'rgba(46, 51, 60, 0.72)',
+    backgroundColor: 'rgba(46, 50, 60, 0.8)',
   },
   knob: {
     width: KNOB_SIZE,
@@ -287,22 +287,21 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
   },
   knobIdle: {
-    backgroundColor: 'rgba(28, 31, 36, 0.85)',
-    borderColor: '#7f8896',
+    backgroundColor: 'rgba(23, 25, 31, 0.88)',
+    borderColor: MOBILE_COLORS.borderStrong,
   },
   knobMoveActive: {
-    backgroundColor: 'rgba(234, 236, 239, 0.25)',
-    borderColor: '#eaecef',
+    backgroundColor: 'rgba(244, 243, 239, 0.24)',
+    borderColor: MOBILE_COLORS.textPrimary,
   },
   knobAimFiring: {
-    backgroundColor: 'rgba(34, 211, 238, 0.28)',
-    borderColor: FRACTURE_PALETTE.cyan,
+    backgroundColor: 'rgba(255, 99, 61, 0.3)',
+    borderColor: MOBILE_COLORS.accent,
   },
   stickLabel: {
-    color: '#a7b0bd',
-    fontSize: 9,
-    fontWeight: '700',
-    letterSpacing: 1.2,
+    color: MOBILE_COLORS.textSecondary,
+    fontSize: 10,
+    fontWeight: '500',
   },
   actionStack: {
     gap: 10,
@@ -311,33 +310,31 @@ const styles = StyleSheet.create({
   actionBtn: {
     width: 84,
     height: 44,
-    borderWidth: 1.5,
-    borderRadius: 6,
+    borderWidth: 1.25,
     alignItems: 'center',
     justifyContent: 'center',
   },
   actionBtnIdle: {
-    borderColor: '#2e333c',
-    backgroundColor: 'rgba(20, 22, 25, 0.68)',
+    borderColor: MOBILE_COLORS.border,
+    backgroundColor: 'rgba(11, 12, 15, 0.72)',
   },
   turboBtnActive: {
-    borderColor: FRACTURE_PALETTE.cyan,
-    backgroundColor: 'rgba(34, 211, 238, 0.22)',
+    borderColor: MOBILE_COLORS.accent,
+    backgroundColor: MOBILE_COLORS.accent,
   },
   driftBtnActive: {
-    borderColor: FRACTURE_PALETTE.amber,
-    backgroundColor: 'rgba(245, 158, 11, 0.22)',
+    borderColor: MOBILE_COLORS.warning,
+    backgroundColor: MOBILE_COLORS.warning,
   },
   actionText: {
-    color: '#eaecef',
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 1,
+    color: MOBILE_COLORS.textPrimary,
+    fontSize: 12,
+    fontWeight: '700',
   },
   turboTextActive: {
-    color: FRACTURE_PALETTE.cyan,
+    color: MOBILE_COLORS.accentInk,
   },
   driftTextActive: {
-    color: FRACTURE_PALETTE.amber,
+    color: MOBILE_COLORS.accentInk,
   },
 });

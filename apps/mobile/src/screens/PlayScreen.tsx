@@ -98,74 +98,78 @@ export function PlayScreen({
     <View style={styles.root} onLayout={handleLayout}>
       <SkiaGameViewport picture={picture} width={size.width} height={size.height} />
 
-      {/* Compact HUD strip */}
+      {/* Franja superior compacta de HUD */}
       {(hud.phase === 'PLAYING' || hud.phase === 'REPLAY' || hud.phase === 'PAUSED') ? (
         <View
           pointerEvents="box-none"
           style={[
             styles.hudBar,
             {
-              paddingTop: Math.max(8, topInset + 4),
+              paddingTop: Math.max(7, topInset + 4),
               paddingLeft: Math.max(14, leftInset + 8),
               paddingRight: Math.max(14, rightInset + 8),
             },
           ]}
         >
-          {/* Left gauges */}
           <View style={styles.hudGroup}>
             <View style={styles.gaugeWrap}>
-              <Text style={styles.gaugeLabel}>HP {Math.ceil(hud.hp)}</Text>
+              <Text style={[styles.gaugeLabel, hud.integrityAlert && styles.gaugeLabelAlert]}>
+                HP {Math.ceil(hud.hp)}
+              </Text>
               <View style={styles.gaugeTrack}>
                 <View
                   style={[
                     styles.gaugeFill,
                     {
                       width: `${hpPct}%`,
-                      backgroundColor:
-                        hpPct < 30
-                          ? MOBILE_COLORS.danger
-                          : hpPct < 60
-                            ? MOBILE_COLORS.amber
-                            : MOBILE_COLORS.repair,
+                      backgroundColor: hud.integrityAlert
+                        ? MOBILE_COLORS.error
+                        : MOBILE_COLORS.textPrimary,
                     },
                   ]}
                 />
               </View>
             </View>
             <View style={styles.gaugeWrap}>
-              <Text style={styles.gaugeLabel}>TURBO</Text>
+              <Text style={styles.gaugeLabel}>Turbo</Text>
               <View style={styles.gaugeTrack}>
                 <View
                   style={[
                     styles.gaugeFill,
-                    { width: `${turboPct}%`, backgroundColor: MOBILE_COLORS.cyan },
+                    {
+                      width: `${turboPct}%`,
+                      backgroundColor: hud.isTurbo
+                        ? MOBILE_COLORS.accent
+                        : MOBILE_COLORS.textPrimary,
+                    },
                   ]}
                 />
               </View>
             </View>
           </View>
 
-          {/* Center score/wave */}
           <View style={styles.hudCenter}>
             <Text style={styles.hudScore}>{hud.score.toLocaleString()}</Text>
             <Text style={styles.hudMeta}>
-              S{hud.sector} · OLA {hud.wave} · {hud.biomeName.toUpperCase()}
-              {hud.combo > 1 ? ` · ×${hud.combo}` : ''}
+              S{hud.sector} · Ola {hud.wave} · {hud.biomeName}
+              {hud.combo > 1 ? ` · x${hud.combo}` : ''}
             </Text>
           </View>
 
-          {/* Right actions */}
           <View style={styles.hudGroup}>
-            <Pressable onPress={onToggleMute} style={styles.hudBtn}>
-              <Text style={styles.hudBtnText}>{hud.muted ? 'MUTE' : 'SFX'}</Text>
+            <Pressable
+              onPress={onToggleMute}
+              style={[styles.hudBtn, hud.muted && styles.hudBtnMuted]}
+            >
+              <Text style={styles.hudBtnText}>{hud.muted ? 'Mute' : 'Audio'}</Text>
             </Pressable>
             {hud.phase === 'REPLAY' ? (
               <>
                 <Pressable onPress={onToggleReplaySpeed} style={styles.hudBtn}>
-                  <Text style={styles.hudBtnText}>{hud.replaySpeed}×</Text>
+                  <Text style={styles.hudBtnText}>{hud.replaySpeed}x</Text>
                 </Pressable>
-                <Pressable onPress={onExitReplay} style={styles.hudBtn}>
-                  <Text style={styles.hudBtnText}>SALIR</Text>
+                <Pressable onPress={onExitReplay} style={styles.hudBtnAccent}>
+                  <Text style={styles.hudBtnAccentText}>Salir</Text>
                 </Pressable>
               </>
             ) : (
@@ -179,26 +183,40 @@ export function PlayScreen({
         </View>
       ) : null}
 
-      {/* Boss bar */}
+      {/* Barra de jefe con marcas de 3 fases */}
       {hud.boss && (hud.phase === 'PLAYING' || hud.phase === 'REPLAY') ? (
         <View style={[styles.bossBarWrap, { top: Math.max(52, topInset + 48) }]}>
-          <Text style={styles.bossName}>
-            {hud.boss.name.toUpperCase()} · {hud.boss.phaseLabel}
-          </Text>
+          <View style={styles.bossHeader}>
+            <Text style={styles.bossName}>
+              {hud.boss.name} · {hud.boss.phaseLabel}
+            </Text>
+            <Text
+              style={[
+                styles.bossHpText,
+                hud.boss.phase === 3 && { color: MOBILE_COLORS.error },
+              ]}
+            >
+              {hud.boss.hp}/{hud.boss.maxHp}
+            </Text>
+          </View>
           <View style={styles.bossTrack}>
             <View
               style={[
                 styles.bossFill,
                 {
                   width: `${Math.max(0, Math.min(100, (hud.boss.hp / Math.max(1, hud.boss.maxHp)) * 100))}%`,
+                  backgroundColor:
+                    hud.boss.phase === 3 ? MOBILE_COLORS.error : MOBILE_COLORS.warning,
                 },
               ]}
             />
+            <View style={[styles.bossTick, { left: '33.3%' }]} />
+            <View style={[styles.bossTick, { left: '66.6%' }]} />
           </View>
         </View>
       ) : null}
 
-      {/* Twin-stick touch controls */}
+      {/* Controles táctiles twin-stick */}
       {hud.phase === 'PLAYING' ? (
         <TouchControlsNative
           onMoveStick={onMoveStick}
@@ -211,94 +229,134 @@ export function PlayScreen({
         />
       ) : null}
 
-      {/* Title overlay */}
+      {/* Pantalla de título */}
       {hud.phase === 'TITLE_MENU' ? (
-        <View style={styles.overlay}>
-          <Text style={styles.eyebrow}>TINY ASTER // EXPO + SKIA</Text>
-          <Text style={styles.title}>FRACTURE</Text>
-          <Text style={styles.subtitle}>
-            Semilla {hud.seed} · Récord {hud.bestScore.toLocaleString()}
-          </Text>
-          <View style={styles.btnRow}>
-            <Pressable onPress={onStartCampaign} style={styles.primaryBtn}>
-              <Text style={styles.primaryBtnText}>CAMPAÑA</Text>
-            </Pressable>
-            <Pressable onPress={onStartEndless} style={styles.secondaryBtn}>
-              <Text style={styles.secondaryBtnText}>INFINITO</Text>
-            </Pressable>
-            <Pressable onPress={onStartTutorial} style={styles.secondaryBtn}>
-              <Text style={styles.secondaryBtnText}>TUTORIAL</Text>
-            </Pressable>
-            <Pressable onPress={onOpenGarage} style={styles.secondaryBtn}>
-              <Text style={styles.secondaryBtnText}>GARAJE</Text>
-            </Pressable>
+        <View style={styles.overlayMenu}>
+          <View style={styles.panel}>
+            <View style={styles.accentStrip} />
+            <View style={styles.wordmarkRow}>
+              <Text style={styles.wordmark}>FRACT</Text>
+              <View style={styles.wordmarkCut} />
+              <Text style={styles.wordmark}>URE</Text>
+            </View>
+            <Text style={styles.subtitle}>
+              Semilla {hud.seed} · Mejor marca {hud.bestScore.toLocaleString()}
+            </Text>
+            <View style={styles.btnRow}>
+              <Pressable onPress={onStartCampaign} style={styles.primaryBtn}>
+                <Text style={styles.primaryBtnText}>Iniciar campaña</Text>
+              </Pressable>
+              <Pressable onPress={onStartEndless} style={styles.secondaryBtn}>
+                <Text style={styles.secondaryBtnText}>Infinito</Text>
+              </Pressable>
+              <Pressable onPress={onStartTutorial} style={styles.secondaryBtn}>
+                <Text style={styles.secondaryBtnText}>Tutorial</Text>
+              </Pressable>
+              <Pressable onPress={onOpenGarage} style={styles.secondaryBtn}>
+                <Text style={styles.secondaryBtnText}>Garaje</Text>
+              </Pressable>
+            </View>
           </View>
         </View>
       ) : null}
 
-      {/* Pause overlay */}
+      {/* Pausa */}
       {hud.phase === 'PAUSED' ? (
         <View style={styles.overlay}>
-          <Text style={styles.eyebrow}>PAUSA</Text>
-          <Text style={styles.title}>Sector {hud.sector} · Ola {hud.wave}</Text>
-          <View style={styles.btnRow}>
-            <Pressable onPress={onTogglePause} style={styles.primaryBtn}>
-              <Text style={styles.primaryBtnText}>REANUDAR</Text>
-            </Pressable>
-            <Pressable onPress={onRestart} style={styles.secondaryBtn}>
-              <Text style={styles.secondaryBtnText}>REINICIAR</Text>
-            </Pressable>
-            <Pressable onPress={onOpenGarage} style={styles.secondaryBtn}>
-              <Text style={styles.secondaryBtnText}>GARAJE</Text>
-            </Pressable>
+          <View style={styles.panelNarrow}>
+            <View style={styles.accentStrip} />
+            <Text style={styles.title}>Pausa</Text>
+            <Text style={styles.subtitle}>
+              Sector {hud.sector} · Ola {hud.wave}
+            </Text>
+            <View style={styles.btnStack}>
+              <Pressable onPress={onTogglePause} style={styles.primaryBtnFull}>
+                <Text style={styles.primaryBtnText}>Reanudar</Text>
+              </Pressable>
+              <Pressable onPress={onRestart} style={styles.secondaryBtnFull}>
+                <Text style={styles.secondaryBtnText}>Reiniciar sector</Text>
+              </Pressable>
+              <Pressable onPress={onOpenGarage} style={styles.secondaryBtnFull}>
+                <Text style={styles.secondaryBtnText}>Garaje</Text>
+              </Pressable>
+            </View>
           </View>
         </View>
       ) : null}
 
-      {/* Route choice overlay */}
+      {/* Elección de ruta */}
       {hud.phase === 'CHOICE' ? (
         <View style={styles.overlay}>
-          <Text style={styles.eyebrow}>SECTOR DESPEJADO</Text>
-          <Text style={styles.subtitle}>Elige ruta hacia el siguiente sector</Text>
-          <View style={styles.routeRow}>
-            {hud.routeChoices.map((route: RouteChoiceOption) => (
-              <Pressable
-                key={route.id}
-                onPress={() => onSelectRoute(route.id)}
-                style={styles.routeCard}
-              >
-                <Text style={styles.routeTier}>{route.riskTier.toUpperCase()}</Text>
-                <Text style={styles.routeName}>{route.routeName}</Text>
-                <Text style={styles.routeMod}>{route.moduleName}</Text>
-                <Text style={styles.routeDesc}>{route.moduleEffect}</Text>
-              </Pressable>
-            ))}
+          <View style={styles.panelWide}>
+            <View style={styles.choiceHeader}>
+              <Text style={styles.titleSm}>Sector {hud.sector + 1}: elige ruta</Text>
+              <Text style={styles.subtitle}>Sector {hud.sector} despejado</Text>
+            </View>
+            <View style={styles.routeRow}>
+              {hud.routeChoices.map((route: RouteChoiceOption) => {
+                const isRisky = route.riskTier === 'Alto' || route.riskTier === 'Crítico';
+                return (
+                  <Pressable
+                    key={route.id}
+                    onPress={() => onSelectRoute(route.id)}
+                    style={[
+                      styles.routeCard,
+                      isRisky ? styles.routeCardRisky : styles.routeCardStd,
+                    ]}
+                  >
+                    <View style={styles.routeHeader}>
+                      <Text style={styles.routeName}>{route.routeName}</Text>
+                      <Text
+                        style={[
+                          styles.routeTier,
+                          { color: isRisky ? MOBILE_COLORS.accent : MOBILE_COLORS.success },
+                        ]}
+                      >
+                        Riesgo {route.riskTier}
+                      </Text>
+                    </View>
+                    <Text style={styles.routeMod}>{route.moduleName}</Text>
+                    <Text style={styles.routeDesc}>{route.moduleEffect}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
           </View>
         </View>
       ) : null}
 
-      {/* Victory / Game Over overlay */}
+      {/* Victoria / Fin de partida */}
       {(hud.phase === 'VICTORY' || hud.phase === 'GAME_OVER') ? (
         <View style={styles.overlay}>
-          <Text style={[styles.eyebrow, hud.phase === 'VICTORY' && { color: MOBILE_COLORS.repair }]}>
-            {hud.phase === 'VICTORY' ? 'CAMPAÑA COMPLETADA' : 'CHASIS DESTRUIDO'}
-          </Text>
-          <Text style={styles.title}>{hud.score.toLocaleString()} pts</Text>
-          <Text style={styles.subtitle}>
-            Sector {hud.sector} · Ola {hud.wave} · Bajas {hud.kills} · Chatarra +{hud.scrap}
-          </Text>
-          <View style={styles.btnRow}>
-            <Pressable onPress={onRestart} style={styles.primaryBtn}>
-              <Text style={styles.primaryBtnText}>REINTENTAR</Text>
-            </Pressable>
-            {canSaveReplay ? (
-              <Pressable onPress={onSaveReplay} style={styles.secondaryBtn}>
-                <Text style={styles.secondaryBtnText}>GUARDAR FR4</Text>
+          <View
+            style={[
+              styles.panel,
+              {
+                borderTopColor:
+                  hud.phase === 'VICTORY' ? MOBILE_COLORS.success : MOBILE_COLORS.error,
+              },
+            ]}
+          >
+            <Text style={styles.titleSm}>
+              {hud.phase === 'VICTORY' ? 'Sector asegurado' : 'Integridad agotada'}
+            </Text>
+            <Text style={styles.heroScore}>{hud.score.toLocaleString()} pts</Text>
+            <Text style={styles.subtitle}>
+              Sector {hud.sector} · Ola {hud.wave} · Bajas {hud.kills} · Chatarra +{hud.scrap}
+            </Text>
+            <View style={styles.btnRow}>
+              <Pressable onPress={onRestart} style={styles.primaryBtn}>
+                <Text style={styles.primaryBtnText}>Reintentar</Text>
               </Pressable>
-            ) : null}
-            <Pressable onPress={onOpenGarage} style={styles.secondaryBtn}>
-              <Text style={styles.secondaryBtnText}>GARAJE</Text>
-            </Pressable>
+              {canSaveReplay ? (
+                <Pressable onPress={onSaveReplay} style={styles.outlineBtn}>
+                  <Text style={styles.outlineBtnText}>Guardar FR5</Text>
+                </Pressable>
+              ) : null}
+              <Pressable onPress={onOpenGarage} style={styles.secondaryBtn}>
+                <Text style={styles.secondaryBtnText}>Garaje</Text>
+              </Pressable>
+            </View>
           </View>
         </View>
       ) : null}
@@ -309,17 +367,21 @@ export function PlayScreen({
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: MOBILE_COLORS.chromeBg,
+    backgroundColor: MOBILE_COLORS.bg,
   },
   hudBar: {
     position: 'absolute',
     top: 0,
     left: 0,
     right: 0,
+    paddingBottom: 7,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
+    backgroundColor: MOBILE_COLORS.overlayHud,
+    borderBottomWidth: 1,
+    borderBottomColor: MOBILE_COLORS.border,
   },
   hudGroup: {
     flexDirection: 'row',
@@ -327,21 +389,20 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   gaugeWrap: {
-    width: 84,
-    gap: 2,
+    width: 82,
+    gap: 3,
   },
   gaugeLabel: {
-    color: MOBILE_COLORS.textPrimary,
-    fontSize: 9,
-    fontWeight: '800',
-    letterSpacing: 0.6,
+    color: MOBILE_COLORS.textSecondary,
+    fontSize: 10,
+    fontWeight: '600',
+  },
+  gaugeLabelAlert: {
+    color: MOBILE_COLORS.error,
   },
   gaugeTrack: {
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: 'rgba(20, 22, 25, 0.85)',
-    borderWidth: 1,
-    borderColor: MOBILE_COLORS.panelBorder,
+    height: 4,
+    backgroundColor: MOBILE_COLORS.surfaceElevated,
     overflow: 'hidden',
   },
   gaugeFill: {
@@ -352,55 +413,89 @@ const styles = StyleSheet.create({
   },
   hudScore: {
     color: MOBILE_COLORS.textPrimary,
-    fontSize: 16,
-    fontWeight: '900',
-    letterSpacing: 1,
+    fontSize: 15,
+    fontWeight: '700',
   },
   hudMeta: {
-    color: MOBILE_COLORS.amber,
-    fontSize: 9,
-    fontWeight: '800',
-    letterSpacing: 1,
+    color: MOBILE_COLORS.textSecondary,
+    fontSize: 10,
+    fontWeight: '500',
   },
   hudBtn: {
     paddingHorizontal: 10,
     paddingVertical: 6,
-    borderRadius: 5,
     borderWidth: 1,
-    borderColor: MOBILE_COLORS.panelBorder,
-    backgroundColor: 'rgba(20, 22, 25, 0.78)',
+    borderColor: MOBILE_COLORS.border,
+    backgroundColor: 'transparent',
+  },
+  hudBtnMuted: {
+    borderColor: MOBILE_COLORS.accent,
   },
   hudBtnText: {
     color: MOBILE_COLORS.textPrimary,
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 0.8,
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  hudBtnAccent: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    backgroundColor: MOBILE_COLORS.accent,
+  },
+  hudBtnAccentText: {
+    color: MOBILE_COLORS.accentInk,
+    fontSize: 11,
+    fontWeight: '700',
   },
   bossBarWrap: {
     position: 'absolute',
     alignSelf: 'center',
-    width: 280,
-    alignItems: 'center',
-    gap: 3,
+    width: 320,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    backgroundColor: MOBILE_COLORS.overlayHud,
+    borderWidth: 1,
+    borderColor: MOBILE_COLORS.border,
+    gap: 4,
+  },
+  bossHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'baseline',
+    gap: 8,
   },
   bossName: {
-    color: MOBILE_COLORS.amber,
+    color: MOBILE_COLORS.textPrimary,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  bossHpText: {
+    color: MOBILE_COLORS.warning,
     fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 1,
+    fontWeight: '700',
   },
   bossTrack: {
+    position: 'relative',
     width: '100%',
-    height: 8,
-    borderRadius: 4,
-    borderWidth: 1,
-    borderColor: MOBILE_COLORS.rust,
-    backgroundColor: 'rgba(20, 22, 25, 0.85)',
+    height: 5,
+    backgroundColor: MOBILE_COLORS.surfaceElevated,
     overflow: 'hidden',
   },
   bossFill: {
     height: '100%',
-    backgroundColor: MOBILE_COLORS.rust,
+  },
+  bossTick: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    width: 1,
+    backgroundColor: MOBILE_COLORS.bg,
+  },
+  overlayMenu: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: MOBILE_COLORS.overlayMenu,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 20,
   },
   overlay: {
     ...StyleSheet.absoluteFill,
@@ -408,92 +503,194 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     padding: 20,
+  },
+  panel: {
+    position: 'relative',
+    width: '100%',
+    maxWidth: 460,
+    backgroundColor: MOBILE_COLORS.cardBg,
+    borderWidth: 1,
+    borderColor: MOBILE_COLORS.border,
+    borderTopWidth: 2,
+    borderTopColor: MOBILE_COLORS.borderStrong,
+    padding: 24,
+    gap: 12,
+  },
+  panelNarrow: {
+    position: 'relative',
+    width: '100%',
+    maxWidth: 320,
+    backgroundColor: MOBILE_COLORS.cardBg,
+    borderWidth: 1,
+    borderColor: MOBILE_COLORS.border,
+    padding: 24,
     gap: 10,
   },
-  eyebrow: {
-    color: MOBILE_COLORS.amber,
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 2,
+  panelWide: {
+    width: '100%',
+    maxWidth: 560,
+    backgroundColor: MOBILE_COLORS.cardBg,
+    borderWidth: 1,
+    borderColor: MOBILE_COLORS.border,
+    padding: 22,
+    gap: 14,
+  },
+  accentStrip: {
+    position: 'absolute',
+    top: -1,
+    left: 0,
+    width: 56,
+    height: 2,
+    backgroundColor: MOBILE_COLORS.accent,
+  },
+  wordmarkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  wordmark: {
+    color: MOBILE_COLORS.textPrimary,
+    fontSize: 38,
+    fontWeight: '700',
+    letterSpacing: -1,
+  },
+  wordmarkCut: {
+    width: 3,
+    height: 28,
+    marginHorizontal: 3,
+    backgroundColor: MOBILE_COLORS.accent,
+    transform: [{ skewX: '-18deg' }],
   },
   title: {
     color: MOBILE_COLORS.textPrimary,
-    fontSize: 34,
-    fontWeight: '900',
-    letterSpacing: 3,
+    fontSize: 28,
+    fontWeight: '700',
+  },
+  titleSm: {
+    color: MOBILE_COLORS.textPrimary,
+    fontSize: 22,
+    fontWeight: '700',
+  },
+  heroScore: {
+    color: MOBILE_COLORS.textPrimary,
+    fontSize: 36,
+    fontWeight: '700',
   },
   subtitle: {
     color: MOBILE_COLORS.textSecondary,
-    fontSize: 13,
+    fontSize: 12,
   },
   btnRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    justifyContent: 'center',
-    gap: 10,
-    marginTop: 8,
+    gap: 8,
+    marginTop: 4,
+  },
+  btnStack: {
+    gap: 8,
+    marginTop: 6,
   },
   primaryBtn: {
-    backgroundColor: MOBILE_COLORS.cyan,
-    paddingHorizontal: 22,
+    backgroundColor: MOBILE_COLORS.accent,
+    paddingHorizontal: 20,
     paddingVertical: 11,
-    borderRadius: 6,
+  },
+  primaryBtnFull: {
+    backgroundColor: MOBILE_COLORS.accent,
+    paddingHorizontal: 20,
+    paddingVertical: 11,
+    alignItems: 'center',
   },
   primaryBtnText: {
-    color: MOBILE_COLORS.inkDark,
-    fontSize: 12,
-    fontWeight: '900',
-    letterSpacing: 1.2,
+    color: MOBILE_COLORS.accentInk,
+    fontSize: 13,
+    fontWeight: '700',
   },
   secondaryBtn: {
-    backgroundColor: MOBILE_COLORS.cardBg,
+    backgroundColor: MOBILE_COLORS.surface,
     borderWidth: 1,
-    borderColor: MOBILE_COLORS.panelBorder,
-    paddingHorizontal: 18,
+    borderColor: MOBILE_COLORS.border,
+    paddingHorizontal: 16,
     paddingVertical: 11,
-    borderRadius: 6,
+  },
+  secondaryBtnFull: {
+    backgroundColor: MOBILE_COLORS.surface,
+    borderWidth: 1,
+    borderColor: MOBILE_COLORS.border,
+    paddingHorizontal: 16,
+    paddingVertical: 11,
+    alignItems: 'center',
   },
   secondaryBtnText: {
     color: MOBILE_COLORS.textPrimary,
-    fontSize: 12,
-    fontWeight: '800',
-    letterSpacing: 1,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  outlineBtn: {
+    borderWidth: 1,
+    borderColor: MOBILE_COLORS.accent,
+    paddingHorizontal: 16,
+    paddingVertical: 11,
+  },
+  outlineBtnText: {
+    color: MOBILE_COLORS.accent,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  choiceHeader: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    alignItems: 'baseline',
+    borderBottomWidth: 1,
+    borderBottomColor: MOBILE_COLORS.border,
+    paddingBottom: 10,
   },
   routeRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    justifyContent: 'center',
-    gap: 10,
-    marginTop: 6,
+    gap: 12,
   },
   routeCard: {
-    width: 210,
-    backgroundColor: MOBILE_COLORS.cardBg,
+    flex: 1,
+    minWidth: 220,
     borderWidth: 1,
-    borderColor: MOBILE_COLORS.panelBorder,
-    borderRadius: 8,
-    padding: 12,
-    gap: 4,
+    borderTopWidth: 2,
+    padding: 14,
+    gap: 5,
+  },
+  routeCardRisky: {
+    backgroundColor: MOBILE_COLORS.surfaceElevated,
+    borderColor: MOBILE_COLORS.border,
+    borderTopColor: MOBILE_COLORS.accent,
+  },
+  routeCardStd: {
+    backgroundColor: MOBILE_COLORS.bg,
+    borderColor: MOBILE_COLORS.border,
+    borderTopColor: MOBILE_COLORS.borderStrong,
+  },
+  routeHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'baseline',
+    gap: 6,
   },
   routeTier: {
-    color: MOBILE_COLORS.amber,
-    fontSize: 9,
-    fontWeight: '800',
-    letterSpacing: 1.2,
+    fontSize: 11,
+    fontWeight: '700',
   },
   routeName: {
     color: MOBILE_COLORS.textPrimary,
-    fontSize: 14,
-    fontWeight: '800',
+    fontSize: 15,
+    fontWeight: '700',
   },
   routeMod: {
-    color: MOBILE_COLORS.cyan,
-    fontSize: 11,
-    fontWeight: '700',
+    color: MOBILE_COLORS.textPrimary,
+    fontSize: 12,
+    fontWeight: '600',
   },
   routeDesc: {
     color: MOBILE_COLORS.textSecondary,
     fontSize: 11,
-    lineHeight: 15,
+    lineHeight: 16,
   },
 });

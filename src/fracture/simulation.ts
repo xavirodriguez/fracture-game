@@ -75,7 +75,7 @@ function hashCanonicalString64(input: string): string {
 }
 
 export interface FractureDomainSnapshot {
-  version: 4;
+  version: 5;
   simulationTick: number;
   seed: number;
   gameplayRngState: [number, number, number, number];
@@ -121,7 +121,36 @@ export interface FractureDomainSnapshot {
   };
   obstacles: Array<[number, number, number, number, number, string]>;
   barrels: Array<[number, number, number, number, number, number]>;
-  enemies: Array<[number, string, number, number, number, number, number, number, string, number, number, number, number, number, number, number]>;
+  enemies: Array<
+    [
+      number,
+      string,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      string,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      string,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+    ]
+  >;
   projectiles: Array<[number, string, string, number, number, number, number, number, number, number, number, number, number, number, number[]]>;
   mines: Array<[number, number, number, number, number, number, number]>;
   electricZones: Array<[number, number, number, number, number, number]>;
@@ -743,24 +772,65 @@ export class FractureSimulation {
     const enemies = this.enemies
       .slice()
       .sort((a, b) => a.id - b.id)
-      .map((e): [number, string, number, number, number, number, number, number, string, number, number, number, number, number, number, number] => [
-        e.id,
-        e.role,
-        q(e.x),
-        q(e.y),
-        q(e.vx),
-        q(e.vy),
-        q(e.angle, 1000),
-        q(e.hp),
-        e.state,
-        q(e.stateTimer, 1000),
-        q(e.telegraphAngle, 1000),
-        q(e.telegraphDuration, 1000),
-        q(e.targetX),
-        q(e.targetY),
-        q(e.dodgeCooldown ?? 0, 1000),
-        e.patternIndex ?? 0,
-      ]);
+      .map(
+        (
+          e,
+        ): [
+          number,
+          string,
+          number,
+          number,
+          number,
+          number,
+          number,
+          number,
+          string,
+          number,
+          number,
+          number,
+          number,
+          number,
+          number,
+          number,
+          string,
+          number,
+          number,
+          number,
+          number,
+          number,
+          number,
+          number,
+          number,
+          number,
+        ] => [
+          e.id,
+          e.role,
+          q(e.x),
+          q(e.y),
+          q(e.vx),
+          q(e.vy),
+          q(e.angle, 1000),
+          q(e.hp),
+          e.state,
+          q(e.stateTimer, 1000),
+          q(e.telegraphAngle, 1000),
+          q(e.telegraphDuration, 1000),
+          q(e.targetX),
+          q(e.targetY),
+          q(e.dodgeCooldown ?? 0, 1000),
+          e.patternIndex ?? 0,
+          e.aiAttackKind ?? '',
+          e.flankSign ?? 1,
+          q(e.blockedTimer ?? 0, 1000),
+          q(e.stallTimer ?? 0, 1000),
+          q(e.unstickTimer ?? 0, 1000),
+          q(e.unstickAngle ?? 0, 1000),
+          q(e.stunTimer ?? 0, 1000),
+          q(e.attackCooldown ?? 0, 1000),
+          e.lockOn ? 1 : 0,
+          e.hasAttackToken ? 1 : 0,
+        ],
+      );
 
     const projectiles = this.projectiles
       .filter((pr) => pr.active)
@@ -852,7 +922,7 @@ export class FractureSimulation {
       : null;
 
     return {
-      version: 4,
+      version: 5,
       simulationTick: this.simulationTick,
       seed: hashSeedToUint32(this.seedString),
       gameplayRngState,
@@ -1057,8 +1127,10 @@ export class FractureSimulation {
 
     const enemyMutScale = this.hasMutator('fracture_overclock_enemies') ? 1.18 : 1;
     const maxHp = Math.round(baseHp[role] * hpScale * this.enemyMultiplier * enemyMutScale);
+    const enemyId = this.nextEntityId++;
+    const flankSign: 1 | -1 = this.gameplayRng.nextBoolean() ? 1 : -1;
     this.enemies.push({
-      id: this.nextEntityId++,
+      id: enemyId,
       role,
       x,
       y,
@@ -1069,7 +1141,7 @@ export class FractureSimulation {
       hp: maxHp,
       maxHp,
       state: 'idle',
-      stateTimer: this.gameplayRng.range(0.8, 1.8),
+      stateTimer: role === 'drone' ? this.gameplayRng.range(0.75, 1.45) : this.gameplayRng.range(0.55, 1.25),
       telegraphDuration: 0.7,
       telegraphAngle: 0,
       targetX: this.player.x,
@@ -1078,7 +1150,24 @@ export class FractureSimulation {
       scoreValue: scoreMap[role],
       shieldArc: role === 'shield' ? 1.08 : undefined,
       dodgeCooldown: this.gameplayRng.range(0.25, 0.7),
-      patternIndex: role === 'turret' ? this.gameplayRng.rangeInt(0, Math.min(2, Math.max(0, waveNum - 1))) : 0,
+      patternIndex:
+        role === 'turret'
+          ? this.gameplayRng.rangeInt(0, Math.min(2, Math.max(0, waveNum - 1)))
+          : role === 'artillery'
+            ? enemyId % 2
+            : 0,
+      aiAttackKind: undefined,
+      flankSign,
+      blockedTimer: 0,
+      stallTimer: 0,
+      lastPosX: x,
+      lastPosY: y,
+      unstickTimer: 0,
+      unstickAngle: 0,
+      stunTimer: 0,
+      attackCooldown: this.gameplayRng.range(0.45, 1.2),
+      lockOn: false,
+      hasAttackToken: false,
     });
   }
 
@@ -1942,11 +2031,79 @@ export class FractureSimulation {
     }
   }
 
+  private segmentIntersectsRect(
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+    rect: FractureObstacle,
+    pad = 0,
+  ): boolean {
+    const minX = rect.x - pad;
+    const maxX = rect.x + rect.w + pad;
+    const minY = rect.y - pad;
+    const maxY = rect.y + rect.h + pad;
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    let t0 = 0;
+    let t1 = 1;
+
+    const clip = (p: number, q: number): boolean => {
+      if (Math.abs(p) < 1e-8) return q >= 0;
+      const r = q / p;
+      if (p < 0) {
+        if (r > t1) return false;
+        if (r > t0) t0 = r;
+      } else {
+        if (r < t0) return false;
+        if (r < t1) t1 = r;
+      }
+      return true;
+    };
+
+    return (
+      clip(-dx, x1 - minX) &&
+      clip(dx, maxX - x1) &&
+      clip(-dy, y1 - minY) &&
+      clip(dy, maxY - y1)
+    );
+  }
+
+  private hasLineOfSight(x1: number, y1: number, x2: number, y2: number, pad = 2): boolean {
+    for (const obs of this.obstacles) {
+      if (this.segmentIntersectsRect(x1, y1, x2, y2, obs, pad)) return false;
+    }
+    return true;
+  }
+
+  private applyBarrelAvoidance(e: FractureEnemy, desiredAngle: number): number {
+    let avoidX = 0;
+    let avoidY = 0;
+    for (const b of this.barrels) {
+      if (b.destroyed) continue;
+      const dx = e.x - b.x;
+      const dy = e.y - b.y;
+      const d = Math.hypot(dx, dy);
+      const safeR = e.radius + b.radius + 58;
+      if (d < safeR && d > 0.001) {
+        const w = (safeR - d) / safeR;
+        avoidX += (dx / d) * w;
+        avoidY += (dy / d) * w;
+      }
+    }
+    if (avoidX === 0 && avoidY === 0) return desiredAngle;
+    const blendX = Math.cos(desiredAngle) + avoidX * 1.15;
+    const blendY = Math.sin(desiredAngle) + avoidY * 1.15;
+    if (Math.hypot(blendX, blendY) < 0.001) return desiredAngle;
+    return Math.atan2(blendY, blendX);
+  }
+
   private computeObstacleAwareAngle(e: FractureEnemy, desiredAngle: number, probeDist: number): number {
+    const biased = this.applyBarrelAvoidance(e, desiredAngle);
     const candidates = [0, 0.55, -0.55, 1.05, -1.05, 1.55, -1.55, Math.PI];
     const margin = e.radius + 18;
     for (const offset of candidates) {
-      const a = desiredAngle + offset;
+      const a = biased + offset;
       const px = e.x + Math.cos(a) * probeDist;
       const py = e.y + Math.sin(a) * probeDist;
       if (px < margin || px > ARENA_WIDTH - margin || py < margin || py > ARENA_HEIGHT - margin) {
@@ -1956,7 +2113,53 @@ export class FractureSimulation {
         return a;
       }
     }
-    return desiredAngle;
+    return biased;
+  }
+
+  private applyStallRecovery(
+    e: FractureEnemy,
+    desiredAngle: number,
+    wantsToMove: boolean,
+    dirToPlayer: number,
+    dt: number,
+  ): number {
+    if ((e.unstickTimer ?? 0) > 0) {
+      e.unstickTimer = Math.max(0, (e.unstickTimer ?? 0) - dt);
+      e.lastPosX = e.x;
+      e.lastPosY = e.y;
+      return this.computeObstacleAwareAngle(e, e.unstickAngle ?? desiredAngle, 86);
+    }
+
+    if (!wantsToMove) {
+      e.stallTimer = 0;
+      e.lastPosX = e.x;
+      e.lastPosY = e.y;
+      return this.computeObstacleAwareAngle(e, desiredAngle, 82);
+    }
+
+    const lastX = e.lastPosX ?? e.x;
+    const lastY = e.lastPosY ?? e.y;
+    const moved = Math.hypot(e.x - lastX, e.y - lastY);
+    if (moved < 8) {
+      e.stallTimer = (e.stallTimer ?? 0) + dt;
+    } else {
+      e.stallTimer = Math.max(0, (e.stallTimer ?? 0) - dt * 1.5);
+      e.lastPosX = e.x;
+      e.lastPosY = e.y;
+    }
+
+    if ((e.stallTimer ?? 0) >= 0.6) {
+      const sign: 1 | -1 = e.flankSign ?? (e.id % 2 === 0 ? 1 : -1);
+      e.flankSign = (sign === 1 ? -1 : 1) as 1 | -1;
+      e.unstickAngle = dirToPlayer + sign * 1.48;
+      e.unstickTimer = 0.75;
+      e.stallTimer = 0;
+      e.lastPosX = e.x;
+      e.lastPosY = e.y;
+      return this.computeObstacleAwareAngle(e, e.unstickAngle, 88);
+    }
+
+    return this.computeObstacleAwareAngle(e, desiredAngle, 82);
   }
 
   private applyAgileDodge(e: FractureEnemy, dt: number): void {
@@ -1997,19 +2200,68 @@ export class FractureSimulation {
   private updateEnemies(dt: number): void {
     const p = this.player;
     const playerSpeed = Math.hypot(p.vx, p.vy);
+    const enemySpdMul = this.hasMutator('fracture_overclock_enemies') ? 1.18 : 1;
+    // #15 Presión de cierre: cuando quedan <= 2 hostiles sin jefe, reducimos enfriamientos
+    const pressureMul = this.enemies.length <= 2 && !this.boss ? 0.78 : 1;
 
-    // Precalcular ranuras angulares equidistantes para drones activos (flanqueo real coordinado)
+    // #9 Flanqueo de pinza: ranuras angulares + signos alternos para drones y arietes
     const droneSlots = new Map<number, number>();
     const activeDrones = this.enemies
       .filter((en) => en.role === 'drone')
       .sort(
         (a, b) =>
-          Math.atan2(a.y - p.y, a.x - p.x) - Math.atan2(b.y - p.y, b.x - p.x),
+          Math.atan2(a.y - p.y, a.x - p.x) - Math.atan2(b.y - p.y, b.x - p.x) || a.id - b.id,
       );
     if (activeDrones.length > 0) {
       const anchorAng = Math.atan2(activeDrones[0].y - p.y, activeDrones[0].x - p.x);
       for (let idx = 0; idx < activeDrones.length; idx++) {
         droneSlots.set(activeDrones[idx].id, anchorAng + (Math.PI * 2 * idx) / activeDrones.length);
+        activeDrones[idx].flankSign = idx % 2 === 0 ? 1 : -1;
+      }
+    }
+
+    const activeRammers = this.enemies
+      .filter((en) => en.role === 'rammer')
+      .sort((a, b) => a.id - b.id);
+    for (let idx = 0; idx < activeRammers.length; idx++) {
+      activeRammers[idx].flankSign = idx % 2 === 0 ? 1 : -1;
+    }
+
+    // #8 Director de fichas de ataque: agresivo pero justo (máx. 2 pesados + 2 drones a la vez)
+    const tokenSet = new Set<number>();
+    if (this.enemies.length <= 2 && !this.boss) {
+      for (const en of this.enemies) tokenSet.add(en.id);
+    } else {
+      const maxHeavy = 2;
+      const maxDrone = 2;
+      let activeHeavy = 0;
+      let activeDrone = 0;
+      for (const en of this.enemies) {
+        if (en.state === 'telegraph' || en.state === 'attack') {
+          tokenSet.add(en.id);
+          if (en.role === 'drone') activeDrone++;
+          else if (en.role !== 'miner') activeHeavy++;
+        }
+      }
+      const heavyCandidates = this.enemies
+        .filter((en) => en.role !== 'drone' && en.role !== 'miner' && en.state === 'idle')
+        .sort((a, b) => a.stateTimer - b.stateTimer || a.id - b.id);
+      for (const cand of heavyCandidates) {
+        if (activeHeavy >= maxHeavy) break;
+        if (cand.stateTimer <= 0.15) {
+          tokenSet.add(cand.id);
+          activeHeavy++;
+        }
+      }
+      const droneCandidates = this.enemies
+        .filter((en) => en.role === 'drone' && en.state === 'idle')
+        .sort((a, b) => (a.attackCooldown ?? 0) - (b.attackCooldown ?? 0) || a.id - b.id);
+      for (const cand of droneCandidates) {
+        if (activeDrone >= maxDrone) break;
+        if ((cand.attackCooldown ?? 0) <= 0.15) {
+          tokenSet.add(cand.id);
+          activeDrone++;
+        }
       }
     }
 
@@ -2017,55 +2269,169 @@ export class FractureSimulation {
       const e = this.enemies[i];
       if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - dt);
 
+      const hasToken = tokenSet.has(e.id);
+      e.hasAttackToken = hasToken;
+
       const dx = p.x - e.x;
       const dy = p.y - e.y;
       const dist = Math.hypot(dx, dy);
       const dirToPlayer = Math.atan2(dy, dx);
+      const hasLoS = this.hasLineOfSight(e.x, e.y, p.x, p.y, 4);
+      e.blockedTimer = hasLoS ? Math.max(0, (e.blockedTimer ?? 0) - dt * 1.4) : (e.blockedTimer ?? 0) + dt;
+      e.attackCooldown = Math.max(0, (e.attackCooldown ?? 0) - dt);
 
       if (e.role === 'drone') {
-        // Flanqueo coordinado angularmente respecto al resto del grupo
-        const enemySpdMul = this.hasMutator('fracture_overclock_enemies') ? 1.18 : 1;
-        const speed = (155 + Math.min(70, this.wave * 8)) * enemySpdMul;
+        const speed = (162 + Math.min(72, this.wave * 8)) * enemySpdMul;
         const slotAng = droneSlots.get(e.id);
-        let moveAng = dirToPlayer;
-        if (slotAng !== undefined && activeDrones.length >= 2) {
-          const desiredRing = dist > 260 ? Math.max(150, dist - 140) : 130;
-          const targetX = p.x + Math.cos(slotAng) * desiredRing;
-          const targetY = p.y + Math.sin(slotAng) * desiredRing;
-          moveAng = Math.atan2(targetY - e.y, targetX - e.x);
+        const flankSign = e.flankSign ?? 1;
+        e.stateTimer -= dt;
+
+        if (e.state === 'idle') {
+          let rawAng = dirToPlayer;
+          if (slotAng !== undefined && activeDrones.length >= 2) {
+            const desiredRing = dist > 260 ? Math.max(150, dist - 140) : 148;
+            const targetX = p.x + Math.cos(slotAng) * desiredRing;
+            const targetY = p.y + Math.sin(slotAng) * desiredRing;
+            rawAng = Math.atan2(targetY - e.y, targetX - e.x);
+          } else {
+            const angSweep = Math.sin(this.elapsedSec * 1.25 + e.id) * 0.45 * flankSign;
+            rawAng = dirToPlayer + angSweep;
+          }
+          const steerAng = this.applyStallRecovery(e, rawAng, true, dirToPlayer, dt);
+          e.vx += (Math.cos(steerAng) * speed - e.vx) * Math.min(1, dt * 4.4);
+          e.vy += (Math.sin(steerAng) * speed - e.vy) * Math.min(1, dt * 4.4);
+          this.applyAgileDodge(e, dt);
+          e.angle = dirToPlayer;
+
+          // #1 Embestida telegrafiada o #2 ráfaga corta de respaldo si lleva rato bloqueado/lejos
+          if (hasToken && (e.attackCooldown ?? 0) <= 0) {
+            if (dist < 260 && hasLoS) {
+              e.state = 'telegraph';
+              e.aiAttackKind = 'dive';
+              e.telegraphDuration = 0.42;
+              e.stateTimer = e.telegraphDuration;
+              e.telegraphAngle = dirToPlayer;
+              e.vx *= 0.25;
+              e.vy *= 0.25;
+              this.emit({ type: 'enemyTelegraph', role: 'drone', x: e.x, y: e.y });
+            } else if (hasLoS && ((e.blockedTimer ?? 0) >= 0.4 || (dist >= 240 && dist <= 620))) {
+              e.state = 'telegraph';
+              e.aiAttackKind = 'bolt';
+              e.telegraphDuration = 0.38;
+              e.stateTimer = e.telegraphDuration;
+              e.telegraphAngle = computeLeadAngle(e.x, e.y, p.x, p.y, p.vx, p.vy, 460);
+              e.vx *= 0.35;
+              e.vy *= 0.35;
+              this.emit({ type: 'enemyTelegraph', role: 'drone', x: e.x, y: e.y });
+            }
+          }
+        } else if (e.state === 'telegraph') {
+          e.vx *= 0.84;
+          e.vy *= 0.84;
+          if (e.aiAttackKind === 'dive') {
+            if (e.stateTimer > 0.14) {
+              const diff = normalizeAngle(dirToPlayer - e.telegraphAngle);
+              e.telegraphAngle = normalizeAngle(e.telegraphAngle + clamp(diff, -dt * 2.4, dt * 2.4));
+            }
+            e.angle = e.telegraphAngle;
+            if (e.stateTimer <= 0) {
+              e.state = 'attack';
+              e.stateTimer = 0.36;
+              e.vx = Math.cos(e.telegraphAngle) * 430 * enemySpdMul;
+              e.vy = Math.sin(e.telegraphAngle) * 430 * enemySpdMul;
+            }
+          } else {
+            e.angle = e.telegraphAngle;
+            if (e.stateTimer <= 0) {
+              const a = e.telegraphAngle;
+              this.spawnProjectile({
+                owner: 'enemy',
+                weapon: 'enemy_bolt',
+                x: e.x + Math.cos(a) * 18,
+                y: e.y + Math.sin(a) * 18,
+                vx: Math.cos(a) * 460,
+                vy: Math.sin(a) * 460,
+                radius: 4.5,
+                damage: 8,
+                pierceLeft: 0,
+                blastRadius: 0,
+                ttl: 1.5,
+                targetX: p.x,
+                targetY: p.y,
+              });
+              e.state = 'recover';
+              e.stateTimer = 0.35;
+              e.attackCooldown = 2.0 * pressureMul;
+              e.aiAttackKind = undefined;
+            }
+          }
+        } else if (e.state === 'attack') {
+          if (e.stateTimer <= 0) {
+            e.state = 'recover';
+            e.stateTimer = 0.45;
+            e.attackCooldown = 2.15 * pressureMul;
+          }
         } else {
-          const angSweep = Math.sin(this.elapsedSec * 1.1 + e.id) * 0.45;
-          moveAng = dirToPlayer + angSweep;
+          // recover
+          e.vx *= 0.9;
+          e.vy *= 0.9;
+          this.applyAgileDodge(e, dt);
+          e.angle = dirToPlayer;
+          if (e.stateTimer <= 0) {
+            e.state = 'idle';
+            e.aiAttackKind = undefined;
+            e.stateTimer = 0.2;
+          }
         }
-        e.vx += (Math.cos(moveAng) * speed - e.vx) * Math.min(1, dt * 4.2);
-        e.vy += (Math.sin(moveAng) * speed - e.vy) * Math.min(1, dt * 4.2);
-        this.applyAgileDodge(e, dt);
-        e.angle = dirToPlayer;
       } else if (e.role === 'turret') {
-        // Telegrafiado láser con predicción real y patrones variados según oleada/ciclo
-        e.vx *= 0.8;
-        e.vy *= 0.8;
+        // #14 Seguimiento progresivo con lock-on final + #4/#6 reposición lateral sin LoS
         e.stateTimer -= dt;
         const patternCount = this.wave >= 3 ? 3 : this.wave >= 2 ? 2 : 1;
         const curPattern = (e.patternIndex ?? 0) % patternCount;
         const shotSpeed = curPattern === 2 ? 640 : 520;
         const leadAng = computeLeadAngle(e.x, e.y, p.x, p.y, p.vx, p.vy, shotSpeed);
+
         if (e.state === 'idle') {
+          const needsReposition = !hasLoS || dist > 780;
+          if (needsReposition) {
+            const strafeAng = hasLoS ? dirToPlayer : dirToPlayer + (e.flankSign ?? 1) * 1.15;
+            const moveAng = this.applyStallRecovery(e, strafeAng, true, dirToPlayer, dt);
+            const creepSpd = 58 * enemySpdMul;
+            e.vx += (Math.cos(moveAng) * creepSpd - e.vx) * Math.min(1, dt * 3.2);
+            e.vy += (Math.sin(moveAng) * creepSpd - e.vy) * Math.min(1, dt * 3.2);
+          } else {
+            e.vx *= 0.8;
+            e.vy *= 0.8;
+            e.lastPosX = e.x;
+            e.lastPosY = e.y;
+          }
           e.angle = leadAng;
-          if (e.stateTimer <= 0 && dist < 820) {
+          e.lockOn = false;
+          if (e.stateTimer <= 0 && hasToken && hasLoS && dist < 820) {
             e.state = 'telegraph';
+            e.aiAttackKind = 'burst';
             e.telegraphDuration = curPattern === 2 ? 0.62 : curPattern === 1 ? 0.86 : 0.75;
             e.stateTimer = e.telegraphDuration;
             e.telegraphAngle = leadAng;
+            e.vx *= 0.25;
+            e.vy *= 0.25;
             this.emit({ type: 'enemyTelegraph', role: 'turret', x: e.x, y: e.y });
           }
         } else if (e.state === 'telegraph') {
-          const diff = normalizeAngle(leadAng - e.telegraphAngle);
-          e.telegraphAngle += clamp(diff, -dt * 0.9, dt * 0.9);
+          e.vx *= 0.8;
+          e.vy *= 0.8;
+          if (e.stateTimer > 0.22) {
+            const diff = normalizeAngle(leadAng - e.telegraphAngle);
+            e.telegraphAngle = normalizeAngle(e.telegraphAngle + clamp(diff, -dt * 1.15, dt * 1.15));
+            e.lockOn = false;
+          } else {
+            e.lockOn = true;
+          }
           e.angle = e.telegraphAngle;
           if (e.stateTimer <= 0) {
             e.state = 'attack';
             e.stateTimer = 0.25;
+            e.lockOn = false;
             const offsets =
               curPattern === 1
                 ? [-0.22, -0.11, 0, 0.11, 0.22]
@@ -2093,23 +2459,39 @@ export class FractureSimulation {
             e.patternIndex = (curPattern + 1) % patternCount;
           }
         } else {
+          e.vx *= 0.85;
+          e.vy *= 0.85;
           if (e.stateTimer <= 0) {
             e.state = 'idle';
-            e.stateTimer = 1.65;
+            e.aiAttackKind = undefined;
+            e.stateTimer = 1.48 * pressureMul;
           }
         }
       } else if (e.role === 'rammer') {
-        // Carga hidráulica con carril de aviso en suelo y evasión lateral moderada fuera de carga
         e.stateTimer -= dt;
-        if (e.state === 'idle') {
-          const approachSpeed = 95 * (this.hasMutator('fracture_overclock_enemies') ? 1.18 : 1);
-          e.vx += (Math.cos(dirToPlayer) * approachSpeed - e.vx) * Math.min(1, dt * 3);
-          e.vy += (Math.sin(dirToPlayer) * approachSpeed - e.vy) * Math.min(1, dt * 3);
+        if (e.state === 'stun') {
+          e.stunTimer = Math.max(0, (e.stunTimer ?? e.stateTimer) - dt);
+          e.vx *= 0.86;
+          e.vy *= 0.86;
+          if (e.stateTimer <= 0 || (e.stunTimer ?? 0) <= 0) {
+            e.state = 'idle';
+            e.aiAttackKind = undefined;
+            e.stunTimer = 0;
+            e.stateTimer = 0.65 * pressureMul;
+          }
+        } else if (e.state === 'idle') {
+          // #4/#5/#9 Persecución activa con flanqueo y evasión de obstáculos
+          const flankOffset = dist > 230 ? (e.flankSign ?? 1) * 0.34 : 0;
+          const steerAng = this.applyStallRecovery(e, dirToPlayer + flankOffset, true, dirToPlayer, dt);
+          const approachSpeed = (dist > 560 ? 148 : 118) * enemySpdMul;
+          e.vx += (Math.cos(steerAng) * approachSpeed - e.vx) * Math.min(1, dt * 3.4);
+          e.vy += (Math.sin(steerAng) * approachSpeed - e.vy) * Math.min(1, dt * 3.4);
           this.applyAgileDodge(e, dt);
           e.angle = dirToPlayer;
-          if (e.stateTimer <= 0 && dist < 560) {
+          if (e.stateTimer <= 0 && hasToken && dist < 640 && hasLoS) {
             e.state = 'telegraph';
-            e.telegraphDuration = 0.72;
+            e.aiAttackKind = 'charge';
+            e.telegraphDuration = 0.68;
             e.stateTimer = e.telegraphDuration;
             e.telegraphAngle = dirToPlayer;
             e.vx *= 0.2;
@@ -2132,7 +2514,7 @@ export class FractureSimulation {
           }
           if (e.stateTimer <= 0) {
             e.state = 'recover';
-            e.stateTimer = 0.85;
+            e.stateTimer = 0.78 * pressureMul;
           }
         } else {
           e.vx *= 0.9;
@@ -2140,27 +2522,28 @@ export class FractureSimulation {
           this.applyAgileDodge(e, dt);
           if (e.stateTimer <= 0) {
             e.state = 'idle';
-            e.stateTimer = 0.9;
+            e.aiAttackKind = undefined;
+            e.stateTimer = 0.75 * pressureMul;
           }
         }
       } else if (e.role === 'artillery') {
-        // Mantiene distancia esquivando obstáculos/muros mediante sondas angulares
+        // #4/#5/#10 Mantiene rango ideal y avanza si queda lejos
         const desiredDist = 420;
-        const artSpd = 98 * (this.hasMutator('fracture_overclock_enemies') ? 1.18 : 1);
+        const artSpd = 104 * enemySpdMul;
         let rawAng = dirToPlayer;
         let moveMul = 0;
         if (dist > desiredDist + 40) {
           rawAng = dirToPlayer;
-          moveMul = 1;
+          moveMul = dist > 860 ? 1.25 : 1;
         } else if (dist < desiredDist - 40) {
           rawAng = dirToPlayer + Math.PI;
           moveMul = 0.95;
         } else {
           rawAng = dirToPlayer + (e.id % 2 === 0 ? Math.PI * 0.5 : -Math.PI * 0.5);
-          moveMul = 0.55;
+          moveMul = 0.58;
         }
         if (moveMul > 0) {
-          const safeAng = this.computeObstacleAwareAngle(e, rawAng, 92);
+          const safeAng = this.applyStallRecovery(e, rawAng, true, dirToPlayer, dt);
           e.vx += (Math.cos(safeAng) * artSpd * moveMul - e.vx) * Math.min(1, dt * 3.4);
           e.vy += (Math.sin(safeAng) * artSpd * moveMul - e.vy) * Math.min(1, dt * 3.4);
         } else {
@@ -2169,12 +2552,24 @@ export class FractureSimulation {
         }
         e.angle = dirToPlayer;
         e.stateTimer -= dt;
-        if (e.state === 'idle' && e.stateTimer <= 0 && dist < 860) {
+        if (e.state === 'idle' && e.stateTimer <= 0 && hasToken && dist < 880) {
           e.state = 'telegraph';
-          e.telegraphDuration = 0.95;
+          e.telegraphDuration = 0.9;
           e.stateTimer = e.telegraphDuration;
-          e.targetX = clamp(p.x + p.vx * 0.35, 100, ARENA_WIDTH - 100);
-          e.targetY = clamp(p.y + p.vy * 0.35, 100, ARENA_HEIGHT - 100);
+          // #13 Alternar predicción directa y cierre de salida de derrape
+          const pat = (e.patternIndex ?? 0) % 2;
+          let tx = p.x + p.vx * 0.42;
+          let ty = p.y + p.vy * 0.42;
+          if (pat === 1 && playerSpeed > 110) {
+            const velAng = Math.atan2(p.vy, p.vx);
+            const slipSign = p.slipAngle >= 0 ? 1 : -1;
+            const exitAng = velAng + (p.isDrifting ? slipSign * 0.42 : 0);
+            tx = p.x + Math.cos(exitAng) * clamp(playerSpeed * 0.62, 70, 210);
+            ty = p.y + Math.sin(exitAng) * clamp(playerSpeed * 0.62, 70, 210);
+          }
+          e.targetX = clamp(tx, 100, ARENA_WIDTH - 100);
+          e.targetY = clamp(ty, 100, ARENA_HEIGHT - 100);
+          e.patternIndex = (pat + 1) % 2;
           this.emit({ type: 'enemyTelegraph', role: 'artillery', x: e.x, y: e.y });
         } else if (e.state === 'telegraph' && e.stateTimer <= 0) {
           const flightTime = 0.72;
@@ -2194,67 +2589,145 @@ export class FractureSimulation {
             targetY: e.targetY,
           });
           e.state = 'idle';
-          e.stateTimer = 2.4;
+          e.stateTimer = 2.15 * pressureMul;
         }
       } else if (e.role === 'miner') {
-        // Minador de escoria: orbita a media distancia, evade moderado y despliega minas
-        const orbitAngle = dirToPlayer + (e.id % 2 === 0 ? 1.1 : -1.1);
-        const moveAng = dist < 240 ? dirToPlayer + Math.PI : dist > 440 ? dirToPlayer : orbitAngle;
-        const speed = 112 * (this.hasMutator('fracture_overclock_enemies') ? 1.18 : 1);
-        e.vx += (Math.cos(moveAng) * speed - e.vx) * Math.min(1, dt * 3.5);
-        e.vy += (Math.sin(moveAng) * speed - e.vy) * Math.min(1, dt * 3.5);
+        // #3/#5/#7 Minador: orbita con evasión de obstáculos y siempre tiene acción de respaldo
+        const orbitAngle = dirToPlayer + (e.flankSign ?? 1) * 1.1;
+        const rawAng = dist < 210 ? dirToPlayer + Math.PI : dist > 420 ? dirToPlayer : orbitAngle;
+        const steerAng = this.applyStallRecovery(e, rawAng, true, dirToPlayer, dt);
+        const speed = 116 * enemySpdMul;
+        e.vx += (Math.cos(steerAng) * speed - e.vx) * Math.min(1, dt * 3.5);
+        e.vy += (Math.sin(steerAng) * speed - e.vy) * Math.min(1, dt * 3.5);
         this.applyAgileDodge(e, dt);
         e.angle = Math.atan2(e.vy, e.vx);
         e.stateTimer -= dt;
-        if (e.stateTimer <= 0 && this.mines.length < 14) {
-          e.stateTimer = 3.1;
+
+        if (e.state === 'idle' && e.stateTimer <= 0) {
+          e.state = 'telegraph';
+          e.aiAttackKind = 'mine';
+          e.telegraphDuration = 0.36;
+          e.stateTimer = e.telegraphDuration;
+          e.telegraphAngle = dirToPlayer;
+          this.emit({ type: 'enemyTelegraph', role: 'miner', x: e.x, y: e.y });
+        } else if (e.state === 'telegraph' && e.stateTimer <= 0) {
+          const isFallback = this.mines.length >= 14 || dist < 240;
+          if (this.mines.length >= 16) {
+            this.mines.shift();
+          }
+          let mx = e.x;
+          let my = e.y;
+          if (isFallback) {
+            const leadDist = clamp(dist * 0.48, 56, 175);
+            const aimX = p.x + p.vx * 0.28 - e.x;
+            const aimY = p.y + p.vy * 0.28 - e.y;
+            const aimAng = Math.atan2(aimY, aimX);
+            mx = clamp(e.x + Math.cos(aimAng) * leadDist, 90, ARENA_WIDTH - 90);
+            my = clamp(e.y + Math.sin(aimAng) * leadDist, 90, ARENA_HEIGHT - 90);
+            if (this.pointInsideAnyObstacle(mx, my, 18)) {
+              mx = e.x;
+              my = e.y;
+            }
+          }
           this.mines.push({
             id: this.nextEntityId++,
-            x: e.x,
-            y: e.y,
+            x: mx,
+            y: my,
             radius: 13,
-            blastRadius: 92,
-            armTimer: 0.75,
-            fuseTimer: 0.65,
-            maxFuse: 0.65,
+            blastRadius: isFallback ? 86 : 92,
+            armTimer: isFallback ? 0.38 : 0.72,
+            fuseTimer: isFallback ? 0.55 : 0.65,
+            maxFuse: isFallback ? 0.55 : 0.65,
             triggered: false,
-            ttl: 13,
+            ttl: isFallback ? 9 : 13,
           });
-          this.emit({ type: 'mineDeployed', x: e.x, y: e.y });
+          this.emit({ type: 'mineDeployed', x: mx, y: my });
+          e.state = 'idle';
+          e.aiAttackKind = undefined;
+          e.stateTimer = (isFallback ? 2.4 : 2.85) * pressureMul;
         }
       } else if (e.role === 'shield') {
-        // Escudo de choque: gira despacio hacia el jugador para que el derrape flanquee su placa frontal
-        const diff = normalizeAngle(dirToPlayer - e.angle);
-        e.angle = normalizeAngle(e.angle + clamp(diff, -dt * 1.45, dt * 1.45));
-        const approachSpd = (dist > 150 ? 92 : 36) * (this.hasMutator('fracture_overclock_enemies') ? 1.18 : 1);
-        e.vx += (Math.cos(dirToPlayer) * approachSpd - e.vx) * Math.min(1, dt * 3);
-        e.vy += (Math.sin(dirToPlayer) * approachSpd - e.vy) * Math.min(1, dt * 3);
+        // #12 Escudo táctico: avance con obstáculos + embestida corta o abanico ancho
         e.stateTimer -= dt;
-        if (e.state === 'idle' && e.stateTimer <= 0 && dist < 440) {
-          e.state = 'telegraph';
-          e.telegraphDuration = 0.65;
-          e.stateTimer = e.telegraphDuration;
+        const turnRate = e.state === 'telegraph' ? 1.05 : 1.7;
+        if (e.state !== 'attack') {
+          const diff = normalizeAngle(dirToPlayer - e.angle);
+          e.angle = normalizeAngle(e.angle + clamp(diff, -dt * turnRate, dt * turnRate));
+        }
+
+        if (e.state === 'idle') {
+          const rawAng = !hasLoS ? dirToPlayer + (e.flankSign ?? 1) * 0.95 : dirToPlayer;
+          const steerAng = this.applyStallRecovery(e, rawAng, dist > 130 || !hasLoS, dirToPlayer, dt);
+          const approachSpd = (dist > 480 ? 128 : dist > 150 ? 104 : 42) * enemySpdMul;
+          e.vx += (Math.cos(steerAng) * approachSpd - e.vx) * Math.min(1, dt * 3.1);
+          e.vy += (Math.sin(steerAng) * approachSpd - e.vy) * Math.min(1, dt * 3.1);
+          if (e.stateTimer <= 0 && hasToken && hasLoS && dist < 500) {
+            e.state = 'telegraph';
+            e.aiAttackKind = dist < 250 ? 'lunge' : 'burst';
+            e.telegraphDuration = e.aiAttackKind === 'lunge' ? 0.56 : 0.62;
+            e.stateTimer = e.telegraphDuration;
+            e.telegraphAngle = e.angle;
+            this.emit({ type: 'enemyTelegraph', role: 'shield', x: e.x, y: e.y });
+          }
+        } else if (e.state === 'telegraph') {
+          e.vx *= 0.85;
+          e.vy *= 0.85;
           e.telegraphAngle = e.angle;
-        } else if (e.state === 'telegraph' && e.stateTimer <= 0) {
-          e.state = 'idle';
-          e.stateTimer = 2.15;
-          for (const off of [-0.14, 0.14]) {
-            const a = e.angle + off;
-            this.spawnProjectile({
-              owner: 'enemy',
-              weapon: 'enemy_bolt',
-              x: e.x + Math.cos(a) * 24,
-              y: e.y + Math.sin(a) * 24,
-              vx: Math.cos(a) * 440,
-              vy: Math.sin(a) * 440,
-              radius: 5.5,
-              damage: 11,
-              pierceLeft: 0,
-              blastRadius: 0,
-              ttl: 1.5,
-              targetX: p.x,
-              targetY: p.y,
-            });
+          if (e.stateTimer <= 0) {
+            if (e.aiAttackKind === 'lunge') {
+              e.state = 'attack';
+              e.stateTimer = 0.28;
+              e.vx = Math.cos(e.angle) * 320 * enemySpdMul;
+              e.vy = Math.sin(e.angle) * 320 * enemySpdMul;
+              for (const off of [-0.32, 0, 0.32]) {
+                const a = e.angle + off;
+                this.spawnProjectile({
+                  owner: 'enemy',
+                  weapon: 'enemy_bolt',
+                  x: e.x + Math.cos(a) * 24,
+                  y: e.y + Math.sin(a) * 24,
+                  vx: Math.cos(a) * 430,
+                  vy: Math.sin(a) * 430,
+                  radius: 5.5,
+                  damage: 10,
+                  pierceLeft: 0,
+                  blastRadius: 0,
+                  ttl: 1.4,
+                  targetX: p.x,
+                  targetY: p.y,
+                });
+              }
+            } else {
+              e.state = 'idle';
+              e.aiAttackKind = undefined;
+              e.stateTimer = 1.95 * pressureMul;
+              for (const off of [-0.26, 0, 0.26]) {
+                const a = e.angle + off;
+                this.spawnProjectile({
+                  owner: 'enemy',
+                  weapon: 'enemy_bolt',
+                  x: e.x + Math.cos(a) * 24,
+                  y: e.y + Math.sin(a) * 24,
+                  vx: Math.cos(a) * 440,
+                  vy: Math.sin(a) * 440,
+                  radius: 5.5,
+                  damage: 11,
+                  pierceLeft: 0,
+                  blastRadius: 0,
+                  ttl: 1.5,
+                  targetX: p.x,
+                  targetY: p.y,
+                });
+              }
+            }
+          }
+        } else {
+          e.vx *= 0.92;
+          e.vy *= 0.92;
+          if (e.stateTimer <= 0) {
+            e.state = 'idle';
+            e.aiAttackKind = undefined;
+            e.stateTimer = 1.8 * pressureMul;
           }
         }
       }
@@ -2293,10 +2766,26 @@ export class FractureSimulation {
         }
       }
 
-      e.x = clamp(e.x + e.vx * dt, 40, ARENA_WIDTH - 40);
-      e.y = clamp(e.y + e.vy * dt, 40, ARENA_HEIGHT - 40);
+      const rawNextX = e.x + e.vx * dt;
+      const rawNextY = e.y + e.vy * dt;
+      const hitWall =
+        rawNextX < 40 || rawNextX > ARENA_WIDTH - 40 || rawNextY < 40 || rawNextY > ARENA_HEIGHT - 40;
+      e.x = clamp(rawNextX, 40, ARENA_WIDTH - 40);
+      e.y = clamp(rawNextY, 40, ARENA_HEIGHT - 40);
+      let hitObs = false;
       for (const obs of this.obstacles) {
-        this.resolveCircleRect(e, obs, 0.25);
+        if (this.resolveCircleRect(e, obs, 0.25)) hitObs = true;
+      }
+
+      // #11 Aturdimiento del ariete al chocar cargando contra un búnker o el perímetro
+      if (e.role === 'rammer' && e.state === 'attack' && (hitObs || hitWall)) {
+        e.state = 'stun';
+        e.stunTimer = 0.78;
+        e.stateTimer = 0.78;
+        e.vx *= -0.28;
+        e.vy *= -0.28;
+        this.spawnImpactSparks(e.x, e.y, FRACTURE_PALETTE.amberHot, 9);
+        this.addFloatingText(e.x, e.y - e.radius - 12, 'ATURDIDO', '#3DDC97');
       }
 
       // Contacto enemigo-jugador (recompensa embestida con turbo o roce lateral en derrape)
@@ -2316,7 +2805,12 @@ export class FractureSimulation {
           p.vx += nx * 80;
           p.vy += ny * 80;
         } else {
-          const contactDmg = e.role === 'rammer' && e.state === 'attack' ? 22 : 12;
+          const contactDmg =
+            e.role === 'rammer' && e.state === 'attack'
+              ? 22
+              : e.role === 'drone' && e.state === 'attack'
+                ? 14
+                : 12;
           const isDriftGraze = p.isDrifting && Math.abs(p.slipAngle) > 0.28;
           if (isDriftGraze) {
             const reducedDmg = Math.max(1, Math.round(contactDmg * 0.55));
@@ -2338,7 +2832,8 @@ export class FractureSimulation {
   }
 
   private damageEnemy(enemy: FractureEnemy, dmg: number, knockVx: number, knockVy: number): void {
-    enemy.hp -= dmg;
+    const finalDmg = enemy.state === 'stun' ? Math.round(dmg * 1.4) : dmg;
+    enemy.hp -= finalDmg;
     enemy.hitFlash = 0.09;
     enemy.vx += knockVx * 0.4;
     enemy.vy += knockVy * 0.4;
@@ -3332,13 +3827,13 @@ export class FractureSimulation {
     body: { x: number; y: number; vx: number; vy: number; radius: number },
     rect: FractureObstacle,
     bounceFactor: number,
-  ): void {
+  ): boolean {
     const closestX = clamp(body.x, rect.x, rect.x + rect.w);
     const closestY = clamp(body.y, rect.y, rect.y + rect.h);
     const dx = body.x - closestX;
     const dy = body.y - closestY;
     const distSq = dx * dx + dy * dy;
-    if (distSq >= body.radius * body.radius) return;
+    if (distSq >= body.radius * body.radius) return false;
 
     const dist = Math.sqrt(distSq);
     let nx = 0;
@@ -3368,6 +3863,7 @@ export class FractureSimulation {
       body.vx = body.vx + (r.x - body.vx) * (0.5 + bounceFactor * 0.5);
       body.vy = body.vy + (r.y - body.vy) * (0.5 + bounceFactor * 0.5);
     }
+    return true;
   }
 
   public getHudSnapshot(): FractureHudSnapshot {

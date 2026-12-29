@@ -1,6 +1,7 @@
 import type { RefObject } from 'react';
 import { Volume2, VolumeX } from 'lucide-react';
 import { TouchControls } from './TouchControls';
+import { FractureBar, FractureButton, FractureToggle } from './ui/FractureUI';
 import type {
   FractureHudSnapshot,
   ReplayVerificationResult,
@@ -88,7 +89,7 @@ export function PlayView({
         : `Sector ${hud.sector}/${CAMPAIGN_FINAL_SECTOR}`;
 
   return (
-    <div className="relative flex-1 min-h-0 w-full overflow-hidden bg-[#141619]">
+    <div className="relative flex-1 min-h-0 w-full overflow-hidden bg-[#0B0C0F]">
       <canvas
         ref={canvasRef}
         className={`block w-full h-full select-none ${hud.phase === 'PLAYING' ? 'cursor-crosshair touch-none' : 'cursor-default'}`}
@@ -100,192 +101,191 @@ export function PlayView({
         className={`pointer-events-none absolute inset-0 w-full h-full mix-blend-screen transition-opacity duration-200 ${pbrEnabled ? 'opacity-100' : 'opacity-0'}`}
       />
 
-      {/* Franja superior compacta de HUD (no cubre el combate central) */}
+      {/* Franja superior compacta de HUD: sobria para que la arena mande */}
       {(hud.phase === 'PLAYING' || hud.phase === 'PAUSED' || hud.phase === 'CHOICE' || hud.phase === 'REPLAY') && (
-        <div className="pointer-events-none absolute top-0 left-0 right-0 flex items-center justify-between gap-4 px-5 py-2.5 bg-[#141619]/90 border-b border-[#2e333c]">
-          <div className="flex items-center gap-6 min-w-0">
-            <div className="flex items-center gap-3 min-w-[190px]">
+        <div className="pointer-events-none absolute top-0 left-0 right-0 flex items-center justify-between gap-2 sm:gap-5 px-2.5 sm:px-5 py-2 bg-[#0B0C0F]/82 border-b border-[#2E323C]/90">
+          <div className="flex items-center gap-3 sm:gap-6 min-w-0">
+            <div className="flex items-center gap-2 min-w-[96px] sm:min-w-[184px]">
               <div className="space-y-1 flex-1">
-                <div className="flex items-baseline justify-between gap-3 text-xs">
-                  <span className="text-[#a7b0bd]">Integridad</span>
-                  <span className={`font-mono-tabular font-semibold ${hud.integrityAlert ? 'text-[#f59e0b]' : 'text-[#eaecef]'}`}>
-                    {hud.hp}/{hud.maxHp} · {hud.hpLabel}
+                <div className="flex items-baseline justify-between gap-1.5 text-[11px]">
+                  <span className="hidden sm:inline text-[#9296A1]">Integridad</span>
+                  <span className="sm:hidden text-[#9296A1]">HP</span>
+                  <span
+                    className={`font-mono-tabular font-bold ${
+                      hud.integrityAlert ? 'text-[#FF4D6D] anim-fracture-alert' : 'text-[#F4F3EF]'
+                    }`}
+                  >
+                    {hud.hp}/{hud.maxHp}
+                    <span className="hidden sm:inline font-normal text-[#9296A1] ml-1.5">
+                      {hud.hpLabel}
+                    </span>
                   </span>
                 </div>
-                <div className="h-1.5 w-full bg-[#2e333c] overflow-hidden">
-                  <div
-                    className={`h-full transition-all duration-100 ${hud.integrityAlert ? 'bg-[#ef4444]' : 'bg-[#22d3ee]'}`}
-                    style={{ width: `${hpPct}%` }}
-                  />
-                </div>
+                <FractureBar
+                  value={hpPct}
+                  tone={hud.integrityAlert ? 'error' : 'neutral'}
+                  heightClass="h-1"
+                />
               </div>
             </div>
 
-            <div className="hidden sm:flex items-center gap-3 min-w-[140px]">
+            <div className="hidden sm:flex items-center gap-2.5 min-w-[126px]">
               <div className="space-y-1 flex-1">
-                <div className="flex items-baseline justify-between gap-3 text-xs">
-                  <span className="text-[#a7b0bd]">Turbo</span>
-                  <span className="font-mono-tabular text-[#22d3ee]">{hud.turbo}%</span>
+                <div className="flex items-baseline justify-between gap-2 text-[11px]">
+                  <span className="text-[#9296A1]">Turbo</span>
+                  <span className="font-mono-tabular text-[#F4F3EF]">{hud.turbo}%</span>
                 </div>
-                <div className="h-1.5 w-full bg-[#2e333c] overflow-hidden">
-                  <div
-                    className="h-full bg-[#22d3ee] transition-all duration-75"
-                    style={{ width: `${turboPct}%` }}
-                  />
-                </div>
+                <FractureBar
+                  value={turboPct}
+                  tone={hud.isTurbo ? 'accent' : 'neutral'}
+                  heightClass="h-1"
+                />
               </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-5 text-xs font-mono-tabular shrink-0">
+          <div className="flex items-center gap-2.5 sm:gap-5 text-[11px] font-mono-tabular shrink-0">
             <div className="flex items-baseline gap-2">
-              <span className="text-[#eaecef] font-semibold">{sectorLabel}</span>
+              <span className="text-[#F4F3EF] font-bold">{sectorLabel}</span>
               {hud.expeditionMode !== 'tutorial' && (
-                <span className="hidden xl:inline text-[#7f8896]">{hud.biomeName}</span>
+                <span className="hidden xl:inline text-[#9296A1]">{hud.biomeName}</span>
               )}
             </div>
-            <div>
-              <span className="text-[#7f8896] mr-1.5">Hostiles</span>
-              <span className="text-[#f59e0b] font-semibold">{hud.enemiesRemaining}</span>
+            <div className="hidden sm:block">
+              <span className="text-[#9296A1] mr-1.5">Hostiles</span>
+              <span className="text-[#FF633D] font-bold">{hud.enemiesRemaining}</span>
             </div>
             <div className="hidden md:block">
-              <span className="text-[#7f8896] mr-1.5">Chatarra</span>
-              <span className="text-[#eaecef]">{hud.scrap}</span>
+              <span className="text-[#9296A1] mr-1.5">Chatarra</span>
+              <span className="text-[#E8C15D]">{hud.scrap}</span>
             </div>
             <div>
-              <span className="text-[#7f8896] mr-1.5">Puntos</span>
-              <span className="text-[#eaecef] font-semibold">{hud.score.toLocaleString('es-ES')}</span>
+              <span className="hidden sm:inline text-[#9296A1] mr-1.5">Puntos</span>
+              <span className="text-[#F4F3EF] font-bold">{hud.score.toLocaleString('es-ES')}</span>
             </div>
             {hud.scoreMultiplier > 1 && (
-              <div className="text-[#22d3ee] font-semibold">
+              <div className="text-[#E8C15D] font-bold">
                 x{hud.scoreMultiplier.toFixed(2)}
               </div>
             )}
             {hud.combo > 1 && (
-              <div className="text-[#f59e0b] font-semibold">
-                Combo x{hud.combo}
+              <div
+                key={hud.combo}
+                className="text-[#FF633D] font-bold anim-fracture-pop"
+              >
+                x{hud.combo}
               </div>
             )}
             {hud.ghostActive && hud.phase === 'PLAYING' && (
-              <div className="hidden lg:block text-[#67e8f9]">
-                Fantasma activo
+              <div className="hidden lg:block text-[#9296A1]">
+                Fantasma
               </div>
             )}
-            <div className="hidden lg:block text-[#7f8896]">
-              Semilla {hud.seed}
+            <div className="hidden xl:block text-[#9296A1]">
+              {hud.seed}
             </div>
-            <button
-              type="button"
-              onClick={onToggleTouchControls}
-              aria-label={showTouchControls ? 'Ocultar controles táctiles' : 'Mostrar controles táctiles'}
-              className={`pointer-events-auto px-2 py-1.5 border text-[11px] font-mono-tabular transition-colors cursor-pointer whitespace-nowrap ${
-                showTouchControls
-                  ? 'border-[#22d3ee] text-[#22d3ee]'
-                  : 'border-[#2e333c] text-[#7f8896] hover:text-[#eaecef]'
-              }`}
-            >
-              Táctil
-            </button>
-            <button
-              type="button"
-              onClick={onTogglePbr}
-              aria-label={pbrEnabled ? 'Desactivar iluminación PBR WebGL2' : 'Activar iluminación PBR WebGL2'}
-              className={`pointer-events-auto px-2 py-1.5 border text-[11px] font-mono-tabular transition-colors cursor-pointer whitespace-nowrap ${
-                pbrEnabled
-                  ? 'border-[#22d3ee] text-[#22d3ee]'
-                  : 'border-[#2e333c] text-[#7f8896] hover:text-[#eaecef]'
-              }`}
-            >
-              PBR
-            </button>
-            <button
-              type="button"
-              onClick={onToggleMute}
-              aria-label={hud.muted ? 'Activar audio' : 'Silenciar audio'}
-              className="pointer-events-auto p-1.5 border border-[#2e333c] text-[#a7b0bd] hover:text-[#eaecef] hover:border-[#a7b0bd] transition-colors cursor-pointer"
-            >
-              {hud.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-            </button>
+            <div className="pointer-events-auto flex items-center gap-1.5 pl-1 border-l border-[#2E323C]">
+              <FractureToggle
+                active={showTouchControls}
+                onClick={onToggleTouchControls}
+                label="Táctil"
+                ariaLabel={showTouchControls ? 'Ocultar controles táctiles' : 'Mostrar controles táctiles'}
+                className="px-2 sm:px-2.5"
+              />
+              <FractureToggle
+                active={pbrEnabled}
+                onClick={onTogglePbr}
+                label="PBR"
+                ariaLabel={pbrEnabled ? 'Desactivar iluminación PBR WebGL2' : 'Activar iluminación PBR WebGL2'}
+                className="hidden sm:inline-flex"
+              />
+              <button
+                type="button"
+                onClick={onToggleMute}
+                aria-label={hud.muted ? 'Activar audio' : 'Silenciar audio'}
+                aria-pressed={hud.muted}
+                className="p-1.5 border border-[#2E323C] text-[#9296A1] hover:text-[#F4F3EF] hover:border-[#454A58] transition-colors cursor-pointer fracture-focus"
+              >
+                {hud.muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+              </button>
+            </div>
           </div>
         </div>
       )}
 
       {/* Barra de integridad y fase del jefe */}
       {hud.boss && (hud.phase === 'PLAYING' || hud.phase === 'PAUSED') && (
-        <div className="pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 w-[min(540px,calc(100%-2rem))] px-4 py-2 bg-[#141619]/92 border border-[#2e333c]">
+        <div className="pointer-events-none absolute top-12 sm:top-13 left-1/2 -translate-x-1/2 w-[min(520px,calc(100%-2rem))] px-4 py-2 bg-[#0B0C0F]/88 border border-[#2E323C] border-b-[#FF4D6D]/70">
           <div className="flex items-baseline justify-between gap-3 text-xs mb-1.5">
-            <span className="font-semibold text-[#eaecef]">
+            <span className="font-display font-bold text-[#F4F3EF] tracking-tight">
               {hud.boss.name}
-              <span className="text-[#7f8896] font-normal ml-2">
+              <span className="font-sans text-[#9296A1] font-normal ml-2 text-[11px]">
                 Fase {hud.boss.phase}/3 · {hud.boss.phaseLabel}
                 {hud.boss.weakNodesAlive > 0 ? ` · ${hud.boss.weakNodesAlive} nodos` : ''}
               </span>
             </span>
-            <span className={`font-mono-tabular font-semibold ${hud.boss.phase === 3 ? 'text-[#fde68a]' : 'text-[#f59e0b]'}`}>
+            <span className={`font-mono-tabular font-bold text-[11px] ${hud.boss.phase === 3 ? 'text-[#FF4D6D]' : 'text-[#E8C15D]'}`}>
               {hud.boss.hp}/{hud.boss.maxHp}
             </span>
           </div>
-          <div className="relative h-2 w-full bg-[#2e333c] overflow-hidden">
-            <div
-              className={`h-full transition-all duration-100 ${hud.boss.phase === 3 ? 'bg-[#ea580c]' : 'bg-[#f59e0b]'}`}
-              style={{ width: `${Math.max(0, Math.min(100, (hud.boss.hp / Math.max(1, hud.boss.maxHp)) * 100))}%` }}
-            />
-            <span aria-hidden="true" className="absolute top-0 bottom-0 left-[33.3%] w-px bg-[#141619]/90" />
-            <span aria-hidden="true" className="absolute top-0 bottom-0 left-[66.6%] w-px bg-[#141619]/90" />
-          </div>
+          <FractureBar
+            value={(hud.boss.hp / Math.max(1, hud.boss.maxHp)) * 100}
+            tone={hud.boss.phase === 3 ? 'error' : 'warning'}
+            segments={3}
+            heightClass="h-1.5"
+          />
         </div>
       )}
 
-      {/* Tarjeta compacta de tutorial interactivo (4 pasos) */}
+      {/* Tarjeta compacta de tutorial interactivo */}
       {hud.phase === 'PLAYING' && hud.expeditionMode === 'tutorial' && hud.tutorialStep && (
-        <div className="absolute top-14 left-5 w-[min(360px,calc(100%-2.5rem))] bg-[#141619]/94 border border-[#22d3ee]/80 p-4 space-y-2.5 text-xs">
+        <div className="absolute top-14 left-4 sm:left-5 w-[min(340px,calc(100%-2rem))] bg-[#0B0C0F]/92 border border-[#2E323C] border-l-2 border-l-[#FF633D] p-4 space-y-2.5 text-xs anim-fracture-settle">
           <div className="flex items-baseline justify-between gap-2">
-            <span className="font-mono-tabular font-semibold text-[#22d3ee]">
+            <span className="font-mono-tabular font-bold text-[#FF633D]">
               {hud.tutorialStep.completed
                 ? 'Entrenamiento completado'
-                : `Tutorial ${hud.tutorialStep.index + 1}/${hud.tutorialStep.total}`}
+                : `Paso ${hud.tutorialStep.index + 1}/${hud.tutorialStep.total}`}
             </span>
             {!hud.tutorialStep.completed && (
               <button
                 type="button"
                 onClick={onSkipTutorial}
-                className="text-[#a7b0bd] hover:text-[#eaecef] underline underline-offset-2 cursor-pointer"
+                className="text-[#9296A1] hover:text-[#F4F3EF] underline underline-offset-2 cursor-pointer fracture-focus"
               >
                 Omitir
               </button>
             )}
           </div>
-          <div className="font-display text-xl font-bold text-[#eaecef] leading-tight">
+          <div className="font-display text-lg font-bold text-[#F4F3EF] leading-tight">
             {hud.tutorialStep.title}
           </div>
-          <p className="text-[#a7b0bd] leading-relaxed">
+          <p className="text-[#9296A1] leading-relaxed">
             {hud.tutorialStep.instruction}
           </p>
-          <div className="h-1.5 w-full bg-[#2e333c] overflow-hidden">
-            <div
-              className="h-full bg-[#22d3ee] transition-all duration-100"
-              style={{ width: `${Math.round(hud.tutorialStep.progress * 100)}%` }}
-            />
-          </div>
+          <FractureBar
+            value={Math.round(hud.tutorialStep.progress * 100)}
+            tone={hud.tutorialStep.completed ? 'success' : 'accent'}
+            heightClass="h-1"
+          />
           {hud.tutorialStep.completed && (
-            <button
-              type="button"
-              onClick={onStart}
-              className="w-full py-2 bg-[#22d3ee] text-[#111317] font-semibold hover:bg-[#67e8f9] transition-colors cursor-pointer"
-            >
+            <FractureButton variant="primary" size="md" onClick={onStart} className="w-full">
               Iniciar campaña
-            </button>
+            </FractureButton>
           )}
         </div>
       )}
 
       {/* Aviso breve de cambio de bioma */}
       {hud.phase === 'PLAYING' && hud.expeditionMode !== 'tutorial' && !hud.boss && hud.biomeBannerTimer > 0 && (
-        <div className="pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 px-5 py-2 bg-[#141619]/92 border border-[#22d3ee]/60 text-center space-y-0.5">
-          <div className="font-display text-lg font-bold text-[#eaecef] leading-none">
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 px-5 py-2 bg-[#0B0C0F]/88 border-y border-[#FF633D]/55 text-center space-y-0.5 anim-fracture-settle"
+        >
+          <div className="font-display text-lg font-bold text-[#F4F3EF] leading-none">
             {hud.biomeName}
           </div>
-          <div className="text-[11px] font-mono-tabular text-[#a7b0bd]">
+          <div className="text-[11px] font-mono-tabular text-[#9296A1]">
             {hud.biomeSubtitle}
           </div>
         </div>
@@ -293,47 +293,40 @@ export function PlayView({
 
       {/* Aviso breve de oleada o detonación en cadena */}
       {hud.phase === 'PLAYING' && hud.lastEventText && !hud.boss && hud.biomeBannerTimer <= 0 && hud.expeditionMode !== 'tutorial' && (
-        <div className="pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 px-4 py-1.5 bg-[#141619]/92 border border-[#2e333c] text-xs font-mono-tabular text-[#eaecef]">
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 px-4 py-1.5 bg-[#0B0C0F]/86 border border-[#2E323C] text-[11px] font-mono-tabular text-[#F4F3EF]"
+        >
           {hud.lastEventText}
         </div>
       )}
 
-      {/* Barra de control durante reproducción de replay determinista */}
+      {/* Barra de control durante reproducción de replay */}
       {hud.phase === 'REPLAY' && (
-        <div className="absolute bottom-0 left-0 right-0 flex flex-wrap items-center justify-between gap-4 px-5 py-2.5 bg-[#141619]/94 border-t border-[#22d3ee] text-xs">
+        <div className="absolute bottom-0 left-0 right-0 flex flex-wrap items-center justify-between gap-4 px-4 sm:px-5 py-2.5 bg-[#0B0C0F]/92 border-t border-[#FF633D]/60 text-xs">
           <div className="flex items-center gap-3 min-w-0">
-            <span className="font-mono-tabular font-semibold text-[#22d3ee] whitespace-nowrap">
-              REPLAY
+            <span className="font-mono-tabular font-bold text-[#FF633D] whitespace-nowrap">
+              Replay
             </span>
-            <span className="text-[#a7b0bd] truncate">{hud.replayLabel}</span>
+            <span className="text-[#9296A1] truncate">{hud.replayLabel}</span>
           </div>
-          <div className="flex-1 min-w-[140px] max-w-sm h-1.5 bg-[#2e333c] overflow-hidden">
-            <div
-              className="h-full bg-[#22d3ee] transition-all duration-75"
-              style={{ width: `${Math.round(hud.replayProgress * 100)}%` }}
-            />
+          <div className="flex-1 min-w-[140px] max-w-sm">
+            <FractureBar value={Math.round(hud.replayProgress * 100)} tone="accent" heightClass="h-1" />
           </div>
-          <div className="flex items-center gap-3 shrink-0 font-mono-tabular">
-            <span className="text-[#eaecef]">{Math.round(hud.replayProgress * 100)}%</span>
-            <button
-              type="button"
-              onClick={onToggleReplaySpeed}
-              className="px-2.5 py-1 border border-[#2e333c] text-[#eaecef] hover:border-[#22d3ee] transition-colors cursor-pointer"
-            >
+          <div className="flex items-center gap-2.5 shrink-0 font-mono-tabular">
+            <span className="text-[#F4F3EF]">{Math.round(hud.replayProgress * 100)}%</span>
+            <FractureButton variant="secondary" size="sm" onClick={onToggleReplaySpeed}>
               {hud.replaySpeed}x
-            </button>
-            <button
-              type="button"
-              onClick={onExitReplay}
-              className="px-3 py-1 bg-[#22d3ee] text-[#111317] font-semibold hover:bg-[#67e8f9] transition-colors cursor-pointer"
-            >
-              Salir del replay
-            </button>
+            </FractureButton>
+            <FractureButton variant="primary" size="sm" onClick={onExitReplay}>
+              Salir
+            </FractureButton>
           </div>
         </div>
       )}
 
-      {/* Controles táctiles twin-stick multitouch (FR-012) */}
+      {/* Controles táctiles twin-stick multitouch */}
       {showTouchControls && hud.phase === 'PLAYING' && (
         <TouchControls
           onMoveStick={onMoveStick}
@@ -343,13 +336,23 @@ export function PlayView({
         />
       )}
 
-      {/* Barra inferior compacta de telemetría de conducción y arma */}
+      {/* Barra inferior compacta de telemetría */}
       {(hud.phase === 'PLAYING' || hud.phase === 'PAUSED' || hud.phase === 'CHOICE') && (
-        <div className="pointer-events-none absolute bottom-0 left-0 right-0 flex items-center justify-between gap-4 px-5 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] bg-[#141619]/90 border-t border-[#2e333c] text-xs">
-          <div className="flex items-center gap-4 font-mono-tabular min-w-0">
-            <span className="text-[#eaecef] font-semibold">{hud.speedKmh} km/h</span>
-            <span className="text-[#7f8896]">·</span>
-            <span className={hud.isDrifting ? (hud.driftBonusActive ? 'text-[#22d3ee] font-semibold' : 'text-[#f59e0b] font-semibold') : hud.isTurbo ? 'text-[#22d3ee] font-semibold' : 'text-[#a7b0bd]'}>
+        <div className="pointer-events-none absolute bottom-0 left-0 right-0 flex items-center justify-between gap-4 px-3.5 sm:px-5 py-1.5 pb-[max(0.45rem,env(safe-area-inset-bottom))] bg-[#0B0C0F]/82 border-t border-[#2E323C]/90 text-[11px]">
+          <div className="flex items-center gap-3 sm:gap-4 font-mono-tabular min-w-0">
+            <span className="text-[#F4F3EF] font-bold">{hud.speedKmh} km/h</span>
+            <span className="text-[#454A58]">|</span>
+            <span
+              className={
+                hud.isDrifting
+                  ? hud.driftBonusActive
+                    ? 'text-[#3DDC97] font-bold'
+                    : 'text-[#E8C15D] font-bold'
+                  : hud.isTurbo
+                    ? 'text-[#FF633D] font-bold'
+                    : 'text-[#9296A1]'
+              }
+            >
               {hud.isDrifting
                 ? hud.driftBonusActive
                   ? `Derrape ${hud.slipDeg}° · +20% daño`
@@ -358,109 +361,115 @@ export function PlayView({
                   ? 'Turbo activo'
                   : 'Tracción normal'}
             </span>
-            <span className="hidden md:inline text-[#7f8896]">·</span>
-            <span className="hidden md:inline text-[#a7b0bd] whitespace-nowrap">{chassis.name}</span>
+            <span className="hidden md:inline text-[#454A58]">|</span>
+            <span className="hidden md:inline text-[#9296A1] whitespace-nowrap">{chassis.name}</span>
             {hud.activeModules.length > 0 && (
               <>
-                <span className="hidden xl:inline text-[#7f8896]">·</span>
-                <span className="hidden xl:inline text-[#22d3ee] truncate">
+                <span className="hidden xl:inline text-[#454A58]">|</span>
+                <span className="hidden xl:inline text-[#F4F3EF] truncate">
                   {hud.activeModules.map((m) => m.name).join(' · ')}
                 </span>
               </>
             )}
           </div>
 
-          <div className="flex items-center gap-5">
+          <div className="flex items-center gap-4 sm:gap-5">
             <div className="flex items-center gap-2.5">
-              <span className="text-[#a7b0bd] whitespace-nowrap">{weapon.shortName}</span>
-              <div className="w-20 h-1.5 bg-[#2e333c] overflow-hidden">
-                <div
-                  className="h-full bg-[#eaecef]"
-                  style={{ width: `${Math.round(hud.weaponCooldownRatio * 100)}%` }}
-                />
-              </div>
+              <span className="text-[#9296A1] whitespace-nowrap">{weapon.shortName}</span>
+              <FractureBar
+                value={Math.round(hud.weaponCooldownRatio * 100)}
+                tone={hud.weaponCooldownRatio >= 0.99 ? 'accent' : 'neutral'}
+                heightClass="h-1"
+                className="w-16 sm:w-20"
+              />
             </div>
-            <span className="hidden lg:inline text-[#7f8896] font-mono-tabular whitespace-nowrap">
-              WASD mover · Espacio derrape · Shift turbo · Clic disparar · P pausa
+            <span className="hidden lg:inline text-[#9296A1] font-mono-tabular whitespace-nowrap">
+              WASD · Espacio derrape · Shift turbo · P pausa
             </span>
-            <span className="hidden sm:inline text-[#7f8896] font-mono-tabular whitespace-nowrap">
+            <span className="hidden sm:inline text-[#9296A1] font-mono-tabular whitespace-nowrap">
               {formatTime(hud.elapsedSec)}
             </span>
           </div>
         </div>
       )}
 
-      {/* Pantalla inicial sobre arena solarizada viva */}
+      {/* Pantalla de título: arena viva de fondo + identidad de fractura limpia */}
       {hud.phase === 'TITLE_MENU' && (
-        <div className="absolute inset-0 flex items-center justify-center bg-[#141619]/68 p-6">
-          <div className="max-w-xl w-full bg-[#1c1f24] border border-[#2e333c] p-8 space-y-6">
-            <div className="space-y-2">
-              <p className="text-xs font-mono-tabular text-[#22d3ee]">
-                Prototipo piloto · @arcadekernel/*
-              </p>
-              <h1 className="font-display text-5xl sm:text-6xl font-bold tracking-tight text-[#eaecef] leading-none">
-                FRACTURE
-              </h1>
-              <p className="text-sm sm:text-base text-[#a7b0bd] leading-relaxed max-w-lg">
-                Conducción cenital con derrape táctico y combate twin-stick en un sector industrial solarizado. Ejecutándose directamente sobre @arcadekernel/core, gameplay-kit, renderer-canvas y arcade-sound-kit.
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="fracture-title-heading"
+          className="absolute inset-0 flex items-center justify-center bg-[#0B0C0F]/64 p-5 sm:p-8"
+        >
+          <div className="relative max-w-xl w-full bg-[#17191F]/96 border border-[#2E323C] p-7 sm:p-10 space-y-7 clip-fracture-md anim-fracture-settle">
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute top-0 left-0 w-16 h-[2px] bg-[#FF633D]"
+            />
+
+            <div className="space-y-4">
+              <div className="relative select-none">
+                <h1
+                  id="fracture-title-heading"
+                  className="font-display text-5xl sm:text-7xl font-bold tracking-[-0.03em] text-[#F4F3EF] leading-none anim-fracture-top"
+                >
+                  FRACT
+                  <span aria-hidden="true" className="inline-block w-[3px] sm:w-[4px] h-[0.72em] mx-[2px] bg-[#FF633D] -skew-x-18 align-baseline translate-y-[0.04em]" />
+                  URE
+                </h1>
+              </div>
+              <p className="text-sm sm:text-base text-[#9296A1] leading-relaxed max-w-md anim-fracture-bottom">
+                Conducción cenital con derrape táctico y combate twin-stick en arena industrial.
               </p>
             </div>
 
-            <div className="grid grid-cols-3 gap-4 py-4 border-y border-[#2e333c] text-xs">
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-3 py-4 border-y border-[#2E323C] text-xs">
               <div>
-                <div className="text-[#7f8896]">Chasis activo</div>
-                <div className="mt-1 font-semibold text-[#eaecef]">{chassis.name}</div>
+                <div className="text-[#9296A1]">Chasis</div>
+                <div className="mt-0.5 font-medium text-[#F4F3EF]">{chassis.name}</div>
               </div>
+              <span aria-hidden="true" className="hidden sm:block h-6 w-px bg-[#2E323C]" />
               <div>
-                <div className="text-[#7f8896]">Arma primaria</div>
-                <div className="mt-1 font-semibold text-[#eaecef]">{weapon.shortName}</div>
+                <div className="text-[#9296A1]">Arma</div>
+                <div className="mt-0.5 font-medium text-[#F4F3EF]">{weapon.shortName}</div>
               </div>
+              <span aria-hidden="true" className="hidden sm:block h-6 w-px bg-[#2E323C]" />
               <div>
-                <div className="text-[#7f8896]">Semilla sector</div>
-                <div className="mt-1 font-mono-tabular font-semibold text-[#eaecef]">{hud.seed}</div>
+                <div className="text-[#9296A1]">Semilla</div>
+                <div className="mt-0.5 font-mono-tabular font-bold text-[#F4F3EF]">{hud.seed}</div>
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={onStart}
-                className="px-6 py-3 bg-[#22d3ee] text-[#111317] text-sm font-semibold hover:bg-[#67e8f9] transition-colors cursor-pointer whitespace-nowrap"
-              >
+              <FractureButton variant="primary" size="lg" onClick={onStart} className="px-7">
                 Iniciar campaña
-              </button>
-              <button
-                type="button"
-                onClick={onOpenGarage}
-                className="px-5 py-3 border border-[#2e333c] text-[#eaecef] text-sm font-medium hover:border-[#a7b0bd] transition-colors cursor-pointer whitespace-nowrap"
-              >
+              </FractureButton>
+              <FractureButton variant="secondary" size="lg" onClick={onOpenGarage}>
                 Garaje
-              </button>
-              <button
-                type="button"
-                onClick={onStartTutorial}
-                className="px-4 py-3 border border-[#2e333c] text-[#a7b0bd] text-sm font-medium hover:text-[#22d3ee] hover:border-[#22d3ee] transition-colors cursor-pointer whitespace-nowrap"
-              >
+              </FractureButton>
+              <FractureButton variant="ghost" size="lg" onClick={onStartTutorial}>
                 Tutorial
-              </button>
+              </FractureButton>
               <button
                 type="button"
                 onClick={onToggleMute}
-                className="ml-auto px-3 py-3 border border-[#2e333c] text-[#a7b0bd] hover:text-[#eaecef] text-xs flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
+                aria-label={hud.muted ? 'Activar audio' : 'Silenciar audio'}
+                aria-pressed={hud.muted}
+                className="ml-auto px-3 py-3 border border-[#2E323C] text-[#9296A1] hover:text-[#F4F3EF] hover:border-[#454A58] text-xs flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap fracture-focus"
               >
                 {hud.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
                 <span>{hud.muted ? 'Silenciado' : 'Audio'}</span>
               </button>
             </div>
 
-            <div className="text-xs text-[#7f8896] flex flex-wrap gap-x-4 gap-y-1 font-mono-tabular">
-              <span>WASD o flechas: conducir</span>
-              <span>·</span>
-              <span>Espacio: derrape</span>
-              <span>·</span>
-              <span>Shift: turbo</span>
-              <span>·</span>
-              <span>Ratón + clic: torreta</span>
+            <div className="text-[11px] text-[#9296A1] flex flex-wrap gap-x-3 gap-y-1 font-mono-tabular">
+              <span>WASD o flechas</span>
+              <span className="text-[#454A58]">·</span>
+              <span>Espacio derrape</span>
+              <span className="text-[#454A58]">·</span>
+              <span>Shift turbo</span>
+              <span className="text-[#454A58]">·</span>
+              <span>Ratón + clic disparar</span>
             </div>
           </div>
         </div>
@@ -468,114 +477,118 @@ export function PlayView({
 
       {/* Pausa */}
       {hud.phase === 'PAUSED' && (
-        <div className="absolute inset-0 flex items-center justify-center bg-[#141619]/70 p-6">
-          <div className="max-w-sm w-full bg-[#1c1f24] border border-[#2e333c] p-7 space-y-5">
-            <div className="space-y-1">
-              <h2 className="font-display text-4xl font-bold text-[#eaecef]">Expedición en pausa</h2>
-              <p className="text-xs text-[#a7b0bd] font-mono-tabular">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="fracture-pause-heading"
+          className="absolute inset-0 flex items-center justify-center bg-[#0B0C0F]/72 p-6"
+        >
+          <div className="relative max-w-sm w-full bg-[#17191F] border border-[#2E323C] p-7 space-y-6 clip-fracture-md anim-fracture-settle">
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute top-0 left-0 w-12 h-[2px] bg-[#FF633D]"
+            />
+            <div className="space-y-1.5">
+              <h2
+                id="fracture-pause-heading"
+                className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#F4F3EF]"
+              >
+                Pausa
+              </h2>
+              <p className="text-xs text-[#9296A1] font-mono-tabular">
                 Sector {hud.sector} · {hud.enemiesRemaining} hostiles · {formatTime(hud.elapsedSec)}
               </p>
             </div>
             <div className="flex flex-col gap-2.5">
-              <button
-                type="button"
-                onClick={onResume}
-                className="w-full py-2.5 bg-[#22d3ee] text-[#111317] text-sm font-semibold hover:bg-[#67e8f9] transition-colors cursor-pointer"
-              >
+              <FractureButton variant="primary" size="lg" onClick={onResume} className="w-full">
                 Reanudar
-              </button>
-              <button
-                type="button"
-                onClick={onStart}
-                className="w-full py-2.5 border border-[#2e333c] text-[#eaecef] text-sm font-medium hover:border-[#a7b0bd] transition-colors cursor-pointer"
-              >
+              </FractureButton>
+              <FractureButton variant="secondary" size="lg" onClick={onStart} className="w-full">
                 Reiniciar sector
-              </button>
-              <button
-                type="button"
-                onClick={onOpenGarage}
-                className="w-full py-2.5 border border-[#2e333c] text-[#a7b0bd] text-sm font-medium hover:text-[#eaecef] hover:border-[#a7b0bd] transition-colors cursor-pointer"
-              >
+              </FractureButton>
+              <FractureButton variant="ghost" size="lg" onClick={onOpenGarage} className="w-full">
                 Volver al garaje
-              </button>
+              </FractureButton>
             </div>
-            <button
-              type="button"
-              onClick={onTogglePause}
-              className="sr-only"
-            >
+            <button type="button" onClick={onTogglePause} className="sr-only">
               Alternar pausa
             </button>
           </div>
         </div>
       )}
 
-      {/* Encrucijada de rutas bifurcadas de riesgo-recompensa (GDR-005) */}
+      {/* Encrucijada de rutas */}
       {hud.phase === 'CHOICE' && (
-        <div className="absolute inset-0 flex items-center justify-center bg-[#141619]/76 p-6">
-          <div className="max-w-3xl w-full bg-[#1c1f24] border border-[#2e333c] p-7 sm:p-8 space-y-6">
-            <div className="space-y-1.5">
-              <p className="text-xs font-mono-tabular text-[#22d3ee]">
-                Sector {hud.sector} despejado · Encrucijada táctica
-              </p>
-              <h2 className="font-display text-4xl sm:text-5xl font-bold text-[#eaecef] leading-none">
-                Elige ruta hacia el sector {hud.sector + 1}
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="fracture-choice-heading"
+          className="absolute inset-0 flex items-center justify-center bg-[#0B0C0F]/78 p-5 sm:p-6 overflow-y-auto"
+        >
+          <div className="relative max-w-3xl w-full bg-[#17191F] border border-[#2E323C] p-6 sm:p-8 space-y-6 clip-fracture-md anim-fracture-settle">
+            <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[#2E323C] pb-4">
+              <h2
+                id="fracture-choice-heading"
+                className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#F4F3EF]"
+              >
+                Sector {hud.sector + 1}: elige ruta
               </h2>
-              <p className="text-xs sm:text-sm text-[#a7b0bd]">
-                Cada desvío instala un módulo permanente en el chasis y ajusta la presión de enemigos y barriles reactivos.
-              </p>
+              <span className="text-xs font-mono-tabular text-[#9296A1]">
+                Sector {hud.sector} despejado
+              </span>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               {hud.routeChoices.map((choice) => {
                 const isRisky = choice.riskTier === 'Alto' || choice.riskTier === 'Crítico';
                 return (
                   <div
                     key={choice.id}
-                    className="flex flex-col justify-between gap-5 bg-[#141619] border border-[#2e333c] hover:border-[#22d3ee] transition-colors p-5"
+                    className={`flex flex-col justify-between gap-5 p-5 border-t-2 transition-colors ${
+                      isRisky
+                        ? 'bg-[#22252D]/70 border-t-[#FF633D] border-x border-b border-x-[#2E323C] border-b-[#2E323C]'
+                        : 'bg-[#0B0C0F]/70 border-t-[#454A58] border-x border-b border-x-[#2E323C] border-b-[#2E323C]'
+                    }`}
                   >
                     <div className="space-y-3">
                       <div className="flex items-baseline justify-between gap-2">
-                        <h3 className="font-display text-2xl font-bold text-[#eaecef]">
+                        <h3 className="font-display text-2xl font-bold text-[#F4F3EF]">
                           {choice.routeName}
                         </h3>
                         <span
-                          className={`text-xs font-mono-tabular font-semibold whitespace-nowrap ${
-                            isRisky ? 'text-[#f59e0b]' : 'text-[#22d3ee]'
+                          className={`text-xs font-mono-tabular font-bold whitespace-nowrap ${
+                            isRisky ? 'text-[#FF633D]' : 'text-[#3DDC97]'
                           }`}
                         >
                           Riesgo {choice.riskTier}
                         </span>
                       </div>
-                      <p className="text-xs text-[#a7b0bd] leading-relaxed">
+                      <p className="text-xs text-[#9296A1] leading-relaxed">
                         {choice.description}
                       </p>
-                      <div className="pt-3 border-t border-[#2e333c] space-y-1.5 text-xs">
-                        <div className="text-[#7f8896]">Módulo incluido</div>
-                        <div className="font-semibold text-[#22d3ee]">{choice.moduleName}</div>
-                        <div className="text-[#a7b0bd]">{choice.moduleEffect}</div>
+                      <div className="pt-3 border-t border-[#2E323C] space-y-1 text-xs">
+                        <div className="text-[#9296A1]">Módulo</div>
+                        <div className="font-semibold text-[#F4F3EF]">{choice.moduleName}</div>
+                        <div className="text-[#9296A1]">{choice.moduleEffect}</div>
                       </div>
-                      <div className="pt-2 border-t border-[#2e333c] text-xs font-mono-tabular text-[#eaecef]">
+                      <div className="pt-2 border-t border-[#2E323C] text-xs font-mono-tabular text-[#E8C15D]">
                         {choice.rewardSummary}
                       </div>
                       {choice.nextIsBoss && (
-                        <div className="text-xs font-mono-tabular text-[#f59e0b]">
-                          Alerta: Sector de jefe · {choice.nextBossName ?? 'Jefe del sector'}
+                        <div className="text-xs font-mono-tabular font-bold text-[#FF4D6D]">
+                          Jefe del sector · {choice.nextBossName ?? 'Jefe del sector'}
                         </div>
                       )}
                     </div>
 
-                    <button
-                      type="button"
+                    <FractureButton
+                      variant={isRisky ? 'primary' : 'secondary'}
+                      size="lg"
                       onClick={() => onSelectRoute(choice.id)}
-                      className={`w-full py-2.5 text-sm font-semibold transition-colors cursor-pointer ${
-                        isRisky
-                          ? 'bg-[#f59e0b] text-[#111317] hover:bg-[#fbbf24]'
-                          : 'bg-[#22d3ee] text-[#111317] hover:bg-[#67e8f9]'
-                      }`}
+                      className="w-full"
                     >
                       Elegir ruta
-                    </button>
+                    </FractureButton>
                   </div>
                 );
               })}
@@ -584,186 +597,82 @@ export function PlayView({
         </div>
       )}
 
-      {/* Victoria de campaña (Sector 6) con acceso a modo infinito y replay compartible */}
+      {/* Victoria de campaña */}
       {hud.phase === 'VICTORY' && (
-        <div className="absolute inset-0 flex items-center justify-center bg-[#141619]/80 p-6 overflow-y-auto">
-          <div className="max-w-xl w-full bg-[#1c1f24] border border-[#22d3ee] p-8 space-y-6">
-            <div className="space-y-1">
-              <p className="text-xs font-mono-tabular text-[#22d3ee]">
-                Campaña completada · {hud.biomeName} · Semilla {hud.seed}
-              </p>
-              <h2 className="font-display text-5xl font-bold text-[#eaecef]">Sector asegurado</h2>
-              <p className="text-xs sm:text-sm text-[#a7b0bd]">
-                El Soberano de Escoria Mk-V ha caído. Puedes guardar y compartir el replay verificado o continuar en modo infinito.
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="fracture-victory-heading"
+          className="absolute inset-0 flex items-center justify-center bg-[#0B0C0F]/82 p-5 sm:p-6 overflow-y-auto"
+        >
+          <div className="relative max-w-xl w-full bg-[#17191F] border border-[#2E323C] border-t-2 border-t-[#3DDC97] p-7 sm:p-8 space-y-6 clip-fracture-md anim-fracture-settle">
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h2
+                  id="fracture-victory-heading"
+                  className="font-display text-4xl sm:text-5xl font-bold tracking-tight text-[#F4F3EF]"
+                >
+                  Sector asegurado
+                </h2>
+                <span className="text-xs font-mono-tabular text-[#3DDC97]">
+                  {hud.seed}
+                </span>
+              </div>
+              <p className="text-sm text-[#9296A1]">
+                {hud.biomeName} despejado. Guarda el replay verificado o sigue en modo infinito.
               </p>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 py-4 border-y border-[#2e333c]">
-              <div>
-                <div className="text-xs text-[#7f8896]">Puntuación</div>
-                <div className="font-display text-3xl font-bold text-[#eaecef] tabular-nums">
-                  {hud.score.toLocaleString('es-ES')}
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-[#7f8896]">Mejor marca</div>
-                <div className="font-display text-3xl font-bold text-[#22d3ee] tabular-nums">
-                  {hud.bestScore.toLocaleString('es-ES')}
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-[#7f8896]">Tiempo total</div>
-                <div className="font-mono-tabular text-xl font-semibold text-[#eaecef]">{formatTime(hud.elapsedSec)}</div>
-              </div>
-              <div>
-                <div className="text-xs text-[#7f8896]">Desmantelados</div>
-                <div className="font-mono-tabular text-lg font-semibold text-[#eaecef]">{hud.kills}</div>
-              </div>
-              <div>
-                <div className="text-xs text-[#7f8896]">Cadenas</div>
-                <div className="font-mono-tabular text-lg font-semibold text-[#f59e0b]">{hud.chainDetonations}</div>
-              </div>
-              <div>
-                <div className="text-xs text-[#7f8896]">Chatarra</div>
-                <div className="font-mono-tabular text-lg font-semibold text-[#eaecef]">{hud.scrap}</div>
-              </div>
-            </div>
-
-            {replayVerification && (
-              <div className="space-y-2.5">
-                <div className="px-4 py-2.5 bg-[#141619] border border-[#2e333c] text-xs font-mono-tabular flex flex-wrap items-center justify-between gap-2">
-                  <span className={replayVerification.verified ? 'text-[#22d3ee] font-semibold' : 'text-[#f59e0b] font-semibold'}>
-                    {replayVerification.verified
-                      ? 'Replay verificado · 0 divergencias'
-                      : `Divergencia detectada en tick ${replayVerification.divergenceTick}`}
-                  </span>
-                  <span className="text-[#a7b0bd]">
-                    Hash {replayVerification.finalHash} · {replayVerification.totalTicks} ticks
-                  </span>
-                </div>
-                {exportedCode && (
-                  <div className="space-y-1">
-                    <label className="block text-[11px] font-mono-tabular text-[#a7b0bd]">
-                      Código portable (puedes copiarlo manualmente si el portapapeles está bloqueado)
-                    </label>
-                    <input
-                      type="text"
-                      readOnly
-                      value={exportedCode}
-                      onFocus={(e) => e.currentTarget.select()}
-                      className="w-full px-3 py-2 bg-[#141619] border border-[#2e333c] text-xs font-mono-tabular text-[#22d3ee]"
-                    />
+            <div className="py-4 border-y border-[#2E323C] space-y-4">
+              <div className="flex flex-wrap items-end justify-between gap-4">
+                <div>
+                  <div className="text-xs text-[#9296A1]">Puntuación</div>
+                  <div className="font-display text-5xl font-bold text-[#F4F3EF] tabular-nums leading-none mt-1">
+                    {hud.score.toLocaleString('es-ES')}
                   </div>
-                )}
-              </div>
-            )}
-
-            {shareNotice && (
-              <div className="text-xs font-mono-tabular text-[#22d3ee]">{shareNotice}</div>
-            )}
-
-            <div className="flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={onContinueEndless}
-                className="px-6 py-3 bg-[#22d3ee] text-[#111317] text-sm font-semibold hover:bg-[#67e8f9] transition-colors cursor-pointer whitespace-nowrap"
-              >
-                Continuar en modo infinito
-              </button>
-              {canSaveReplay && !replayVerification && (
-                <button
-                  type="button"
-                  onClick={onSaveReplay}
-                  className="px-5 py-3 border border-[#22d3ee] text-[#22d3ee] text-sm font-medium hover:bg-[#22d3ee]/10 transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  Guardar y verificar replay
-                </button>
-              )}
-              {replayVerification && (
-                <button
-                  type="button"
-                  onClick={onExportLastReplayCode}
-                  className="px-5 py-3 border border-[#22d3ee] text-[#22d3ee] text-sm font-medium hover:bg-[#22d3ee]/10 transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  Copiar código
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={onCopySeedLink}
-                className="px-4 py-3 border border-[#2e333c] text-[#a7b0bd] text-sm font-medium hover:text-[#eaecef] hover:border-[#a7b0bd] transition-colors cursor-pointer whitespace-nowrap"
-              >
-                Compartir semilla
-              </button>
-              <button
-                type="button"
-                onClick={onOpenGarage}
-                className="px-5 py-3 border border-[#2e333c] text-[#eaecef] text-sm font-medium hover:border-[#a7b0bd] transition-colors cursor-pointer whitespace-nowrap"
-              >
-                Volver al garaje
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Resumen final / Reintento */}
-      {hud.phase === 'GAME_OVER' && (
-        <div className="absolute inset-0 flex items-center justify-center bg-[#141619]/78 p-6 overflow-y-auto">
-          <div className="max-w-lg w-full bg-[#1c1f24] border border-[#2e333c] p-8 space-y-6">
-            <div className="space-y-1">
-              <p className="text-xs font-mono-tabular text-[#f59e0b]">
-                Integridad agotada · {sectorLabel} · {hud.seed}
-              </p>
-              <h2 className="font-display text-5xl font-bold text-[#eaecef]">Resumen de expedición</h2>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 py-4 border-y border-[#2e333c]">
-              <div>
-                <div className="text-xs text-[#7f8896]">Puntuación</div>
-                <div className="font-display text-3xl font-bold text-[#eaecef] tabular-nums">
-                  {hud.score.toLocaleString('es-ES')}
+                </div>
+                <div className="text-right">
+                  <div className="text-xs text-[#9296A1]">Mejor marca</div>
+                  <div className="font-mono-tabular text-xl font-bold text-[#3DDC97] mt-1">
+                    {hud.bestScore.toLocaleString('es-ES')}
+                  </div>
                 </div>
               </div>
-              <div>
-                <div className="text-xs text-[#7f8896]">Mejor marca</div>
-                <div className="font-display text-3xl font-bold text-[#22d3ee] tabular-nums">
-                  {hud.bestScore.toLocaleString('es-ES')}
+              <div className="grid grid-cols-4 gap-3 pt-3 border-t border-[#2E323C]/80 text-xs font-mono-tabular">
+                <div>
+                  <div className="text-[#9296A1]">Tiempo</div>
+                  <div className="text-[#F4F3EF] font-bold mt-0.5">{formatTime(hud.elapsedSec)}</div>
                 </div>
-              </div>
-              <div>
-                <div className="text-xs text-[#7f8896]">Sector alcanzado</div>
-                <div className="font-display text-3xl font-bold text-[#eaecef] tabular-nums">{hud.sector}</div>
-              </div>
-              <div>
-                <div className="text-xs text-[#7f8896]">Desmantelados</div>
-                <div className="font-mono-tabular text-lg font-semibold text-[#eaecef]">{hud.kills}</div>
-              </div>
-              <div>
-                <div className="text-xs text-[#7f8896]">Cadenas</div>
-                <div className="font-mono-tabular text-lg font-semibold text-[#f59e0b]">{hud.chainDetonations}</div>
-              </div>
-              <div>
-                <div className="text-xs text-[#7f8896]">Tiempo</div>
-                <div className="font-mono-tabular text-lg font-semibold text-[#eaecef]">{formatTime(hud.elapsedSec)}</div>
+                <div>
+                  <div className="text-[#9296A1]">Bajas</div>
+                  <div className="text-[#F4F3EF] font-bold mt-0.5">{hud.kills}</div>
+                </div>
+                <div>
+                  <div className="text-[#9296A1]">Cadenas</div>
+                  <div className="text-[#E8C15D] font-bold mt-0.5">{hud.chainDetonations}</div>
+                </div>
+                <div>
+                  <div className="text-[#9296A1]">Chatarra</div>
+                  <div className="text-[#F4F3EF] font-bold mt-0.5">{hud.scrap}</div>
+                </div>
               </div>
             </div>
 
             {replayVerification && (
               <div className="space-y-2.5">
-                <div className="px-4 py-2.5 bg-[#141619] border border-[#2e333c] text-xs font-mono-tabular flex flex-wrap items-center justify-between gap-2">
-                  <span className={replayVerification.verified ? 'text-[#22d3ee] font-semibold' : 'text-[#f59e0b] font-semibold'}>
+                <div className="px-4 py-2.5 bg-[#0B0C0F] border border-[#2E323C] text-xs font-mono-tabular flex flex-wrap items-center justify-between gap-2">
+                  <span className={replayVerification.verified ? 'text-[#3DDC97] font-bold' : 'text-[#FF4D6D] font-bold'}>
                     {replayVerification.verified
                       ? 'Replay verificado · 0 divergencias'
-                      : `Divergencia detectada en tick ${replayVerification.divergenceTick}`}
+                      : `Divergencia en tick ${replayVerification.divergenceTick}`}
                   </span>
-                  <span className="text-[#a7b0bd]">
-                    Hash {replayVerification.finalHash} · {replayVerification.totalTicks} ticks
+                  <span className="text-[#9296A1]">
+                    {replayVerification.finalHash} · {replayVerification.totalTicks} ticks
                   </span>
                 </div>
                 {exportedCode && (
                   <div className="space-y-1">
-                    <label className="block text-[11px] font-mono-tabular text-[#a7b0bd]">
+                    <label className="block text-[11px] font-mono-tabular text-[#9296A1]">
                       Código portable de replay
                     </label>
                     <input
@@ -771,7 +680,7 @@ export function PlayView({
                       readOnly
                       value={exportedCode}
                       onFocus={(e) => e.currentTarget.select()}
-                      className="w-full px-3 py-2 bg-[#141619] border border-[#2e333c] text-xs font-mono-tabular text-[#22d3ee]"
+                      className="w-full px-3 py-2 bg-[#0B0C0F] border border-[#2E323C] text-xs font-mono-tabular text-[#F4F3EF] fracture-focus"
                     />
                   </div>
                 )}
@@ -779,42 +688,140 @@ export function PlayView({
             )}
 
             {shareNotice && (
-              <div className="text-xs font-mono-tabular text-[#22d3ee]">{shareNotice}</div>
+              <div className="text-xs font-mono-tabular text-[#3DDC97]">{shareNotice}</div>
             )}
 
-            <div className="flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={onStart}
-                className="px-6 py-3 bg-[#22d3ee] text-[#111317] text-sm font-semibold hover:bg-[#67e8f9] transition-colors cursor-pointer whitespace-nowrap"
-              >
-                Reintentar
-              </button>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <FractureButton variant="primary" size="lg" onClick={onContinueEndless}>
+                Continuar en modo infinito
+              </FractureButton>
               {canSaveReplay && !replayVerification && (
-                <button
-                  type="button"
-                  onClick={onSaveReplay}
-                  className="px-5 py-3 border border-[#22d3ee] text-[#22d3ee] text-sm font-medium hover:bg-[#22d3ee]/10 transition-colors cursor-pointer whitespace-nowrap"
-                >
+                <FractureButton variant="outline-accent" size="lg" onClick={onSaveReplay}>
                   Guardar y verificar replay
-                </button>
+                </FractureButton>
               )}
               {replayVerification && (
-                <button
-                  type="button"
-                  onClick={onExportLastReplayCode}
-                  className="px-5 py-3 border border-[#22d3ee] text-[#22d3ee] text-sm font-medium hover:bg-[#22d3ee]/10 transition-colors cursor-pointer whitespace-nowrap"
-                >
+                <FractureButton variant="outline-accent" size="lg" onClick={onExportLastReplayCode}>
                   Copiar código
-                </button>
+                </FractureButton>
               )}
-              <button
-                type="button"
-                onClick={onOpenGarage}
-                className="px-5 py-3 border border-[#2e333c] text-[#eaecef] text-sm font-medium hover:border-[#a7b0bd] transition-colors cursor-pointer whitespace-nowrap"
+              <FractureButton variant="ghost" size="lg" onClick={onCopySeedLink}>
+                Compartir semilla
+              </FractureButton>
+              <FractureButton variant="secondary" size="lg" onClick={onOpenGarage}>
+                Garaje
+              </FractureButton>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Fin de partida / Reintento */}
+      {hud.phase === 'GAME_OVER' && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="fracture-gameover-heading"
+          className="absolute inset-0 flex items-center justify-center bg-[#0B0C0F]/80 p-5 sm:p-6 overflow-y-auto"
+        >
+          <div className="relative max-w-lg w-full bg-[#17191F] border border-[#2E323C] border-t-2 border-t-[#FF4D6D] p-7 sm:p-8 space-y-6 clip-fracture-md anim-fracture-settle">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2
+                id="fracture-gameover-heading"
+                className="font-display text-4xl sm:text-5xl font-bold tracking-tight text-[#F4F3EF]"
               >
-                Cambiar equipamiento
-              </button>
+                Integridad agotada
+              </h2>
+              <span className="text-xs font-mono-tabular text-[#9296A1]">
+                {sectorLabel} · {hud.seed}
+              </span>
+            </div>
+
+            <div className="py-4 border-y border-[#2E323C] space-y-4">
+              <div className="flex flex-wrap items-end justify-between gap-4">
+                <div>
+                  <div className="text-xs text-[#9296A1]">Puntuación</div>
+                  <div className="font-display text-5xl font-bold text-[#F4F3EF] tabular-nums leading-none mt-1">
+                    {hud.score.toLocaleString('es-ES')}
+                  </div>
+                </div>
+                <div className="text-right">
+                  <div className="text-xs text-[#9296A1]">Mejor marca</div>
+                  <div className="font-mono-tabular text-xl font-bold text-[#3DDC97] mt-1">
+                    {hud.bestScore.toLocaleString('es-ES')}
+                  </div>
+                </div>
+              </div>
+              <div className="grid grid-cols-4 gap-3 pt-3 border-t border-[#2E323C]/80 text-xs font-mono-tabular">
+                <div>
+                  <div className="text-[#9296A1]">Sector</div>
+                  <div className="text-[#F4F3EF] font-bold mt-0.5">{hud.sector}</div>
+                </div>
+                <div>
+                  <div className="text-[#9296A1]">Bajas</div>
+                  <div className="text-[#F4F3EF] font-bold mt-0.5">{hud.kills}</div>
+                </div>
+                <div>
+                  <div className="text-[#9296A1]">Cadenas</div>
+                  <div className="text-[#E8C15D] font-bold mt-0.5">{hud.chainDetonations}</div>
+                </div>
+                <div>
+                  <div className="text-[#9296A1]">Tiempo</div>
+                  <div className="text-[#F4F3EF] font-bold mt-0.5">{formatTime(hud.elapsedSec)}</div>
+                </div>
+              </div>
+            </div>
+
+            {replayVerification && (
+              <div className="space-y-2.5">
+                <div className="px-4 py-2.5 bg-[#0B0C0F] border border-[#2E323C] text-xs font-mono-tabular flex flex-wrap items-center justify-between gap-2">
+                  <span className={replayVerification.verified ? 'text-[#3DDC97] font-bold' : 'text-[#FF4D6D] font-bold'}>
+                    {replayVerification.verified
+                      ? 'Replay verificado · 0 divergencias'
+                      : `Divergencia en tick ${replayVerification.divergenceTick}`}
+                  </span>
+                  <span className="text-[#9296A1]">
+                    {replayVerification.finalHash} · {replayVerification.totalTicks} ticks
+                  </span>
+                </div>
+                {exportedCode && (
+                  <div className="space-y-1">
+                    <label className="block text-[11px] font-mono-tabular text-[#9296A1]">
+                      Código portable de replay
+                    </label>
+                    <input
+                      type="text"
+                      readOnly
+                      value={exportedCode}
+                      onFocus={(e) => e.currentTarget.select()}
+                      className="w-full px-3 py-2 bg-[#0B0C0F] border border-[#2E323C] text-xs font-mono-tabular text-[#F4F3EF] fracture-focus"
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
+            {shareNotice && (
+              <div className="text-xs font-mono-tabular text-[#3DDC97]">{shareNotice}</div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <FractureButton variant="primary" size="lg" onClick={onStart}>
+                Reintentar
+              </FractureButton>
+              {canSaveReplay && !replayVerification && (
+                <FractureButton variant="outline-accent" size="lg" onClick={onSaveReplay}>
+                  Guardar y verificar replay
+                </FractureButton>
+              )}
+              {replayVerification && (
+                <FractureButton variant="outline-accent" size="lg" onClick={onExportLastReplayCode}>
+                  Copiar código
+                </FractureButton>
+              )}
+              <FractureButton variant="secondary" size="lg" onClick={onOpenGarage}>
+                Garaje
+              </FractureButton>
             </div>
           </div>
         </div>

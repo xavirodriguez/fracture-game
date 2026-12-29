@@ -178,22 +178,22 @@ export function TouchControls({
           onLostPointerCapture={handleMoveUp}
           role="application"
           aria-label="Control de dirección y aceleración"
-          className={`relative w-[118px] h-[118px] rounded-full border bg-[#141619]/58 touch-none flex items-center justify-center ${
-            moveKnob.active ? 'border-[#eaecef]' : 'border-[#2e333c]'
+          className={`relative w-[118px] h-[118px] rounded-full border bg-[#0B0C0F]/60 touch-none flex items-center justify-center transition-colors ${
+            moveKnob.active ? 'border-[#F4F3EF]' : 'border-[#2E323C]'
           }`}
         >
-          <span aria-hidden="true" className="absolute inset-x-4 top-1/2 h-px bg-[#2e333c]/70" />
-          <span aria-hidden="true" className="absolute inset-y-4 left-1/2 w-px bg-[#2e333c]/70" />
+          <span aria-hidden="true" className="absolute inset-x-4 top-1/2 h-px bg-[#2E323C]/80" />
+          <span aria-hidden="true" className="absolute inset-y-4 left-1/2 w-px bg-[#2E323C]/80" />
           <div
             className={`w-11 h-11 rounded-full border ${
               moveKnob.active
-                ? 'bg-[#eaecef]/25 border-[#eaecef]'
-                : 'bg-[#1c1f24]/85 border-[#7f8896]'
+                ? 'bg-[#F4F3EF]/24 border-[#F4F3EF]'
+                : 'bg-[#17191F]/88 border-[#454A58]'
             }`}
             style={{ transform: `translate(${moveKnob.x}px, ${moveKnob.y}px)` }}
           />
         </div>
-        <span className="font-mono-tabular text-[10px] tracking-wider uppercase text-[#a7b0bd]">
+        <span className="font-mono-tabular text-[10px] tracking-wide text-[#9296A1]">
           Conducir
         </span>
       </div>
@@ -207,13 +207,13 @@ export function TouchControls({
             onPointerUp={handleTurboUp}
             onPointerCancel={handleTurboUp}
             onLostPointerCapture={handleTurboUp}
-            className={`w-20 h-11 border text-[11px] font-mono-tabular font-semibold tracking-wider touch-none transition-colors ${
+            className={`w-20 h-11 border text-[11px] font-mono-tabular font-bold touch-none transition-colors fracture-focus ${
               turboHeld
-                ? 'border-[#22d3ee] bg-[#22d3ee]/24 text-[#22d3ee]'
-                : 'border-[#2e333c] bg-[#141619]/66 text-[#eaecef]'
+                ? 'border-[#FF633D] bg-[#FF633D] text-[#0B0C0F]'
+                : 'border-[#2E323C] bg-[#0B0C0F]/72 text-[#F4F3EF]'
             }`}
           >
-            TURBO
+            Turbo
           </button>
           <button
             type="button"
@@ -221,13 +221,13 @@ export function TouchControls({
             onPointerUp={handleDriftUp}
             onPointerCancel={handleDriftUp}
             onLostPointerCapture={handleDriftUp}
-            className={`w-20 h-11 border text-[11px] font-mono-tabular font-semibold tracking-wider touch-none transition-colors ${
+            className={`w-20 h-11 border text-[11px] font-mono-tabular font-bold touch-none transition-colors fracture-focus ${
               driftHeld
-                ? 'border-[#f59e0b] bg-[#f59e0b]/24 text-[#f59e0b]'
-                : 'border-[#2e333c] bg-[#141619]/66 text-[#eaecef]'
+                ? 'border-[#E8C15D] bg-[#E8C15D] text-[#0B0C0F]'
+                : 'border-[#2E323C] bg-[#0B0C0F]/72 text-[#F4F3EF]'
             }`}
           >
-            DERRAPE
+            Derrape
           </button>
         </div>
 
@@ -241,28 +241,28 @@ export function TouchControls({
             onLostPointerCapture={handleAimUp}
             role="application"
             aria-label="Control de apuntado y disparo"
-            className={`relative w-[118px] h-[118px] rounded-full border bg-[#141619]/58 touch-none flex items-center justify-center ${
+            className={`relative w-[118px] h-[118px] rounded-full border bg-[#0B0C0F]/60 touch-none flex items-center justify-center transition-colors ${
               aimKnob.firing
-                ? 'border-[#22d3ee]'
+                ? 'border-[#FF633D]'
                 : aimKnob.active
-                  ? 'border-[#eaecef]'
-                  : 'border-[#2e333c]'
+                  ? 'border-[#F4F3EF]'
+                  : 'border-[#2E323C]'
             }`}
           >
-            <span aria-hidden="true" className="absolute inset-x-4 top-1/2 h-px bg-[#2e333c]/70" />
-            <span aria-hidden="true" className="absolute inset-y-4 left-1/2 w-px bg-[#2e333c]/70" />
+            <span aria-hidden="true" className="absolute inset-x-4 top-1/2 h-px bg-[#2E323C]/80" />
+            <span aria-hidden="true" className="absolute inset-y-4 left-1/2 w-px bg-[#2E323C]/80" />
             <div
               className={`w-11 h-11 rounded-full border ${
                 aimKnob.firing
-                  ? 'bg-[#22d3ee]/30 border-[#22d3ee]'
+                  ? 'bg-[#FF633D]/30 border-[#FF633D]'
                   : aimKnob.active
-                    ? 'bg-[#eaecef]/25 border-[#eaecef]'
-                    : 'bg-[#1c1f24]/85 border-[#7f8896]'
+                    ? 'bg-[#F4F3EF]/24 border-[#F4F3EF]'
+                    : 'bg-[#17191F]/88 border-[#454A58]'
               }`}
               style={{ transform: `translate(${aimKnob.x}px, ${aimKnob.y}px)` }}
             />
           </div>
-          <span className="font-mono-tabular text-[10px] tracking-wider uppercase text-[#a7b0bd]">
+          <span className="font-mono-tabular text-[10px] tracking-wide text-[#9296A1]">
             Torreta
           </span>
         </div>

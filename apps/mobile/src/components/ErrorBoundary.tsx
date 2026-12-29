@@ -28,15 +28,16 @@ export class ErrorBoundary extends React.Component<
     if (this.state.hasError) {
       return (
         <View style={styles.container}>
-          <Text style={styles.tag}>FRACTURE // RECUPERACIÓN</Text>
-          <Text style={styles.title}>Algo interrumpió la partida</Text>
-          <Text style={styles.message}>{this.state.message}</Text>
-          <Pressable
-            onPress={() => this.setState({ hasError: false, message: '' })}
-            style={styles.button}
-          >
-            <Text style={styles.buttonText}>REINTENTAR</Text>
-          </Pressable>
+          <View style={styles.panel}>
+            <Text style={styles.title}>Error al cargar la sesión</Text>
+            <Text style={styles.message}>{this.state.message}</Text>
+            <Pressable
+              onPress={() => this.setState({ hasError: false, message: '' })}
+              style={styles.button}
+            >
+              <Text style={styles.buttonText}>Reintentar</Text>
+            </Pressable>
+          </View>
         </View>
       );
     }
@@ -47,42 +48,42 @@ export class ErrorBoundary extends React.Component<
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: MOBILE_COLORS.chromeBg,
+    backgroundColor: MOBILE_COLORS.bg,
     alignItems: 'center',
     justifyContent: 'center',
     padding: 24,
-    gap: 12,
   },
-  tag: {
-    color: MOBILE_COLORS.amber,
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 1.5,
+  panel: {
+    width: '100%',
+    maxWidth: 420,
+    backgroundColor: MOBILE_COLORS.surface,
+    borderWidth: 1,
+    borderColor: MOBILE_COLORS.border,
+    borderTopWidth: 2,
+    borderTopColor: MOBILE_COLORS.error,
+    padding: 24,
+    gap: 12,
   },
   title: {
     color: MOBILE_COLORS.textPrimary,
     fontSize: 22,
-    fontWeight: '800',
+    fontWeight: '700',
   },
   message: {
     color: MOBILE_COLORS.textSecondary,
     fontSize: 13,
-    textAlign: 'center',
-    maxWidth: 420,
+    lineHeight: 19,
   },
   button: {
-    marginTop: 8,
-    paddingHorizontal: 22,
+    alignSelf: 'flex-start',
+    marginTop: 6,
+    paddingHorizontal: 20,
     paddingVertical: 11,
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: MOBILE_COLORS.cyan,
-    backgroundColor: 'rgba(34, 211, 238, 0.14)',
+    backgroundColor: MOBILE_COLORS.accent,
   },
   buttonText: {
-    color: MOBILE_COLORS.cyan,
+    color: MOBILE_COLORS.accentInk,
     fontSize: 13,
-    fontWeight: '800',
-    letterSpacing: 1,
+    fontWeight: '700',
   },
 });

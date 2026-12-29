@@ -295,10 +295,10 @@ async function main(): Promise<void> {
     if (!rAsyncQuota.ok) assert.equal(rAsyncQuota.error, 'quota-exceeded');
   });
 
-  // F-09, F-10, F-13, F-14: Replay v4 round-trip, strict invariants, legacy rejection, truthful save outcomes
-  await runTest('F-09/F-10/F-13/F-14 replay v4 invariants, round-trip & truthful save', () => {
+  // F-09, F-10, F-13, F-14: Replay v5 round-trip, strict invariants, legacy rejection (incl. v4), truthful save outcomes
+  await runTest('F-09/F-10/F-13/F-14 replay v5 invariants, round-trip & truthful save', () => {
     const recSim = new FractureSimulation({
-      seed: 'F10-V4',
+      seed: 'F10-V5',
       chassisId: 'interceptor',
       weaponId: 'scatter',
       reducedMotion: false,
@@ -307,7 +307,7 @@ async function main(): Promise<void> {
     const session = new FractureReplaySession();
     recSim.setPhase('PLAYING');
     session.start(recSim, {
-      seed: 'F10-V4',
+      seed: 'F10-V5',
       chassisId: 'interceptor',
       weaponId: 'scatter',
       expeditionMode: 'campaign',
@@ -324,11 +324,11 @@ async function main(): Promise<void> {
     assert.ok(compiled);
     assert.equal(compiled.result.verified, true);
     assert.equal(compiled.result.divergenceTick, -1);
-    assert.equal(compiled.entry.version, 4);
+    assert.equal(compiled.entry.version, 5);
     assert.equal(compiled.entry.totalTicks, compiled.entry.inputs.length);
 
     const code = encodeReplayCode(compiled.entry);
-    assert.ok(code.startsWith('FR4-'));
+    assert.ok(code.startsWith('FR5-'));
     const imp = importReplayCode(code);
     assert.equal(imp.ok, true);
     if (imp.ok) {
@@ -337,7 +337,8 @@ async function main(): Promise<void> {
       assert.equal(imp.entry.totalTicks, imp.entry.inputs.length);
     }
 
-    // Legacy rejection & accidental corruption check (F-14)
+    // Legacy rejection (FR4, FR3, FR1) & accidental corruption check (F-14)
+    assert.equal(importReplayCode('FR4-abc-00000000').ok, false);
     assert.equal(importReplayCode('FR3-abc-00000000').ok, false);
     assert.equal(importReplayCode('FR1-abc-00000000').ok, false);
     const tamperedChecksum = code.slice(0, -1) + (code.endsWith('0') ? '1' : '0');
@@ -347,26 +348,28 @@ async function main(): Promise<void> {
     const rawBody = code.split('-')[1];
     const validObj = JSON.parse(fromBase64Url(rawBody)) as { totalTicks: number; inputs: Array<{ t: number; b: number }> };
     const mismatchBody = toBase64Url(JSON.stringify({ ...validObj, totalTicks: validObj.inputs.length + 5 }));
-    assert.equal(importReplayCode(`FR4-${mismatchBody}-${fnv1aHex(mismatchBody)}`).ok, false);
+    assert.equal(importReplayCode(`FR5-${mismatchBody}-${fnv1aHex(mismatchBody)}`).ok, false);
 
     // F-13: Non-increasing input frame ticks MUST be rejected even with valid checksum
     const nonMonoInputs = validObj.inputs.map((inp, idx) => (idx === 5 ? { ...inp, t: validObj.inputs[4].t } : inp));
     const nonMonoBody = toBase64Url(JSON.stringify({ ...validObj, inputs: nonMonoInputs }));
-    assert.equal(importReplayCode(`FR4-${nonMonoBody}-${fnv1aHex(nonMonoBody)}`).ok, false);
+    assert.equal(importReplayCode(`FR5-${nonMonoBody}-${fnv1aHex(nonMonoBody)}`).ok, false);
 
-    // F-09 / F-13: Local storage drops corrupt v4 (including totalTicks mismatch) and keeps valid v4 + legacy v3
+    // F-09 / F-13: Local storage drops corrupt v5 (including totalTicks mismatch) and keeps valid v5 + legacy v4/v3
     const mixStore = makeMemStorage({
       [REPLAY_STORAGE_KEY]: JSON.stringify([
         compiled.entry,
-        { ...compiled.entry, id: 'mismatch-v4', totalTicks: compiled.entry.inputs.length + 1 },
+        { ...compiled.entry, id: 'mismatch-v5', totalTicks: compiled.entry.inputs.length + 1 },
+        { id: 'leg-4', version: 4, seed: 'OLD-4', inputs: [], ghost: [] },
         { id: 'leg-3', version: 3, seed: 'OLD-3', inputs: [], ghost: [] },
-        { id: 'bad-4', version: 4, seed: 'BAD', inputs: 'not-an-array' },
+        { id: 'bad-5', version: 5, seed: 'BAD', inputs: 'not-an-array' },
       ]),
     });
     const loadedMix = loadSavedReplays(mixStore);
-    assert.equal(loadedMix.length, 2);
+    assert.equal(loadedMix.length, 3);
     assert.equal(loadedMix[0].id, compiled.entry.id);
-    assert.equal(loadedMix[1].id, 'leg-3');
+    assert.equal(loadedMix[1].id, 'leg-4');
+    assert.equal(loadedMix[2].id, 'leg-3');
 
     // F-10: saved / saved-compact / failed
     assert.equal(saveReplayEntry(compiled.entry, makeMemStorage()).outcome, 'saved');
@@ -505,7 +508,241 @@ async function main(): Promise<void> {
     assert.equal(sim.simulationTick, 1);
   });
 
-  console.log('\nALL_FRACTURE_AUDIT_TESTS_PASSED (F-01..F-15)');
+  // AI-01: Two+ drones never stay passive orbiting forever; they telegraph & attack (dive or bolt)
+  await runTest('AI-01 drones actively telegraph and attack', () => {
+    const sim = new FractureSimulation({ seed: 'AI-DRONE', chassisId: 'interceptor', weaponId: 'cannon' });
+    sim.setPhase('PLAYING');
+    sim.obstacles = [];
+    sim.player.x = 960;
+    sim.player.y = 540;
+    sim.enemies = [
+      {
+        id: 101,
+        role: 'drone',
+        x: 760,
+        y: 540,
+        vx: 0,
+        vy: 0,
+        angle: 0,
+        radius: 14,
+        hp: 30,
+        maxHp: 30,
+        state: 'idle',
+        stateTimer: 0.2,
+        telegraphDuration: 0.42,
+        telegraphAngle: 0,
+        targetX: 960,
+        targetY: 540,
+        hitFlash: 0,
+        scoreValue: 100,
+        attackCooldown: 0.1,
+        flankSign: 1,
+      },
+      {
+        id: 102,
+        role: 'drone',
+        x: 1160,
+        y: 540,
+        vx: 0,
+        vy: 0,
+        angle: Math.PI,
+        radius: 14,
+        hp: 30,
+        maxHp: 30,
+        state: 'idle',
+        stateTimer: 0.2,
+        telegraphDuration: 0.42,
+        telegraphAngle: 0,
+        targetX: 960,
+        targetY: 540,
+        hitFlash: 0,
+        scoreValue: 100,
+        attackCooldown: 0.15,
+        flankSign: -1,
+      },
+    ];
+    let sawTelegraph = false;
+    let sawAttack = false;
+    for (let i = 0; i < 120; i++) {
+      sim.step(1 / 60, neutral);
+      if (sim.enemies.some((e) => e.state === 'telegraph')) sawTelegraph = true;
+      if (sim.enemies.some((e) => e.state === 'attack') || sim.projectiles.some((pr) => pr.owner === 'enemy')) {
+        sawAttack = true;
+      }
+    }
+    assert.equal(sawTelegraph, true, 'Drones must enter telegraph state');
+    assert.equal(sawAttack, true, 'Drones must execute dive or fallback bolt attack');
+  });
+
+  // AI-02: Miner with 14+ active mines still executes fallback intercept mine
+  await runTest('AI-02 miner fallback action when mines >= 14', () => {
+    const sim = new FractureSimulation({ seed: 'AI-MINER', chassisId: 'interceptor', weaponId: 'cannon' });
+    sim.setPhase('PLAYING');
+    sim.obstacles = [];
+    sim.player.x = 960;
+    sim.player.y = 540;
+    sim.mines = Array.from({ length: 14 }, (_, idx) => ({
+      id: 500 + idx,
+      x: 180 + idx * 45,
+      y: 120,
+      radius: 13,
+      blastRadius: 90,
+      armTimer: 0.5,
+      fuseTimer: 0.65,
+      maxFuse: 0.65,
+      triggered: false,
+      ttl: 30,
+    }));
+    sim.enemies = [
+      {
+        id: 201,
+        role: 'miner',
+        x: 700,
+        y: 540,
+        vx: 0,
+        vy: 0,
+        angle: 0,
+        radius: 18,
+        hp: 60,
+        maxHp: 60,
+        state: 'idle',
+        stateTimer: 0.05,
+        telegraphDuration: 0.36,
+        telegraphAngle: 0,
+        targetX: 960,
+        targetY: 540,
+        hitFlash: 0,
+        scoreValue: 260,
+      },
+    ];
+    let deployed = false;
+    sim.subscribe((ev) => {
+      if (ev.type === 'mineDeployed') deployed = true;
+    });
+    for (let i = 0; i < 60; i++) sim.step(1 / 60, neutral);
+    assert.equal(deployed, true, 'Miner must still deploy intercept mine when mine cap (14) is reached');
+  });
+
+  // AI-03: Turret blocked by a bunker skips firing into wall and repositions
+  await runTest('AI-03 turret respects LoS and repositions around bunker', () => {
+    const sim = new FractureSimulation({ seed: 'AI-TURRET', chassisId: 'interceptor', weaponId: 'cannon' });
+    sim.setPhase('PLAYING');
+    sim.player.x = 960;
+    sim.player.y = 540;
+    sim.obstacles = [{ id: 1, x: 740, y: 420, w: 80, h: 240, kind: 'bunker' }];
+    sim.enemies = [
+      {
+        id: 301,
+        role: 'turret',
+        x: 620,
+        y: 540,
+        vx: 0,
+        vy: 0,
+        angle: 0,
+        radius: 22,
+        hp: 80,
+        maxHp: 80,
+        state: 'idle',
+        stateTimer: 0,
+        telegraphDuration: 0.75,
+        telegraphAngle: 0,
+        targetX: 960,
+        targetY: 540,
+        hitFlash: 0,
+        scoreValue: 240,
+        flankSign: 1,
+      },
+    ];
+    const startY = sim.enemies[0].y;
+    for (let i = 0; i < 45; i++) sim.step(1 / 60, neutral);
+    assert.equal(
+      sim.projectiles.some((pr) => pr.owner === 'enemy'),
+      false,
+      'Blocked turret must not fire straight into a bunker',
+    );
+    assert.ok(Math.abs(sim.enemies[0].y - startY) > 10, 'Blocked turret must strafe laterally to regain LoS');
+  });
+
+  // AI-04: Rammer wall/bunker slam triggers stun and 1.4x bonus damage
+  await runTest('AI-04 rammer wall-slam enters stun and takes bonus damage', () => {
+    const sim = new FractureSimulation({ seed: 'AI-RAM', chassisId: 'interceptor', weaponId: 'cannon' });
+    sim.setPhase('PLAYING');
+    sim.player.x = 1400;
+    sim.player.y = 540;
+    sim.obstacles = [{ id: 2, x: 600, y: 440, w: 120, h: 200, kind: 'bunker' }];
+    sim.enemies = [
+      {
+        id: 401,
+        role: 'rammer',
+        x: 565,
+        y: 540,
+        vx: 540,
+        vy: 0,
+        angle: 0,
+        radius: 21,
+        hp: 100,
+        maxHp: 100,
+        state: 'attack',
+        stateTimer: 0.5,
+        telegraphDuration: 0.68,
+        telegraphAngle: 0,
+        targetX: 1400,
+        targetY: 540,
+        hitFlash: 0,
+        scoreValue: 220,
+      },
+    ];
+    for (let i = 0; i < 5; i++) sim.step(1 / 60, neutral);
+    const ram = sim.enemies[0];
+    assert.ok(ram);
+    assert.equal(ram.state, 'stun', 'Rammer hitting a bunker while charging must enter stun state');
+    const hpBefore = ram.hp;
+    (sim as unknown as { damageEnemy: (e: typeof ram, d: number, kx: number, ky: number) => void }).damageEnemy(
+      ram,
+      20,
+      0,
+      0,
+    );
+    assert.equal(hpBefore - ram.hp, 28, 'Stunned rammer must take 1.4x bonus damage (20 -> 28)');
+  });
+
+  // AI-05: Stall detector triggers unstick maneuver when trapped
+  await runTest('AI-05 anti-stall detector triggers unstick angle', () => {
+    const sim = new FractureSimulation({ seed: 'AI-STALL', chassisId: 'interceptor', weaponId: 'cannon' });
+    sim.setPhase('PLAYING');
+    sim.player.x = 960;
+    sim.player.y = 540;
+    sim.obstacles = [];
+    const e = {
+      id: 601,
+      role: 'rammer' as const,
+      x: 500,
+      y: 540,
+      vx: 0,
+      vy: 0,
+      angle: 0,
+      radius: 21,
+      hp: 80,
+      maxHp: 80,
+      state: 'idle' as const,
+      stateTimer: 5,
+      telegraphDuration: 0.68,
+      telegraphAngle: 0,
+      targetX: 960,
+      targetY: 540,
+      hitFlash: 0,
+      scoreValue: 220,
+      stallTimer: 0.59,
+      lastPosX: 500,
+      lastPosY: 540,
+      flankSign: 1 as const,
+    };
+    sim.enemies = [e];
+    sim.step(1 / 60, neutral);
+    assert.ok((sim.enemies[0].unstickTimer ?? 0) > 0, 'Stall detector must activate unstickTimer when stuck');
+  });
+
+  console.log('\nALL_FRACTURE_AUDIT_TESTS_PASSED (F-01..F-15 + AI-01..AI-05)');
 }
 
 main().catch((err) => {

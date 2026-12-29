@@ -12,6 +12,7 @@ import {
   ARENA_HEIGHT,
   ARENA_WIDTH,
   FRACTURE_PALETTE,
+  FRACTURE_UI_TOKENS,
   buildTrailRibbonGeometry,
   computeAdaptiveViewScale,
   getBiomeById,
@@ -252,8 +253,12 @@ export class FractureSkiaRenderer {
       );
     }
 
-    // 9. Enemy telegraphs
+    // 9. Enemy telegraphs & stun window
     for (const e of sim.enemies) {
+      if (e.state === 'stun') {
+        canvas.drawCircle(e.x, e.y, e.radius + 9, this.setStroke('#3DDC97', 2.4, 0.85));
+        continue;
+      }
       if (e.state !== 'telegraph') continue;
       const t = 1 - Math.max(0, e.stateTimer / Math.max(0.01, e.telegraphDuration));
       if (e.role === 'rammer') {
@@ -266,11 +271,28 @@ export class FractureSkiaRenderer {
           endY,
           this.setStroke(FRACTURE_PALETTE.amber, 2.5 + t * 2, 0.35 + t * 0.45),
         );
+      } else if (e.role === 'drone') {
+        const len = e.aiAttackKind === 'dive' ? 165 : 280;
+        const endX = e.x + Math.cos(e.telegraphAngle) * len;
+        const endY = e.y + Math.sin(e.telegraphAngle) * len;
+        const col = e.aiAttackKind === 'dive' ? '#FF633D' : '#E8C15D';
+        canvas.drawLine(e.x, e.y, endX, endY, this.setStroke(col, e.aiAttackKind === 'dive' ? 3 : 1.6, 0.55 + t * 0.4));
+      } else if (e.role === 'turret') {
+        const endX = e.x + Math.cos(e.telegraphAngle) * 420;
+        const endY = e.y + Math.sin(e.telegraphAngle) * 420;
+        canvas.drawLine(
+          e.x,
+          e.y,
+          endX,
+          endY,
+          this.setStroke(e.lockOn ? '#FF633D' : FRACTURE_PALETTE.amber, e.lockOn ? 3.2 : 1.8 + t, 0.65 + t * 0.3),
+        );
       } else if (e.role === 'artillery') {
         canvas.drawCircle(e.targetX, e.targetY, 54, this.setFill(FRACTURE_PALETTE.rust, 0.16 + t * 0.12));
         canvas.drawCircle(e.targetX, e.targetY, 54 * (1 - t * 0.4), this.setStroke(FRACTURE_PALETTE.amber, 2));
       } else {
-        canvas.drawCircle(e.x, e.y, e.radius + 8 + t * 10, this.setStroke(FRACTURE_PALETTE.amber, 1.8, 0.7));
+        const col = e.role === 'shield' && e.aiAttackKind === 'lunge' ? '#FF633D' : FRACTURE_PALETTE.amber;
+        canvas.drawCircle(e.x, e.y, e.radius + 8 + t * 10, this.setStroke(col, 2.0, 0.75));
       }
     }
 
@@ -484,7 +506,7 @@ export class FractureSkiaRenderer {
     if (e.hp < e.maxHp) {
       const bw = e.radius * 2;
       const ratio = Math.max(0, Math.min(1, e.hp / Math.max(1, e.maxHp)));
-      canvas.drawRect(Skia.XYWHRect(e.x - bw / 2, e.y - e.radius - 10, bw, 4), this.setFill('#141619', 0.85));
+      canvas.drawRect(Skia.XYWHRect(e.x - bw / 2, e.y - e.radius - 10, bw, 4), this.setFill(FRACTURE_UI_TOKENS.bg, 0.85));
       canvas.drawRect(Skia.XYWHRect(e.x - bw / 2, e.y - e.radius - 10, bw * ratio, 4), this.setFill(accent));
     }
   }
@@ -623,8 +645,8 @@ export class FractureSkiaRenderer {
     const sx = mapW / ARENA_WIDTH;
     const sy = mapH / ARENA_HEIGHT;
 
-    canvas.drawRect(Skia.XYWHRect(x0, y0, mapW, mapH), this.setFill('#141619', 0.72));
-    canvas.drawRect(Skia.XYWHRect(x0, y0, mapW, mapH), this.setStroke('#2e333c', 1.2));
+    canvas.drawRect(Skia.XYWHRect(x0, y0, mapW, mapH), this.setFill(FRACTURE_UI_TOKENS.bg, 0.82));
+    canvas.drawRect(Skia.XYWHRect(x0, y0, mapW, mapH), this.setStroke(FRACTURE_UI_TOKENS.borderStrong, 1.2));
 
     for (const e of sim.enemies) {
       canvas.drawCircle(x0 + e.x * sx, y0 + e.y * sy, 1.8, this.setFill(FRACTURE_PALETTE.amber));
@@ -634,14 +656,14 @@ export class FractureSkiaRenderer {
         x0 + sim.boss.x * sx,
         y0 + sim.boss.y * sy,
         3.5,
-        this.setFill(FRACTURE_PALETTE.rust),
+        this.setFill(sim.boss.kind === 'voltaic_guardian' ? FRACTURE_PALETTE.cyanCore : FRACTURE_UI_TOKENS.error),
       );
     }
     canvas.drawCircle(
       x0 + sim.player.x * sx,
       y0 + sim.player.y * sy,
       2.6,
-      this.setFill(FRACTURE_PALETTE.cyan),
+      this.setFill(FRACTURE_PALETTE.cyanCore),
     );
   }
 }

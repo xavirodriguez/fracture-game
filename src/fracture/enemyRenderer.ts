@@ -202,6 +202,21 @@ export function drawDetailedEnemyBody(
   // Daño de batalla progresivo común a todos los enemigos
   drawBattleDamageOverlay(ctx, r, hpRatio, tick, e.id);
 
+  // Ventana visual de aturdimiento (1.4x daño)
+  if (e.state === 'stun') {
+    const pulse = reducedMotion ? 0.85 : 0.6 + Math.sin(tick * 0.35 + e.id) * 0.35;
+    ctx.save();
+    ctx.strokeStyle = `rgba(61, 220, 151, ${pulse.toFixed(2)})`;
+    ctx.lineWidth = 2.4;
+    ctx.setLineDash([7, 5]);
+    ctx.lineDashOffset = reducedMotion ? 0 : -tick * 1.4;
+    ctx.beginPath();
+    ctx.arc(0, 0, r + 9, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
   // Insignia veterana discreta en blindaje dorsal (tier >= 2)
   if (veteran && e.hitFlash <= 0) {
     ctx.strokeStyle = elite ? '#FFFFFF' : FRACTURE_PALETTE.amberHot;
@@ -1021,30 +1036,66 @@ export function drawDetailedEnemyTelegraphs(
     if (e.state !== 'telegraph') continue;
     const progress = 1 - Math.max(0, e.stateTimer / Math.max(0.01, e.telegraphDuration));
 
-    if (e.role === 'turret') {
+    if (e.role === 'drone') {
+      ctx.save();
+      ctx.translate(e.x, e.y);
+      ctx.rotate(e.telegraphAngle);
+      if (e.aiAttackKind === 'dive') {
+        const len = 185;
+        const grad = ctx.createLinearGradient(0, 0, len, 0);
+        grad.addColorStop(0, 'rgba(255, 99, 61, 0.36)');
+        grad.addColorStop(1, 'rgba(255, 99, 61, 0.02)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, -e.radius * 0.85, len, e.radius * 1.7);
+        ctx.strokeStyle = progress > 0.65 ? '#FF633D' : '#FDE68A';
+        ctx.lineWidth = 2.1;
+        const scroll = (tick * 4.5) % 48;
+        for (let k = 0; k < 4; k++) {
+          const ox = 16 + ((scroll + k * 48) % (len - 22));
+          ctx.beginPath();
+          ctx.moveTo(ox - 8, -e.radius * 0.55);
+          ctx.lineTo(ox + 6, 0);
+          ctx.lineTo(ox - 8, e.radius * 0.55);
+          ctx.stroke();
+        }
+      } else {
+        ctx.strokeStyle = `rgba(232, 193, 93, ${(0.45 + progress * 0.5).toFixed(2)})`;
+        ctx.lineWidth = 1.4 + progress * 1.2;
+        ctx.setLineDash([10, 7]);
+        ctx.lineDashOffset = -tick * 2.2;
+        ctx.beginPath();
+        ctx.moveTo(e.radius * 0.8, 0);
+        ctx.lineTo(420, 0);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      ctx.restore();
+    } else if (e.role === 'turret') {
       const patternCount = wave >= 3 ? 3 : wave >= 2 ? 2 : 1;
       const pat = (e.patternIndex ?? 0) % patternCount;
       const guideOffsets = pat === 1 ? [-0.22, 0, 0.22] : pat === 2 ? [-0.035, 0.035] : [0];
+      const locked = Boolean(e.lockOn);
       ctx.save();
       for (const off of guideOffsets) {
         const ang = e.telegraphAngle + off;
         const ex = e.x + Math.cos(ang) * 740;
         const ey = e.y + Math.sin(ang) * 740;
         // Resplandor exterior
-        ctx.strokeStyle =
-          pat === 2
+        ctx.strokeStyle = locked
+          ? 'rgba(255, 99, 61, 0.48)'
+          : pat === 2
             ? `rgba(254, 243, 199, ${(0.22 + progress * 0.32).toFixed(2)})`
             : `rgba(245, 158, 11, ${(0.18 + progress * 0.25).toFixed(2)})`;
-        ctx.lineWidth = 6 + progress * 5;
+        ctx.lineWidth = (locked ? 8 : 6) + progress * 5;
         ctx.beginPath();
         ctx.moveTo(e.x, e.y);
         ctx.lineTo(ex, ey);
         ctx.stroke();
-        // Haz guía nítido
-        ctx.strokeStyle = pat === 2 ? FRACTURE_PALETTE.amberHot : FRACTURE_PALETTE.amber;
-        ctx.lineWidth = 1.6 + progress * 2.2;
-        ctx.setLineDash(pat === 2 ? [20, 7] : [14, 8]);
-        ctx.lineDashOffset = -tick * 2.6;
+        // Haz guía nítido (sólido cuando está bloqueado para disparo justo)
+        ctx.strokeStyle = locked ? '#FF633D' : pat === 2 ? FRACTURE_PALETTE.amberHot : FRACTURE_PALETTE.amber;
+        ctx.lineWidth = locked ? 3.2 : 1.6 + progress * 2.2;
+        ctx.setLineDash(locked ? [] : pat === 2 ? [20, 7] : [14, 8]);
+        if (!locked) ctx.lineDashOffset = -tick * 2.6;
         ctx.beginPath();
         ctx.moveTo(e.x, e.y);
         ctx.lineTo(ex, ey);
@@ -1142,11 +1193,20 @@ export function drawDetailedEnemyTelegraphs(
       ctx.translate(e.x, e.y);
       ctx.rotate(e.telegraphAngle);
       const arc = (e.shieldArc ?? 1.25) * 0.5;
-      ctx.strokeStyle = FRACTURE_PALETTE.amberHot;
-      ctx.lineWidth = 3.2;
+      const isLunge = e.aiAttackKind === 'lunge';
+      ctx.strokeStyle = isLunge ? '#FF633D' : FRACTURE_PALETTE.amberHot;
+      ctx.lineWidth = isLunge ? 3.8 : 3.2;
       ctx.beginPath();
       ctx.arc(0, 0, e.radius + 13 + progress * 4, -arc, arc);
       ctx.stroke();
+      if (isLunge) {
+        const ox = e.radius + 24 + progress * 26;
+        ctx.beginPath();
+        ctx.moveTo(ox - 10, -10);
+        ctx.lineTo(ox + 2, 0);
+        ctx.lineTo(ox - 10, 10);
+        ctx.stroke();
+      }
       ctx.restore();
     }
   }
