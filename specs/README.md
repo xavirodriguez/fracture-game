@@ -29,6 +29,7 @@
 
 - **Producto y portabilidad**
   - [`product/game-design.md`](product/game-design.md) — Concepto, bucle de juego, pilares, armas, jefes y reglas de diseño.
+  - [`product/fun-and-gameplay-evolution.md`](product/fun-and-gameplay-evolution.md) — Hoja priorizada de evolución de diversión: conducción, feedback, interacciones emergentes, encuentros tácticos y builds; separa fundamentos existentes de propuestas pendientes.
   - [`EXPO_ANDROID_PORT.md`](EXPO_ANDROID_PORT.md) — Guía práctica de portado a React Native + Expo Android sobre `src/fracture/headless.ts`.
 - **Arquitectura**
   - [`architecture/engine-capabilities.md`](architecture/engine-capabilities.md) — Paquetes `@arcadekernel/*@0.1.0` instalados y APIs realmente consumidas.
