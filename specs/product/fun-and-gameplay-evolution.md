@@ -202,6 +202,104 @@ Dirección propuesta:
 - No hay una opción dominante en todos los chasis, armas y situaciones.
 - Las sinergias son visibles en combate y no dependen de leer una lista larga de estadísticas.
 
+
+### P6 — Eventos emergentes: situaciones dinámicas
+
+**Prioridad de producto: muy alta; construir sobre la interacción entre conducción, enemigos, entorno y física.**
+
+P6 no debe convertirse en un calendario de eventos aleatorios que aparecen independientemente de lo que hace el jugador. Debe ser un conjunto de situaciones sistémicas que puedan surgir de condiciones del mundo y de las acciones de sus agentes.
+
+El jugador debe poder **detectar, provocar, aprovechar, encadenar o sufrir** estas situaciones. Un evento puede tener condiciones de inicio diseñadas, pero su desarrollo y desenlace deben depender de la simulación y de las decisiones de los participantes.
+
+#### 6.1 Emboscadas dinámicas
+
+Los enemigos pueden preparar o ejecutar emboscadas condicionadas por el contexto de la expedición y el comportamiento observable del jugador.
+
+Situaciones candidatas:
+
+- Un convoy enemigo bloquea una ruta o un cuello de botella.
+- Un grupo de vehículos espera oculto tras obstáculos o fuera de la línea de visión.
+- Un enemigo rápido intenta cerrar una salida o interceptar la trayectoria.
+- Un vehículo pesado fuerza al jugador a cambiar de línea.
+- Una emboscada fallida puede evolucionar hacia una persecución, en lugar de terminar como un encuentro estático.
+
+**Agencia del jugador:** detectar señales previas y atravesar la formación a velocidad, rodearla, romper el bloqueo o usar el terreno y los elementos reactivos para neutralizar a sus integrantes.
+
+**Contratos de diseño:** ofrecer indicios legibles y una oportunidad de respuesta; evitar apariciones injustas dentro del campo de colisión o sobre el jugador; definir condiciones de escape y resolución para impedir persecuciones infinitas. La emboscada debe cambiar el problema táctico, no simplemente aumentar la vida o el número de enemigos.
+
+#### 6.2 Convoyes independientes
+
+Introducir formaciones que se desplazan por el escenario y mantienen objetivos propios, sin depender de que el jugador esté cerca en cada instante.
+
+Variantes posibles:
+
+- Convoyes enemigos que transportan recursos.
+- Escoltas con roles y comportamientos complementarios.
+- Vehículos averiados que reducen la velocidad o alteran la formación.
+- Reacciones coordinadas ante ataques, pérdida de escoltas o daños al transporte.
+- La formación puede continuar su ruta, desviarse, dispersarse o intentar escapar.
+
+**Agencia del jugador:** interceptar el convoy, perseguirlo, atacar un objetivo concreto o ignorarlo y aceptar sus consecuencias.
+
+**Interacción sistémica:** dañar el vehículo de cabeza puede desorganizar o ralentizar la formación; eliminar una escolta puede abrir una ventana para alcanzar al transporte. El resultado debe derivarse del estado y de las reglas de cada vehículo, no de una cinemática prefijada.
+
+**Contratos de diseño:** objetivos y estados de convoy explícitos; límites de distancia/tiempo y reglas de despawn seguras; navegación compatible con el espacio de juego; rendimiento acotado cuando el convoy está fuera de cámara. No simular una economía o logística persistente hasta demostrar que aporta decisiones interesantes.
+
+#### 6.3 Reacciones en cadena del entorno
+
+Los objetos del escenario pueden tener propiedades y relaciones causales que permitan que una colisión, un disparo o una explosión desencadene consecuencias secundarias.
+
+Elementos candidatos:
+
+- Depósitos de combustible.
+- Vehículos abandonados o dañados.
+- Barriles explosivos.
+- Estructuras inestables.
+- Generadores eléctricos.
+- Contenedores de materiales peligrosos.
+
+Ejemplo: una embestida desplaza un vehículo contra un depósito; el impacto provoca una explosión que afecta a otros objetos y altera el posicionamiento de vehículos cercanos.
+
+**Principio esencial:** la secuencia emerge de las interacciones físicas y de las reglas de los objetos; no se reproduce como una secuencia cinematográfica cerrada.
+
+**Contratos de diseño:** cada objeto declara qué estímulos acepta y qué efectos produce; las reacciones tienen límites deterministas de profundidad, duración y trabajo por tick; una misma causa no recompensa varias veces al mismo objetivo; las cadenas deben poder reconstruirse mediante eventos ordenados. Los efectos de presentación no son autoridad de la cadena.
+
+#### 6.4 Fenómenos meteorológicos dinámicos
+
+El clima puede modificar las condiciones de conducción, visibilidad y combate durante una expedición.
+
+Fenómenos candidatos:
+
+- Tormentas de arena que reducen la visibilidad.
+- Lluvia que reduce el agarre.
+- Viento lateral que afecta especialmente a vehículos ligeros.
+- Tormentas eléctricas que interactúan con elementos conductores del escenario.
+- Niebla que favorece aproximaciones y emboscadas.
+- Olas de calor que alteran principalmente la presentación visual.
+
+Una persecución puede cambiar de carácter al entrar en una tormenta: un chasis estable puede conservar mejor su trayectoria mientras otro pierde agarre, y una visibilidad reducida puede favorecer tanto al jugador como a sus perseguidores.
+
+**Restricción no negociable:** cualquier fenómeno que afecte a la simulación debe estar representado en el estado autoritativo y reproducible. Sus transiciones, intensidades y efectos deben usar el RNG determinista existente o reglas deterministas; nunca depender del reloj, del renderer ni de aleatoriedad visual. Separar explícitamente clima jugable de efectos puramente cosméticos.
+
+**Contratos de diseño:** comunicar el cambio antes de exigir una respuesta precisa; aplicar modificadores graduales y recuperables; evitar que clima y composición enemiga se acumulen hasta producir situaciones ilegibles; mantener equivalencia de resultados con la misma semilla e inputs.
+
+#### 6.5 Rivalidades entre facciones — contenido recibido incompleto
+
+La propuesta recibida comienza una idea de rivalidades entre facciones, pero el mensaje se interrumpe inmediatamente después del encabezado y las referencias visuales. No se inventan aquí sus reglas, ejemplos ni las restantes ideas de P6.
+
+Como dirección pendiente de especificación, esta línea podría explorar conflictos entre grupos que tengan objetivos propios y puedan alterar el contexto del jugador; no se considera todavía una mecánica definida ni una recomendación aprobada.
+
+#### Criterios de validación de P6
+
+- Una situación puede iniciarse por condiciones explícitas del mundo, pero su desarrollo admite desenlaces distintos según las acciones del jugador y de los agentes.
+- El jugador recibe señales suficientes para atribuir causas y tomar decisiones; no sufre emboscadas inevitables ni cambios meteorológicos arbitrarios.
+- Las cadenas de entorno y las transiciones de situación son deterministas y reproducibles con la misma semilla e inputs.
+- Convoyes, emboscadas y clima tienen límites explícitos de entidades, duración, distancia y coste por tick.
+- Los eventos no generan recompensas duplicadas, estados bloqueados, persecuciones infinitas ni acumulaciones de presión sin salida.
+- Los playtests comparan decisiones emergentes reales frente a encuentros guionizados equivalentes; contar eventos aleatorios no es una métrica de diversión.
+- Los efectos visuales y sonoros comunican la situación, pero no deciden su resultado.
+
+
 ## 4. Secuencia recomendada de trabajo
 
 La secuencia minimiza el riesgo de construir contenido encima de una conducción o un feedback que todavía no se sienten bien.
@@ -213,6 +311,7 @@ La secuencia minimiza el riesgo de construir contenido encima de una conducción
 | 2 | Near Miss Drift | Regla de proximidad, ventana temporal, recompensa limitada y feedback. | Conducción |
 | 3 | Feedback de impactos | Matriz de eventos/severidad y respuestas coordinadas usando los sistemas actuales. | Inventario de eventos |
 | 4 | Interacciones sistémicas | Dos o tres cadenas robustas entre conducción, explosivos, electricidad y enemigos. | Conducción + eventos |
+| 4b | Situaciones emergentes P6 | Prototipos acotados de emboscada y convoy; después cadenas ambientales y un fenómeno meteorológico determinista. | Interacciones + navegación/AI existentes |
 | 5 | Composición táctica | Encuentros compuestos con roles existentes; prototipo de soporte/cazador solo si cubre un hueco real. | Roles y telegráficos |
 | 6 | Mejoras de build | Un pequeño conjunto de módulos sinérgicos y prototipos de builds contrastadas. | Interacciones probadas |
 
@@ -263,7 +362,7 @@ No convertir métricas de actividad en objetivos que incentiven spam, riesgo art
 
 ## 8. Estado y siguientes decisiones
 
-Esta hoja captura los cinco pilares que estaban presentes en la propuesta recibida. Los pilares 6–8 quedan pendientes de incorporar desde el texto original completo.
+Esta hoja captura los pilares 1–6 con el nivel de detalle disponible. P6 está parcialmente especificado: la propuesta se interrumpió durante el punto 5 (rivalidades entre facciones), y los puntos 6–10 y los pilares 7–8 siguen pendientes de recibir. No se han inventado sus contenidos.
 
 Antes de implementar una mecánica nueva, realizar una revisión breve del código actual para responder:
 
