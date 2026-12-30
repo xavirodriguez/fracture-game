@@ -84,6 +84,8 @@ export const DEFAULT_PROGRESS: FractureStoredProgress = {
   touchMode: 'auto',
   reducedMotion: false,
   locale: DEFAULT_LOCALE,
+  steerSensitivity: 1.0,
+  touchCountersteerAssist: false,
 };
 
 function sanitizeSetArray<T extends string>(raw: unknown, allowed: ReadonlySet<T>, fallback: T[] = []): T[] {
@@ -132,6 +134,11 @@ export function sanitizeProgress(
     touchMode: parsed.touchMode && VALID_TOUCH_MODES.has(parsed.touchMode) ? parsed.touchMode : 'auto',
     reducedMotion: typeof parsed.reducedMotion === 'boolean' ? parsed.reducedMotion : defaultReduced,
     locale: sanitizeLocale(parsed.locale),
+    steerSensitivity:
+      typeof parsed.steerSensitivity === 'number' && Number.isFinite(parsed.steerSensitivity)
+        ? Math.max(0.7, Math.min(1.4, Math.round(parsed.steerSensitivity * 100) / 100))
+        : 1.0,
+    touchCountersteerAssist: Boolean(parsed.touchCountersteerAssist),
   };
 }
 

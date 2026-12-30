@@ -150,9 +150,36 @@ export function mapEventToHaptic(event: FractureEventPayload): HapticEvent | nul
         ? 'fire_heavy'
         : 'fire_light';
     case 'driftGraze':
+    case 'nearMiss':
       return 'graze';
+    case 'driftExit':
     case 'turboStart':
       return 'turbo';
+    case 'maneuver':
+    case 'tractionRecovered':
+      return 'ui_select';
+    case 'collisionImpact':
+      if ((event.severity ?? 0) >= 0.72 && !event.tangential) return 'impact_heavy';
+      if ((event.severity ?? 0) >= 0.36) return 'impact_medium';
+      return 'impact_light';
+    case 'barricadeDamaged':
+      return 'impact_light';
+    case 'barricadeDestroyed':
+      return 'impact_medium';
+    case 'impactSeverity':
+      if (event.impactTier === 'boss_phase' || event.impactTier === 'chain') return 'impact_medium';
+      if (event.impactTier === 'weak_point' || event.impactTier === 'critical') return 'impact_light';
+      return null;
+    case 'chainReaction':
+      return 'impact_medium';
+    case 'sectorEventStarted':
+      return 'impact_medium';
+    case 'sectorEventResolved':
+      return event.sectorEventOutcome === 'intercepted' || event.sectorEventOutcome === 'cleared'
+        ? 'victory'
+        : 'ui_select';
+    case 'challengeGatePassed':
+      return 'pickup';
     case 'playerHit':
       return 'impact_heavy';
     case 'barrelExploded':
@@ -163,6 +190,7 @@ export function mapEventToHaptic(event: FractureEventPayload): HapticEvent | nul
       return 'impact_light';
     case 'bossDefeated':
     case 'campaignVictory':
+    case 'challengeCompleted':
     case 'tutorialCompleted':
       return 'victory';
     case 'pickupCollected':

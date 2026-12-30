@@ -16,6 +16,7 @@ export * from './seed';
 export * from './encoding';
 export * from './cameraMath';
 export * from './geometry';
+export * from './driving';
 export * from './trailParity';
 export * from './voronoi';
 export * from './platform';

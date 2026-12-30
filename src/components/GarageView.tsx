@@ -15,6 +15,7 @@ import {
   CHASSIS_LIST,
   WEAPON_LIST,
   type ChassisId,
+  type ExpeditionMode,
   type FractureStoredProgress,
   type SavedReplayEntry,
   type TouchControlsMode,
@@ -38,6 +39,8 @@ interface GarageViewProps {
   onToggleMutator: (id: string) => void;
   onChangeTouchMode: (mode: TouchControlsMode) => void;
   onToggleReducedMotion: () => void;
+  onChangeSteerSensitivity: (value: number) => void;
+  onToggleCountersteerAssist: () => void;
   onChangeSeed: (seed: string) => void;
   onRandomSeed: () => void;
   onCopySeedLink: () => void;
@@ -46,7 +49,7 @@ interface GarageViewProps {
   onImportReplayCode: (raw: string) => boolean;
   onToggleGhost: (id: string) => void;
   onDeleteReplay: (id: string) => void;
-  onStartExpedition: () => void;
+  onStartExpedition: (mode: ExpeditionMode) => void;
   onStartTutorial: () => void;
 }
 
@@ -141,6 +144,8 @@ export function GarageView({
   onToggleMutator,
   onChangeTouchMode,
   onToggleReducedMotion,
+  onChangeSteerSensitivity,
+  onToggleCountersteerAssist,
   onChangeSeed,
   onRandomSeed,
   onCopySeedLink,
@@ -154,6 +159,7 @@ export function GarageView({
 }: GarageViewProps) {
   const { locale, intlLocale, messages, setLocale, fmt } = useI18n();
   const [importDraft, setImportDraft] = useState('');
+  const [selectedMode, setSelectedMode] = useState<ExpeditionMode>('campaign');
   const mutators = getFractureMutators(locale);
   const scoreMul = computeScoreMultiplier(activeMutators);
   const achievements = computePilotAchievements(progress, locale);
@@ -390,13 +396,48 @@ export function GarageView({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            <FractureButton variant="secondary" size="lg" onClick={onStartTutorial}>
-              {progress.tutorialCompleted ? messages.garage.repeatTutorial : messages.garage.quickTutorial}
-            </FractureButton>
-            <FractureButton variant="primary" size="lg" onClick={onStartExpedition} className="px-7">
-              {messages.garage.startCampaign}
-            </FractureButton>
+          <div className="flex flex-col items-end gap-3">
+            <div className="flex flex-wrap items-center justify-end gap-1.5" role="group" aria-label={messages.garage.modeHeading}>
+              {([
+                ['campaign', messages.garage.modeCampaign],
+                ['endless', messages.garage.modeEndless],
+                ['time_trial', messages.garage.modeTimeTrial],
+                ['drift_challenge', messages.garage.modeDriftChallenge],
+                ['slalom', messages.garage.modeSlalom],
+              ] as const).map(([modeId, modeLabel]) => {
+                const active = selectedMode === modeId;
+                return (
+                  <button
+                    key={modeId}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setSelectedMode(modeId)}
+                    className={`px-3 py-1.5 border text-xs font-mono-tabular transition-colors cursor-pointer fracture-focus ${
+                      active
+                        ? 'border-[#FF633D] bg-[#FF633D]/15 text-[#FF633D] font-bold'
+                        : 'border-[#2E323C] text-[#9296A1] hover:text-[#F4F3EF] hover:border-[#454A58]'
+                    }`}
+                  >
+                    {modeLabel}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <FractureButton variant="secondary" size="lg" onClick={onStartTutorial}>
+                {progress.tutorialCompleted ? messages.garage.repeatTutorial : messages.garage.quickTutorial}
+              </FractureButton>
+              <FractureButton
+                variant="primary"
+                size="lg"
+                onClick={() => onStartExpedition(selectedMode)}
+                className="px-7"
+              >
+                {selectedMode === 'campaign'
+                  ? messages.garage.startCampaign
+                  : messages.garage.launchSelectedMode}
+              </FractureButton>
+            </div>
           </div>
         </section>
 
@@ -447,7 +488,7 @@ export function GarageView({
               {savedReplays.map((rep) => {
                 const isGhost = activeGhostId === rep.id;
                 const verified = rep.divergenceTick === -1;
-                const isLegacy = (rep.version ?? 1) < 5;
+                const isLegacy = (rep.version ?? 1) < 8;
                 return (
                   <div
                     key={rep.id}
@@ -672,6 +713,59 @@ export function GarageView({
                 }`}
               >
                 {progress.reducedMotion ? messages.common.enabled : messages.common.disabled}
+              </button>
+            </div>
+
+            <div className="py-5 md:pr-6 flex items-start justify-between gap-4 border-t border-[#2E323C]">
+              <div className="space-y-1">
+                <div className="text-sm font-semibold text-[#F4F3EF]">
+                  {messages.garage.steerSensitivityTitle}
+                </div>
+                <p className="text-xs text-[#9296A1]">
+                  {messages.garage.steerSensitivityDesc}
+                </p>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                {[0.8, 1.0, 1.2, 1.4].map((val) => {
+                  const active = Math.abs((progress.steerSensitivity ?? 1.0) - val) < 0.05;
+                  return (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => onChangeSteerSensitivity(val)}
+                      className={`px-2.5 py-1.5 border text-xs font-mono-tabular transition-colors cursor-pointer fracture-focus ${
+                        active
+                          ? 'border-[#F59E0B] bg-[#F59E0B]/15 text-[#F59E0B] font-bold'
+                          : 'border-[#2E323C] text-[#9296A1] hover:text-[#F4F3EF] hover:border-[#454A58]'
+                      }`}
+                    >
+                      {val.toFixed(1)}x
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="py-5 md:pl-6 flex items-start justify-between gap-4 border-t border-[#2E323C]">
+              <div className="space-y-1">
+                <div className="text-sm font-semibold text-[#F4F3EF]">
+                  {messages.garage.countersteerAssistTitle}
+                </div>
+                <p className="text-xs text-[#9296A1]">
+                  {messages.garage.countersteerAssistDesc}
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-pressed={Boolean(progress.touchCountersteerAssist)}
+                onClick={onToggleCountersteerAssist}
+                className={`px-3.5 py-2 border text-xs font-mono-tabular shrink-0 transition-colors cursor-pointer fracture-focus ${
+                  progress.touchCountersteerAssist
+                    ? 'border-[#3DDC97] bg-[#3DDC97]/15 text-[#3DDC97] font-bold'
+                    : 'border-[#2E323C] text-[#9296A1] hover:text-[#F4F3EF] hover:border-[#454A58]'
+                }`}
+              >
+                {progress.touchCountersteerAssist ? messages.common.enabled : messages.common.disabled}
               </button>
             </div>
           </div>

@@ -9,7 +9,13 @@ export type GamePhase =
   | 'REPLAY'
   | 'VICTORY'
   | 'GAME_OVER';
-export type ExpeditionMode = 'campaign' | 'endless' | 'tutorial';
+export type ExpeditionMode =
+  | 'campaign'
+  | 'endless'
+  | 'tutorial'
+  | 'time_trial'
+  | 'drift_challenge'
+  | 'slalom';
 export type AppView = 'play' | 'garage' | 'contracts' | 'guide';
 export type BossKind = 'dredger_mk3' | 'slag_sovereign' | 'voltaic_guardian';
 
@@ -21,7 +27,52 @@ export type SectorModuleId =
   | 'reactive_armor'
   | 'blast_expander'
   | 'scrap_magnet'
-  | 'rapid_loader';
+  | 'rapid_loader'
+  | 'drifter_core'
+  | 'ramrunner_rig'
+  | 'stormrunner_coil'
+  | 'mobile_gunner';
+
+export type ImpactTier = 'normal' | 'critical' | 'weak_point' | 'kill' | 'chain' | 'boss_phase';
+
+export type SectorEventKind = 'convoy' | 'ambush';
+export type SectorEventPhase = 'warning' | 'active' | 'resolved';
+export type SectorEventOutcome = 'intercepted' | 'escaped' | 'cleared' | 'expired';
+
+export interface SectorEventState {
+  kind: SectorEventKind;
+  phase: SectorEventPhase;
+  timer: number;
+  maxTimer: number;
+  outcome?: SectorEventOutcome;
+  targetId?: number;
+  waypoints: Array<{ x: number; y: number }>;
+  waypointIndex: number;
+  escortIds: number[];
+}
+
+export interface ChallengeGate {
+  id: number;
+  x: number;
+  y: number;
+  angle: number;
+  width: number;
+  passed: boolean;
+  index: number;
+}
+
+export interface ChallengeState {
+  mode: 'time_trial' | 'drift_challenge' | 'slalom';
+  gates: ChallengeGate[];
+  currentGateIndex: number;
+  timeRemaining: number;
+  targetScore: number;
+  score: number;
+  completed: boolean;
+  bestTimeSec?: number;
+  gatesPassed: number;
+  gatesTotal: number;
+}
 
 export interface RouteChoiceOption {
   id: string;
@@ -118,9 +169,17 @@ export interface TutorialStepState {
 
 export type ChassisId = 'interceptor' | 'siege' | 'harpoon';
 export type WeaponId = 'cannon' | 'rail' | 'mortar' | 'scatter' | 'tesla';
-export type EnemyRole = 'drone' | 'turret' | 'rammer' | 'artillery' | 'miner' | 'shield';
+export type EnemyRole =
+  | 'drone'
+  | 'turret'
+  | 'rammer'
+  | 'artillery'
+  | 'miner'
+  | 'shield'
+  | 'repairer'
+  | 'hunter';
 export type EnemyState = 'idle' | 'telegraph' | 'attack' | 'recover' | 'stun';
-export type EnemyAttackKind = 'dive' | 'bolt' | 'charge' | 'lunge' | 'burst' | 'mine';
+export type EnemyAttackKind = 'dive' | 'bolt' | 'charge' | 'lunge' | 'burst' | 'mine' | 'heal' | 'intercept';
 
 export interface ChassisSpec {
   id: ChassisId;
@@ -363,7 +422,11 @@ export interface FractureObstacle {
   y: number;
   w: number;
   h: number;
-  kind: 'wall' | 'bunker' | 'pillar';
+  kind: 'wall' | 'bunker' | 'pillar' | 'barricade';
+  material?: 'concrete' | 'metal' | 'scrap';
+  hp?: number;
+  maxHp?: number;
+  destroyed?: boolean;
 }
 
 export interface FractureBarrel {
@@ -436,6 +499,16 @@ export interface FractureEnemy {
   lockOn?: boolean;
   /** Indica si posee ficha activa del coordinador de escuadrón */
   hasAttackToken?: boolean;
+  /** ID de aliado actualmente curado por el enemigo repairer */
+  healTargetId?: number;
+  /** Punto de intercepción predicho por el enemigo hunter */
+  interceptX?: number;
+  interceptY?: number;
+  /** Marca cuando un enemigo sale despedido por embestida del jugador para cadenas */
+  launchedByRam?: number;
+  launchedCauseId?: number;
+  /** Marca si es el transporte de un evento de convoy */
+  isConvoyTarget?: boolean;
 }
 
 export interface FractureProjectile {
@@ -506,6 +579,7 @@ export interface FractureHudSnapshot {
   isTurbo: boolean;
   driftBonusActive?: boolean;
   driftGrazes?: number;
+  nearMisses?: number;
   slipDeg: number;
   scrap: number;
   score: number;
@@ -554,6 +628,23 @@ export interface FractureHudSnapshot {
   replaySpeed: 1 | 2;
   replayLabel: string;
   ghostActive: boolean;
+  sectorEvent?: {
+    kind: SectorEventKind;
+    phase: SectorEventPhase;
+    timer: number;
+    maxTimer: number;
+    outcome?: SectorEventOutcome;
+  } | null;
+  challenge?: {
+    mode: 'time_trial' | 'drift_challenge' | 'slalom';
+    currentGateIndex: number;
+    gatesPassed: number;
+    gatesTotal: number;
+    timeRemaining: number;
+    score: number;
+    targetScore: number;
+    completed: boolean;
+  } | null;
 }
 
 export interface GhostSample {
@@ -588,7 +679,7 @@ export type HitStopRequestOutcome = 'accepted' | 'rejected-by-policy' | 'system-
 
 export interface SavedReplayEntry {
   id: string;
-  version?: 1 | 2 | 3 | 4 | 5;
+  version?: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
   createdAt: string;
   seed: string;
   chassisId: ChassisId;
@@ -648,6 +739,8 @@ export interface FractureStoredProgress {
   touchMode: TouchControlsMode;
   reducedMotion: boolean;
   locale?: FractureLocale;
+  steerSensitivity?: number;
+  touchCountersteerAssist?: boolean;
 }
 
 export type FractureEventName =
@@ -660,6 +753,20 @@ export type FractureEventName =
   | 'mineDeployed'
   | 'shieldDeflect'
   | 'driftGraze'
+  | 'driftExit'
+  | 'nearMiss'
+  | 'maneuver'
+  | 'surfaceChange'
+  | 'collisionImpact'
+  | 'barricadeDamaged'
+  | 'barricadeDestroyed'
+  | 'tractionRecovered'
+  | 'impactSeverity'
+  | 'chainReaction'
+  | 'sectorEventStarted'
+  | 'sectorEventResolved'
+  | 'challengeGatePassed'
+  | 'challengeCompleted'
   | 'pickupCollected'
   | 'driftStart'
   | 'turboStart'
@@ -684,4 +791,24 @@ export interface FractureEventPayload {
   kind?: 'scrap' | 'repair' | 'turbo';
   intensity?: number;
   wave?: number;
+  quality?: 'none' | 'poor' | 'stable' | 'excellent';
+  maneuver?:
+    | 'handbrake_turn'
+    | 'power_slide'
+    | 'j_turn'
+    | 'countersteer'
+    | 'slalom'
+    | 'drift_cancel';
+  surface?: 'asphalt' | 'sand' | 'oil' | 'slag' | 'brine' | 'scrap' | 'coolant';
+  material?: 'concrete' | 'metal' | 'scrap';
+  severity?: number;
+  tangential?: boolean;
+  flowChain?: number;
+  impactTier?: ImpactTier;
+  causeId?: number;
+  chainDepth?: number;
+  sectorEventKind?: SectorEventKind;
+  sectorEventOutcome?: SectorEventOutcome;
+  gateIndex?: number;
+  challengeMode?: 'time_trial' | 'drift_challenge' | 'slalom';
 }

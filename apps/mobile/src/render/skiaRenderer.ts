@@ -19,9 +19,10 @@ import {
   SUN_DIR_X,
   SUN_DIR_Y,
   buildTrailRibbonGeometry,
-  computeAdaptiveViewScale,
+  computeEffectiveViewScale,
   createVoronoiCrater,
   createVoronoiShards,
+  generateSurfaceZones,
   getBiomeById,
   getBossSides,
   getChassisSilhouettePoints,
@@ -389,46 +390,45 @@ export class FractureSkiaRenderer {
       canvas.drawPath(Skia.Path.Polygon(pts, false), crackPaint);
     }
 
-    // Charcos deterministas (aceite / refrigerante / escoria / salmuera)
+    // Superficies deterministas compartidas 1:1 con la física (charcos + arena/chatarra suelta)
     this.cachedPuddles = [];
-    const primaryKind: BakedPuddle['kind'] = biome.primaryPuddleKind;
-    for (let i = 0; i < 5; i++) {
-      const px = 180 + rand() * (ARENA_WIDTH - 360);
-      const py = 160 + rand() * (ARENA_HEIGHT - 320);
-      if (sim.obstacles.some((o) => px > o.x - 70 && px < o.x + o.w + 70 && py > o.y - 70 && py < o.y + o.h + 70)) {
-        continue;
-      }
-      const rx = 44 + rand() * 34;
-      const ry = 28 + rand() * 20;
-      const rot = rand() * Math.PI;
-      const kind: BakedPuddle['kind'] = i % 3 === 0 ? 'coolant' : primaryKind;
-      const points: SkPoint[] = [];
-      for (let k = 0; k < 12; k++) {
-        const a = (Math.PI * 2 * k) / 12;
-        const wobble = 0.8 + rand() * 0.34;
-        points.push({ x: Math.cos(a) * rx * wobble, y: Math.sin(a) * ry * wobble });
-      }
-      this.cachedPuddles.push({ x: px, y: py, rx, ry, rotation: rot, kind, points });
-
+    const surfaceZones =
+      sim.surfaceZones.length > 0
+        ? sim.surfaceZones
+        : generateSurfaceZones(sim.seedString, ARENA_WIDTH, ARENA_HEIGHT, sim.obstacles, biome.id);
+    for (const z of surfaceZones) {
+      if (z.points.length < 3) continue;
+      const points: SkPoint[] = z.points.map((pt) => ({ x: pt.x, y: pt.y }));
       canvas.save();
-      canvas.translate(px, py);
-      canvas.rotate(rot * RAD_TO_DEG, 0, 0);
+      canvas.translate(z.x, z.y);
+      canvas.rotate(z.rotation * RAD_TO_DEG, 0, 0);
       const path = Skia.Path.Polygon(points, true);
-      const colTop = kind === 'coolant' ? 'rgba(18, 52, 62, 0.85)' : biome.primaryPuddleColor[0];
-      const colBot = kind === 'coolant' ? 'rgba(12, 24, 30, 0.92)' : biome.primaryPuddleColor[2];
-      canvas.drawPath(
-        path,
-        this.setLinearFill({ x: -rx, y: -ry }, { x: rx, y: ry }, [colTop, colBot]),
-      );
-      canvas.drawPath(
-        path,
-        this.setStroke(kind === 'coolant' ? 'rgba(103, 232, 249, 0.34)' : biome.primaryPuddleRim, 1.6),
-      );
+      if (z.isPuddle) {
+        const puddleKind = z.kind as BakedPuddle['kind'];
+        this.cachedPuddles.push({ x: z.x, y: z.y, rx: z.rx, ry: z.ry, rotation: z.rotation, kind: puddleKind, points });
+        const colTop = puddleKind === 'coolant' ? 'rgba(18, 52, 62, 0.85)' : biome.primaryPuddleColor[0];
+        const colBot = puddleKind === 'coolant' ? 'rgba(12, 24, 30, 0.92)' : biome.primaryPuddleColor[2];
+        canvas.drawPath(
+          path,
+          this.setLinearFill({ x: -z.rx, y: -z.ry }, { x: z.rx, y: z.ry }, [colTop, colBot]),
+        );
+        canvas.drawPath(
+          path,
+          this.setStroke(puddleKind === 'coolant' ? 'rgba(103, 232, 249, 0.34)' : biome.primaryPuddleRim, 1.6),
+        );
+      } else if (z.kind === 'sand') {
+        canvas.drawPath(path, this.setFill('rgba(182, 162, 130, 0.34)'));
+        canvas.drawPath(path, this.setStroke('rgba(214, 192, 152, 0.28)', 2));
+      } else if (z.kind === 'scrap') {
+        canvas.drawPath(path, this.setFill('rgba(58, 52, 46, 0.38)'));
+        canvas.drawPath(path, this.setStroke('rgba(148, 136, 122, 0.3)', 1.8));
+      }
       canvas.restore();
     }
 
     // Sombras direccionales + AO estático de los obstáculos
     for (const ob of sim.obstacles) {
+      if (ob.kind === 'barricade') continue;
       const shPts: SkPoint[] = [
         { x: ob.x + SUN_DIR_X * 16, y: ob.y + SUN_DIR_Y * 16 },
         { x: ob.x + ob.w + SUN_DIR_X * 16, y: ob.y + SUN_DIR_Y * 16 },
@@ -1061,7 +1061,7 @@ export class FractureSkiaRenderer {
 
     canvas.drawRect(Skia.XYWHRect(0, 0, width, height), this.setFill(FRACTURE_PALETTE.chromeBg));
 
-    const viewScale = computeAdaptiveViewScale(width, height);
+    const viewScale = computeEffectiveViewScale(width, height, sim.camera.zoom ?? 1);
     canvas.save();
     canvas.translate(width / 2, height / 2);
     canvas.scale(viewScale, viewScale);
@@ -1178,8 +1178,50 @@ export class FractureSkiaRenderer {
       );
     }
 
-    // 8. Rebote de luz ámbar en búnkeres cercanos a explosiones
+    // 8. Barricadas destructibles dinámicas + rebote de luz ámbar en obstáculos
     for (const ob of sim.obstacles) {
+      if (ob.kind === 'barricade') {
+        if (ob.destroyed) {
+          canvas.drawRect(
+            Skia.XYWHRect(ob.x + 2, ob.y + 2, Math.max(0, ob.w - 4), Math.max(0, ob.h - 4)),
+            this.setFill('rgba(38, 32, 26, 0.42)'),
+          );
+          canvas.drawRect(
+            Skia.XYWHRect(ob.x + 3, ob.y + 3, Math.max(0, ob.w - 6), Math.max(0, ob.h - 6)),
+            this.setStroke('rgba(180, 128, 72, 0.34)', 1.5),
+          );
+          continue;
+        }
+        const hpRatio = clamp((ob.hp ?? 45) / Math.max(1, ob.maxHp ?? 45), 0, 1);
+        const damaged = hpRatio <= 0.55;
+        canvas.drawRect(
+          Skia.XYWHRect(ob.x + 6, ob.y + 7, ob.w, ob.h),
+          this.setFill('rgba(14, 12, 10, 0.36)'),
+        );
+        canvas.drawRect(
+          Skia.XYWHRect(ob.x, ob.y, ob.w, ob.h),
+          this.setFill(damaged ? '#3A312A' : '#4C433A'),
+        );
+        canvas.drawRect(
+          Skia.XYWHRect(ob.x + 3, ob.y + 3, Math.max(0, ob.w - 6), Math.max(0, ob.h - 6)),
+          this.setFill(damaged ? '#5A4A3D' : '#6A5B4C'),
+        );
+        if (damaged) {
+          canvas.drawLine(
+            ob.x + ob.w * 0.2,
+            ob.y + ob.h * 0.18,
+            ob.x + ob.w * 0.78,
+            ob.y + ob.h * 0.8,
+            this.setStroke(FRACTURE_PALETTE.amberHot, 1.6, 0.82),
+          );
+        }
+        canvas.drawRect(
+          Skia.XYWHRect(ob.x, ob.y, ob.w, ob.h),
+          this.setStroke(damaged ? FRACTURE_PALETTE.amberHot : '#26201A', 2),
+        );
+        continue;
+      }
+      if (ob.destroyed) continue;
       const bounce = this.getBlastLightBounce(sim, ob.x + ob.w / 2, ob.y + ob.h / 2);
       if (bounce > 0.05) {
         canvas.drawRect(
@@ -1189,7 +1231,9 @@ export class FractureSkiaRenderer {
       }
     }
 
-    // 9. Telegrafiados tácticos avanzados (incluye contorno pulsante por silueta)
+    // 9. Telegrafiados tácticos avanzados, puertas de desafío y eventos de sector
+    this.drawChallengeGates(canvas, sim);
+    this.drawSectorEventOverlay(canvas, sim);
     this.drawEnemyTelegraphs(canvas, sim);
 
     // 10. Ondas de explosión
@@ -1215,7 +1259,7 @@ export class FractureSkiaRenderer {
     // 11. Fragmentos balísticos Voronoi
     this.drawVoronoiShards(canvas, sim);
 
-    // 12. Enemigos detallados (6 roles)
+    // 12. Enemigos detallados (8 roles)
     const waveTier = Math.min(3, Math.floor((sim.wave - 1) / 2));
     for (const e of sim.enemies) {
       this.drawSingleEnemy(canvas, sim, e, waveTier);
@@ -1744,6 +1788,99 @@ export class FractureSkiaRenderer {
           );
         }
         canvas.restore();
+      } else if (e.role === 'hunter' && e.interceptX !== undefined && e.interceptY !== undefined) {
+        canvas.drawLine(
+          e.x,
+          e.y,
+          e.interceptX,
+          e.interceptY,
+          this.setDashedStroke('#FF633D', 2.2, [8, 6], 0),
+        );
+        this.stroke.setPathEffect(null);
+        canvas.drawCircle(e.interceptX, e.interceptY, 14 + (1 - progress) * 14, this.setStroke('#FF633D', 2.2));
+        canvas.drawLine(e.interceptX - 18, e.interceptY, e.interceptX + 18, e.interceptY, this.setStroke('#FF633D', 2));
+        canvas.drawLine(e.interceptX, e.interceptY - 18, e.interceptX, e.interceptY + 18, this.setStroke('#FF633D', 2));
+      } else if (e.role === 'repairer' && e.healTargetId) {
+        const target = sim.enemies.find((cand) => cand.id === e.healTargetId);
+        if (target) {
+          canvas.drawLine(
+            e.x,
+            e.y,
+            target.x,
+            target.y,
+            this.setDashedStroke('#3DDC97', 2.4, [6, 5], 0),
+          );
+          this.stroke.setPathEffect(null);
+        }
+      }
+    }
+
+    // Enlace activo de curación del repairer (visible incluso en estado 'attack')
+    for (const e of sim.enemies) {
+      if (e.role !== 'repairer' || e.state !== 'attack' || !e.healTargetId) continue;
+      const target = sim.enemies.find((cand) => cand.id === e.healTargetId);
+      if (!target) continue;
+      canvas.drawLine(
+        e.x,
+        e.y,
+        target.x,
+        target.y,
+        this.setDashedStroke('#6EE7B7', 3.2, [8, 4], 0),
+      );
+      this.stroke.setPathEffect(null);
+      canvas.drawRect(Skia.XYWHRect(target.x - 6, target.y - target.radius - 12, 12, 3), this.setFill('#6EE7B7'));
+      canvas.drawRect(Skia.XYWHRect(target.x - 1.5, target.y - target.radius - 16.5, 3, 12), this.setFill('#6EE7B7'));
+    }
+  }
+
+  private drawChallengeGates(canvas: SkCanvas, sim: FractureSimulation): void {
+    const ch = sim.challenge;
+    if (!ch || ch.gates.length === 0) return;
+    for (const gate of ch.gates) {
+      const isCurrent = gate.index === ch.currentGateIndex && !gate.passed;
+      const isNext = gate.index === ch.currentGateIndex + 1 && !gate.passed;
+      const half = gate.width * 0.5;
+      canvas.save();
+      canvas.translate(gate.x, gate.y);
+      canvas.rotate(gate.angle * RAD_TO_DEG, 0, 0);
+      const col = gate.passed
+        ? FRACTURE_PALETTE.repair
+        : isCurrent
+          ? FRACTURE_PALETTE.cyanCore
+          : isNext
+            ? FRACTURE_PALETTE.amberHot
+            : FRACTURE_PALETTE.amber;
+      const alpha = gate.passed
+        ? 0.22
+        : isCurrent
+          ? sim.reducedMotion
+            ? 1
+            : 0.78 + Math.sin(sim.tickCount * 0.24) * 0.22
+          : isNext
+            ? 0.55
+            : 0.26;
+      const width = gate.passed ? 3 : isCurrent ? 6 : isNext ? 3.5 : 2;
+      canvas.drawLine(0, -half, 0, half, this.setStroke(col, width, alpha));
+      const postCol = isCurrent ? FRACTURE_PALETTE.cyanCore : FRACTURE_PALETTE.amberHot;
+      const postR = isCurrent ? 7 : 5;
+      canvas.drawCircle(0, -half, postR, this.setFill(postCol, alpha));
+      canvas.drawCircle(0, half, postR, this.setFill(postCol, alpha));
+      canvas.restore();
+    }
+  }
+
+  private drawSectorEventOverlay(canvas: SkCanvas, sim: FractureSimulation): void {
+    const ev = sim.sectorEvent;
+    if (!ev || ev.phase === 'resolved') return;
+    if (ev.kind === 'convoy' && ev.waypoints.length >= 2) {
+      const path = Skia.Path.Polygon(ev.waypoints, false);
+      canvas.drawPath(path, this.setDashedStroke(FRACTURE_PALETTE.amberHot, 2.5, [12, 10], 0.38));
+      this.stroke.setPathEffect(null);
+      if (ev.targetId) {
+        const target = sim.enemies.find((en) => en.id === ev.targetId);
+        if (target) {
+          canvas.drawCircle(target.x, target.y, target.radius + 11, this.setStroke(FRACTURE_PALETTE.amberHot, 2.4, 0.85));
+        }
       }
     }
   }
@@ -2300,6 +2437,50 @@ export class FractureSkiaRenderer {
           this.setRadialFill({ x: ix, y: iy }, igR, [FRACTURE_PALETTE.pureWhite, FRACTURE_PALETTE.cyan, 'rgba(34, 211, 238, 0)'], [0, 0.45, 1], waveAlpha),
         );
       }
+    } else if (e.role === 'repairer') {
+      const healing = e.state === 'attack' || e.state === 'telegraph';
+      const body = Skia.Path.Polygon(getEnemySilhouettePoints('repairer', r), true);
+      canvas.drawPath(
+        body,
+        this.setLinearFill({ x: -r * 0.5, y: -r }, { x: r * 0.6, y: r }, hullColors('#2D594B', '#1B3A31', '#0E1F1A'), [0, 0.52, 1]),
+      );
+      canvas.drawPath(body, this.setStroke(strokeColor, 2.2));
+      if (e.hitFlash <= 0) {
+        const crossCol = healing ? '#6EE7B7' : '#3DDC97';
+        canvas.drawRect(Skia.XYWHRect(-r * 0.42, -2.5, r * 0.84, 5), this.setFill(crossCol));
+        canvas.drawRect(Skia.XYWHRect(-2.5, -r * 0.42, 5, r * 0.84), this.setFill(crossCol));
+        if (healing) {
+          const pulse = sim.reducedMotion ? 0.8 : 0.65 + Math.sin(sim.tickCount * 0.35 + e.id) * 0.3;
+          canvas.drawCircle(0, 0, r + 5, this.setStroke('#6EE7B7', 1.8, pulse));
+        }
+      }
+    } else if (e.role === 'hunter') {
+      const lunging = e.state === 'attack';
+      const telegraph = e.state === 'telegraph';
+      const plumeLen = lunging ? 18 : telegraph ? 10 : 6;
+      const plume = Skia.Path.Polygon(
+        [
+          { x: -r * 0.9, y: -4 },
+          { x: -r * 0.9 - plumeLen, y: 0 },
+          { x: -r * 0.9, y: 4 },
+        ],
+        true,
+      );
+      canvas.drawPath(plume, this.setFill(telegraph || lunging ? '#FF633D' : FRACTURE_PALETTE.amberHot));
+      const topTone = waveTier >= 3 ? '#5E3843' : '#452831';
+      const body = Skia.Path.Polygon(getEnemySilhouettePoints('hunter', r), true);
+      canvas.drawPath(
+        body,
+        this.setLinearFill({ x: -r * 0.5, y: -r }, { x: r * 0.6, y: r }, hullColors(topTone, '#2A191F', '#140C0F'), [0, 0.52, 1]),
+      );
+      canvas.drawPath(body, this.setStroke(strokeColor, 2.2));
+      if (e.hitFlash <= 0) {
+        const stripeCol = telegraph || lunging ? '#FF633D' : FRACTURE_PALETTE.amberHot;
+        canvas.drawLine(r * 1.25, -r * 0.22, r * 0.56, -r * 0.92, this.setStroke(stripeCol, 2));
+        canvas.drawLine(r * 1.25, r * 0.22, r * 0.56, r * 0.92, this.setStroke(stripeCol, 2));
+        const pulse = sim.reducedMotion ? 1 : 0.78 + Math.sin(sim.tickCount * 0.4 + e.id) * 0.22;
+        canvas.drawCircle(r * 0.32, 0, 3.6, this.setFill(telegraph || lunging ? '#FFFFFF' : '#FF633D', pulse));
+      }
     } else {
       // Artillery
       const charging = e.state === 'telegraph';
@@ -2693,6 +2874,50 @@ export class FractureSkiaRenderer {
             ? FRACTURE_PALETTE.hullHarpoon
             : FRACTURE_PALETTE.hullInterceptor;
 
+    // Señal diegética discreta de calidad de derrape (sin añadir ruido al HUD)
+    if (sim.driftQuality === 'stable' || sim.driftQuality === 'excellent') {
+      const isExc = sim.driftQuality === 'excellent';
+      const spread = isExc ? 1.15 : 0.82;
+      const pts = sampleArcPoints(p.x, p.y, p.radius + 9, p.angle + Math.PI - spread, p.angle + Math.PI + spread, 12);
+      if (pts.length > 1) {
+        const pulse = sim.reducedMotion ? 1 : 0.85 + Math.sin(sim.tickCount * 0.25) * 0.15;
+        canvas.drawPath(
+          Skia.Path.Polygon(pts, false),
+          this.setStroke(
+            isExc ? FRACTURE_PALETTE.cyanCore : FRACTURE_PALETTE.amberHot,
+            isExc ? 2.6 : 1.9,
+            (isExc ? 0.65 : 0.42) * pulse,
+          ),
+        );
+      }
+    }
+
+    // Arcos breves direccionales de Near Miss (rama estática si reducedMotion === true)
+    if (sim.nearMissArcs.length > 0) {
+      for (const arc of sim.nearMissArcs) {
+        const lifeRatio = clamp(arc.life / Math.max(0.01, arc.maxLife), 0, 1);
+        const expand = sim.reducedMotion ? 0 : (1 - lifeRatio) * 14;
+        const pts = sampleArcPoints(
+          p.x,
+          p.y,
+          p.radius + 14 + expand,
+          arc.angle - 0.55,
+          arc.angle + 0.55,
+          10,
+        );
+        if (pts.length > 1) {
+          canvas.drawPath(
+            Skia.Path.Polygon(pts, false),
+            this.setStroke(
+              FRACTURE_PALETTE.cyanCore,
+              2.6 * (sim.reducedMotion ? 1 : 0.6 + lifeRatio * 0.6),
+              (sim.reducedMotion ? 0.72 : 0.9) * lifeRatio,
+            ),
+          );
+        }
+      }
+    }
+
     this.drawDynamicShadowAndAO(canvas, p.x, p.y, p.radius * 1.08, 12, p.vx, p.vy, p.isDrifting);
 
     const chassisPts = getChassisSilhouettePoints(p.chassis.id, p.radius);
@@ -2971,7 +3196,7 @@ export class FractureSkiaRenderer {
       canvas.save();
       canvas.translate(ix, iy);
       canvas.rotate(ang * RAD_TO_DEG, 0, 0);
-      const col = e.role === 'shield' ? FRACTURE_PALETTE.cyan : FRACTURE_PALETTE.amber;
+      const col = e.role === 'shield' ? FRACTURE_PALETTE.cyan : e.role === 'repairer' ? '#3DDC97' : e.role === 'hunter' ? '#FF633D' : FRACTURE_PALETTE.amber;
       if (e.role === 'turret') {
         canvas.drawRect(Skia.XYWHRect(-5, -5, 10, 10), this.setFill(col));
         canvas.drawRect(Skia.XYWHRect(-5, -5, 10, 10), this.setStroke(FRACTURE_PALETTE.inkDark, 1.4));
@@ -2987,6 +3212,14 @@ export class FractureSkiaRenderer {
         canvas.drawPath(hex, this.setStroke(FRACTURE_PALETTE.inkDark, 1.4));
       } else if (e.role === 'shield') {
         this.drawArcStroke(canvas, 0, 0, 6.5, -0.95, 0.95, FRACTURE_PALETTE.cyanCore, 2.6, 1, 8);
+      } else if (e.role === 'repairer') {
+        canvas.drawRect(Skia.XYWHRect(-5, -1.8, 10, 3.6), this.setFill('#3DDC97'));
+        canvas.drawRect(Skia.XYWHRect(-1.8, -5, 3.6, 10), this.setFill('#3DDC97'));
+      } else if (e.role === 'hunter') {
+        canvas.drawPath(
+          Skia.Path.Polygon([{ x: 9, y: 0 }, { x: -3, y: -6.5 }, { x: -7, y: 0 }, { x: -3, y: 6.5 }], true),
+          this.setFill('#FF633D'),
+        );
       } else {
         canvas.drawPath(
           Skia.Path.Polygon([{ x: 8, y: 0 }, { x: -5, y: -4.5 }, { x: -3, y: 0 }, { x: -5, y: 4.5 }], true),

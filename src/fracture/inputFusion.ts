@@ -97,9 +97,40 @@ export function clampStickVector(dx: number, dy: number, maxLen: number): Clampe
 }
 
 /**
+ * Ajusta la sensibilidad de dirección táctil y opcionalmente aplica una
+ * asistencia suave de contra-dirección ANTES de la cuantización del replay,
+ * garantizando que FractureSimulation permanezca 100% determinista.
+ */
+export function applyPreQuantizationSteerErgonomics(
+  rawSteer: number,
+  options?: {
+    steerSensitivity?: number;
+    moveDeadzone?: number;
+    countersteerAssist?: boolean;
+    isDrifting?: boolean;
+    slipAngle?: number;
+  },
+): number {
+  const sensitivity = Math.max(0.7, Math.min(1.4, options?.steerSensitivity ?? 1.0));
+  const deadzone = options?.moveDeadzone ?? DEFAULT_STICK_DEADZONE;
+  const scaled = rawSteer * sensitivity;
+  if (Math.abs(scaled) > deadzone) {
+    return Math.sign(scaled);
+  }
+  if (
+    options?.countersteerAssist &&
+    options.isDrifting &&
+    Math.abs(options.slipAngle ?? 0) > 0.42
+  ) {
+    return Math.sign(options.slipAngle ?? 0);
+  }
+  return 0;
+}
+
+/**
  * Fusiona entradas de teclado/ratón y controles táctiles en un FractureInput
  * cuantizado (enteros en ejes discretos y aim redondeado) para garantizar
- * determinismo idéntico en replays v3 entre Web y Android.
+ * determinismo idéntico en replays v7 entre Web y Android.
  */
 export function fuseControlInput(
   out: FractureInput,
@@ -112,6 +143,10 @@ export function fuseControlInput(
     moveDeadzone?: number;
     aimDeadzone?: number;
     aimProjection?: number;
+    steerSensitivity?: number;
+    countersteerAssist?: boolean;
+    isDrifting?: boolean;
+    slipAngle?: number;
   },
 ): FractureInput {
   const moveDeadzone = params.moveDeadzone ?? DEFAULT_STICK_DEADZONE;
@@ -124,7 +159,13 @@ export function fuseControlInput(
     ? (Math.abs(touch.throttle) > moveDeadzone ? Math.sign(touch.throttle) : 0)
     : (kb?.throttle ?? 0);
   const steer = touch.activeMove
-    ? (Math.abs(touch.steer) > moveDeadzone ? Math.sign(touch.steer) : 0)
+    ? applyPreQuantizationSteerErgonomics(touch.steer, {
+        steerSensitivity: params.steerSensitivity,
+        moveDeadzone,
+        countersteerAssist: params.countersteerAssist,
+        isDrifting: params.isDrifting,
+        slipAngle: params.slipAngle,
+      })
     : (kb?.steer ?? 0);
 
   let aimWorldX = params.pointerAim?.worldX ?? params.playerX + aimProjection;

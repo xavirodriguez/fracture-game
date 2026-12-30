@@ -17,6 +17,30 @@ import {
   requestHitStop,
 } from '@arcadekernel/gameplay-kit';
 import { getBiomeForSector, type BiomeId } from './biomes';
+import { computeTargetCameraZoom } from './cameraMath';
+import {
+  FLOW_CONSTANTS,
+  blendSurfaceProfileInPlace,
+  classifyDriftQuality,
+  closestDistSegmentToSegment,
+  computeNonlinearSteerScale,
+  createNeutralSurfaceProfile,
+  distPointToRect,
+  generateSurfaceZones,
+  getChassisDrivingProfile,
+  getEnemyCollisionMass,
+  getObstacleMaterialProfile,
+  resolveMaterialCollisionVelocity,
+  sampleSurfaceAt,
+  type DriftQuality,
+  type DriftStage,
+  type FlowCategory,
+  type ManeuverKind,
+  type ObstacleMaterial,
+  type SurfaceKind,
+  type SurfaceProfile,
+  type SurfaceZone,
+} from './driving';
 import {
   DEFAULT_SHIELD_ARC,
   getShieldHalfArc,
@@ -40,6 +64,8 @@ import {
   CAMPAIGN_FINAL_SECTOR,
   type BossKind,
   type BossWeakNode,
+  type ChallengeGate,
+  type ChallengeState,
   type ChassisId,
   type ChassisSpec,
   type EnemyRole,
@@ -61,8 +87,10 @@ import {
   type GamePhase,
   type GhostSample,
   type HitStopRequestOutcome,
+  type ImpactTier,
   type LightningArcFX,
   type RouteChoiceOption,
+  type SectorEventState,
   type SectorModuleId,
   type TutorialStepState,
   type WeaponId,
@@ -91,7 +119,7 @@ function hashCanonicalString64(input: string): string {
 }
 
 export interface FractureDomainSnapshot {
-  version: 5;
+  version: 8;
   simulationTick: number;
   seed: number;
   gameplayRngState: [number, number, number, number];
@@ -113,6 +141,15 @@ export interface FractureDomainSnapshot {
   scatterCycle: number;
   driftBonusActive: boolean;
   driftGrazes: number;
+  nearMisses: number;
+  currentSurface: SurfaceKind;
+  driftStage: DriftStage;
+  driftQuality: DriftQuality;
+  driftQualityScore: number;
+  driftGripBlend: number;
+  flowStreak: number;
+  flowWindowTimer: number;
+  maneuverTotal: number;
   nextEntityId: number;
   activeMutators: string[];
   activeModules: SectorModuleId[];
@@ -135,7 +172,7 @@ export interface FractureDomainSnapshot {
     isTurbo: boolean;
     slipAngle: number;
   };
-  obstacles: Array<[number, number, number, number, number, string]>;
+  obstacles: Array<[number, number, number, number, number, string, string, number, number]>;
   barrels: Array<[number, number, number, number, number, number]>;
   enemies: Array<
     [
@@ -190,6 +227,23 @@ export interface FractureDomainSnapshot {
     dashTargetY: number;
     weakNodes: Array<[number, number, number, number, number]>;
   };
+  sectorEvent: null | {
+    kind: string;
+    phase: string;
+    timer: number;
+    outcome: string;
+    waypointIndex: number;
+    targetId: number;
+  };
+  challenge: null | {
+    mode: string;
+    currentGateIndex: number;
+    gatesPassed: number;
+    gatesTotal: number;
+    timeRemaining: number;
+    score: number;
+    completed: boolean;
+  };
 }
 
 interface ModuleDefinition {
@@ -198,6 +252,8 @@ interface ModuleDefinition {
   effect: string;
 }
 
+const MAX_CHAIN_DEPTH = 4;
+
 const MODULE_CATALOG: ModuleDefinition[] = [
   { id: 'overdrive_turbo', name: 'Turbo sobrecargado', effect: '+12% potencia y +40% recarga de turbo' },
   { id: 'pierce_rounds', name: 'Munición perforante', effect: '+1 perforación por disparo' },
@@ -205,6 +261,10 @@ const MODULE_CATALOG: ModuleDefinition[] = [
   { id: 'blast_expander', name: 'Carga expansiva', effect: '+28% radio en mortero y barriles' },
   { id: 'scrap_magnet', name: 'Imán industrial', effect: '+60% alcance magnético y +50% chatarra' },
   { id: 'rapid_loader', name: 'Cargador rápido', effect: '+22% cadencia de disparo' },
+  { id: 'drifter_core', name: 'Núcleo de derrape', effect: '+28% turbo y +15% impulso al derrapar | -12% agarre base' },
+  { id: 'ramrunner_rig', name: 'Ariete de impacto', effect: '+45% daño de embestida y +35% a barricadas | -12% cadencia' },
+  { id: 'stormrunner_coil', name: 'Bobina de tormenta', effect: 'Explosiones y cadenas crean zona eléctrica | -10% casco máx.' },
+  { id: 'mobile_gunner', name: 'Artillero móvil', effect: '+25% cadencia en movimiento | -15% daño parado' },
 ];
 
 const RISK_ROUTES = [
@@ -302,6 +362,7 @@ export interface FractureCameraState {
   x: number;
   y: number;
   shake: number;
+  zoom?: number;
 }
 
 export type FractureDiagnosticHandler = (event: FractureEventPayload, error: unknown) => void;
@@ -349,7 +410,7 @@ export class FractureSimulation {
   public bestWave = 0;
 
   public player: FracturePlayerState;
-  public camera: FractureCameraState = { x: ARENA_WIDTH / 2, y: ARENA_HEIGHT / 2, shake: 0 };
+  public camera: FractureCameraState = { x: ARENA_WIDTH / 2, y: ARENA_HEIGHT / 2, shake: 0, zoom: 1 };
 
   public obstacles: FractureObstacle[] = [];
   public barrels: FractureBarrel[] = [];
@@ -367,9 +428,28 @@ export class FractureSimulation {
   public driftTrailLeft: TrailComponent;
   public driftTrailRight: TrailComponent;
   public turboTrail: TrailComponent;
-  public skidHistory: Array<{ x1: number; y1: number; x2: number; y2: number; alpha: number }> = [];
+  public skidHistory: Array<{
+    x1: number;
+    y1: number;
+    x2: number;
+    y2: number;
+    alpha: number;
+    surface?: SurfaceKind;
+    quality?: DriftQuality;
+  }> = [];
   private prevRearLeft: { x: number; y: number } | null = null;
   private prevRearRight: { x: number; y: number } | null = null;
+  /** Arcos breves de presentación para señales diegéticas de Near Miss (excluidos del hash). */
+  public nearMissArcs: Array<{
+    x: number;
+    y: number;
+    angle: number;
+    life: number;
+    maxLife: number;
+    intensity: number;
+  }> = [];
+  /** Zonas de superficie deterministas compartidas entre física y renderizadores Web/Skia. */
+  public surfaceZones: SurfaceZone[] = [];
 
   public wave = 1;
   public sector = 1;
@@ -418,6 +498,54 @@ export class FractureSimulation {
   private wasTurbo = false;
   public driftBonusActive = false;
   public driftGrazes = 0;
+  public nearMisses = 0;
+  public currentSurface: SurfaceKind = 'asphalt';
+  public surfaceProfile: SurfaceProfile = createNeutralSurfaceProfile();
+  public driftStage: DriftStage = 'none';
+  public driftQuality: DriftQuality = 'none';
+  public driftQualityScore = 0;
+  public driftDuration = 0;
+  public driftCountersteerTime = 0;
+  public driftGripBlend = 0;
+  public isCountersteering = false;
+  public isHeavyBraking = false;
+  private driftPrevSteerSign = 0;
+  private driftSteerReversals = 0;
+  private driftExitTimer = 0;
+  private prevPlayerX = 0;
+  private prevPlayerY = 0;
+  private collidedEnemyIdsThisTick = new Set<number>();
+  private nearMissCooldowns = new Map<string, number>();
+  private lastWallImpactElapsed = -10;
+  private pendingTractionRecovery = false;
+  public maneuverCounts: Record<ManeuverKind, number> = {
+    handbrake_turn: 0,
+    power_slide: 0,
+    j_turn: 0,
+    countersteer: 0,
+    slalom: 0,
+    drift_cancel: 0,
+  };
+  private maneuverCooldowns: Record<ManeuverKind, number> = {
+    handbrake_turn: 0,
+    power_slide: 0,
+    j_turn: 0,
+    countersteer: 0,
+    slalom: 0,
+    drift_cancel: 0,
+  };
+  private slalomLastObsId = -1;
+  private slalomLastSide = 0;
+  private slalomStreak = 0;
+  private slalomTimer = 0;
+  private jTurnTimer = 0;
+  private jTurnStartAngle = 0;
+  public flowStreak = 0;
+  public flowWindowTimer = 0;
+  private flowLastCategory: FlowCategory | null = null;
+  private flowTurboEarnedInWindow = 0;
+  private tickTurboBonusEarned = 0;
+  private wasDriftingPrevAngle = 0;
   private cannonShotCount = 0;
   private scatterCycle = 0;
   private barrelRespawnTimer = 0;
@@ -434,6 +562,19 @@ export class FractureSimulation {
   private tutorialDodgeSawTelegraph = false;
   private tutorialDodgeTimer = 0;
   private tutorialFinished = false;
+
+  // P3: Deduplicación causal de reacciones en cadena (acotada por causeId y MAX_CHAIN_DEPTH)
+  private nextCauseId = 1;
+  private chainCauseRewards = new Map<number, Set<number>>();
+  private playerElectricZoneIds = new Set<number>();
+
+  // P6: Eventos acotados de sector (convoy / emboscada)
+  public sectorEvent: SectorEventState | null = null;
+  private sectorEventTriggeredThisSector = false;
+  private sectorEventDelayTimer = 0;
+
+  // 4.10: Modos de desafío de conducción deterministas (Time Trial / Drift Challenge / Slalom)
+  public challenge: ChallengeState | null = null;
 
   constructor(options: FractureSimulationOptions) {
     this.seedString = options.seed;
@@ -502,7 +643,16 @@ export class FractureSimulation {
 
     this.player = this.createPlayerState(options.chassisId, options.weaponId);
     this.generateSector();
-    this.spawnWave(1);
+    if (this.isChallengeMode()) {
+      this.barrels = [];
+      this.setupChallengeCourse();
+    } else if (this.expeditionMode !== 'tutorial') {
+      this.spawnWave(1);
+    }
+  }
+
+  public isChallengeMode(mode: ExpeditionMode = this.expeditionMode): boolean {
+    return mode === 'time_trial' || mode === 'drift_challenge' || mode === 'slalom';
   }
 
   private createPlayerState(chassisId: ChassisId, weaponId: WeaponId): FracturePlayerState {
@@ -608,6 +758,8 @@ export class FractureSimulation {
     this.floatingTexts = [];
     this.blastRings = [];
     this.skidHistory = [];
+    this.nearMissArcs = [];
+    this.surfaceZones = [];
     this.prevRearLeft = null;
     this.prevRearRight = null;
     clearTrail(this.driftTrailLeft);
@@ -649,6 +801,52 @@ export class FractureSimulation {
     this.wasTurbo = false;
     this.driftBonusActive = false;
     this.driftGrazes = 0;
+    this.nearMisses = 0;
+    this.currentSurface = 'asphalt';
+    this.surfaceProfile = createNeutralSurfaceProfile();
+    this.driftStage = 'none';
+    this.driftQuality = 'none';
+    this.driftQualityScore = 0;
+    this.driftDuration = 0;
+    this.driftCountersteerTime = 0;
+    this.driftGripBlend = 0;
+    this.isCountersteering = false;
+    this.isHeavyBraking = false;
+    this.driftPrevSteerSign = 0;
+    this.driftSteerReversals = 0;
+    this.driftExitTimer = 0;
+    this.prevPlayerX = 0;
+    this.prevPlayerY = 0;
+    this.collidedEnemyIdsThisTick.clear();
+    this.nearMissCooldowns.clear();
+    this.maneuverCounts = {
+      handbrake_turn: 0,
+      power_slide: 0,
+      j_turn: 0,
+      countersteer: 0,
+      slalom: 0,
+      drift_cancel: 0,
+    };
+    this.maneuverCooldowns = {
+      handbrake_turn: 0,
+      power_slide: 0,
+      j_turn: 0,
+      countersteer: 0,
+      slalom: 0,
+      drift_cancel: 0,
+    };
+    this.slalomLastObsId = -1;
+    this.slalomLastSide = 0;
+    this.slalomStreak = 0;
+    this.slalomTimer = 0;
+    this.jTurnTimer = 0;
+    this.jTurnStartAngle = 0;
+    this.flowStreak = 0;
+    this.flowWindowTimer = 0;
+    this.flowLastCategory = null;
+    this.flowTurboEarnedInWindow = 0;
+    this.tickTurboBonusEarned = 0;
+    this.wasDriftingPrevAngle = 0;
     this.cannonShotCount = 0;
     this.scatterCycle = 0;
     this.barrelRespawnTimer = 0;
@@ -665,8 +863,18 @@ export class FractureSimulation {
     this.tutorialDodgeTimer = 0;
     this.tutorialFinished = false;
 
+    this.nextCauseId = 1;
+    this.chainCauseRewards.clear();
+    this.playerElectricZoneIds.clear();
+    this.sectorEvent = null;
+    this.sectorEventTriggeredThisSector = false;
+    this.sectorEventDelayTimer = 3.8;
+    this.challenge = null;
+
     this.player = this.createPlayerState(options.chassisId, options.weaponId);
-    this.camera = { x: this.player.x, y: this.player.y, shake: 0 };
+    this.camera = { x: this.player.x, y: this.player.y, shake: 0, zoom: 1 };
+    this.lastWallImpactElapsed = -10;
+    this.pendingTractionRecovery = false;
 
     this.generateSector();
     if (this.expeditionMode === 'tutorial') {
@@ -675,6 +883,17 @@ export class FractureSimulation {
       this.spawnBarrelCluster(ARENA_WIDTH / 2 + 230, ARENA_HEIGHT / 2 + 40, 2);
       this.phase = 'PLAYING';
       this.setNotice(getMessages().sim.tutorialNotice1);
+    } else if (this.isChallengeMode()) {
+      this.barrels = [];
+      this.setupChallengeCourse();
+      this.phase = 'PLAYING';
+      this.setNotice(
+        this.expeditionMode === 'time_trial'
+          ? 'TIME TRIAL'
+          : this.expeditionMode === 'drift_challenge'
+            ? 'DRIFT CHALLENGE'
+            : 'SLALOM',
+      );
     } else {
       this.spawnWave(1);
       this.phase = 'PLAYING';
@@ -781,13 +1000,16 @@ export class FractureSimulation {
     const obstacles = this.obstacles
       .slice()
       .sort((a, b) => a.id - b.id)
-      .map((o): [number, number, number, number, number, string] => [
+      .map((o): [number, number, number, number, number, string, string, number, number] => [
         o.id,
         q(o.x),
         q(o.y),
         q(o.w),
         q(o.h),
         o.kind,
+        o.material ?? 'concrete',
+        q(o.hp ?? -1),
+        o.destroyed ? 1 : 0,
       ]);
 
     const barrels = this.barrels
@@ -954,8 +1176,39 @@ export class FractureSimulation {
         }
       : null;
 
+    const maneuverTotal =
+      this.maneuverCounts.handbrake_turn +
+      this.maneuverCounts.power_slide +
+      this.maneuverCounts.j_turn +
+      this.maneuverCounts.countersteer +
+      this.maneuverCounts.slalom +
+      this.maneuverCounts.drift_cancel;
+
+    const sectorEventSnap = this.sectorEvent
+      ? {
+          kind: this.sectorEvent.kind,
+          phase: this.sectorEvent.phase,
+          timer: q(this.sectorEvent.timer, 1000),
+          outcome: this.sectorEvent.outcome ?? '',
+          waypointIndex: this.sectorEvent.waypointIndex,
+          targetId: this.sectorEvent.targetId ?? 0,
+        }
+      : null;
+
+    const challengeSnap = this.challenge
+      ? {
+          mode: this.challenge.mode,
+          currentGateIndex: this.challenge.currentGateIndex,
+          gatesPassed: this.challenge.gatesPassed,
+          gatesTotal: this.challenge.gatesTotal,
+          timeRemaining: q(this.challenge.timeRemaining, 1000),
+          score: this.challenge.score,
+          completed: this.challenge.completed,
+        }
+      : null;
+
     return {
-      version: 5,
+      version: 8,
       simulationTick: this.simulationTick,
       seed: hashSeedToUint32(this.seedString),
       gameplayRngState,
@@ -978,6 +1231,15 @@ export class FractureSimulation {
       scatterCycle: this.scatterCycle,
       driftBonusActive: this.driftBonusActive,
       driftGrazes: this.driftGrazes,
+      nearMisses: this.nearMisses,
+      currentSurface: this.currentSurface,
+      driftStage: this.driftStage,
+      driftQuality: this.driftQuality,
+      driftQualityScore: q(this.driftQualityScore, 1000),
+      driftGripBlend: q(this.driftGripBlend, 1000),
+      flowStreak: this.flowStreak,
+      flowWindowTimer: q(this.flowWindowTimer, 1000),
+      maneuverTotal,
       nextEntityId: this.nextEntityId,
       activeMutators: this.activeMutators.slice().sort(),
       activeModules: this.activeModules.map((m) => m.id).sort(),
@@ -1008,6 +1270,8 @@ export class FractureSimulation {
       electricZones,
       pickups,
       boss,
+      sectorEvent: sectorEventSnap,
+      challenge: challengeSnap,
     };
   }
 
@@ -1044,6 +1308,7 @@ export class FractureSimulation {
         w,
         h,
         kind: 'bunker',
+        material: 'concrete',
       });
     }
 
@@ -1061,6 +1326,37 @@ export class FractureSimulation {
         w: size,
         h: size,
         kind: 'pillar',
+        material: 'metal',
+      });
+    }
+
+    // 4 barricadas destructibles selectivas (material 'scrap', progresión intacta → dañada → destruida)
+    const barricadeSpots = [
+      { x: cx - 640, y: cy - 60, horizontal: false },
+      { x: cx + 640, y: cy - 60, horizontal: false },
+      { x: cx, y: cy - 350, horizontal: true },
+      { x: cx, y: cy + 320, horizontal: true },
+    ];
+    for (const bs of barricadeSpots) {
+      const bw = bs.horizontal ? this.gameplayRng.range(108, 134) : this.gameplayRng.range(30, 38);
+      const bh = bs.horizontal ? this.gameplayRng.range(30, 38) : this.gameplayRng.range(96, 124);
+      const bx = clamp(bs.x + this.gameplayRng.range(-28, 28) - bw / 2, 120, ARENA_WIDTH - 120 - bw);
+      const by = clamp(bs.y + this.gameplayRng.range(-22, 22) - bh / 2, 120, ARENA_HEIGHT - 120 - bh);
+      if (this.pointInsideAnyObstacle(bx + bw / 2, by + bh / 2, Math.max(bw, bh) * 0.55 + 24)) {
+        continue;
+      }
+      if (Math.hypot(bx + bw / 2 - cx, by + bh / 2 - (cy + 140)) < 140) continue;
+      this.obstacles.push({
+        id: this.nextEntityId++,
+        x: bx,
+        y: by,
+        w: bw,
+        h: bh,
+        kind: 'barricade',
+        material: 'scrap',
+        hp: 45,
+        maxHp: 45,
+        destroyed: false,
       });
     }
 
@@ -1070,6 +1366,15 @@ export class FractureSimulation {
     this.spawnBarrelCluster(cx, cy - 260, 2);
     this.spawnBarrelCluster(cx - 560, cy + 80, 2);
     this.spawnBarrelCluster(cx + 560, cy + 80, 2);
+
+    // Zonas de superficie autoritativas deterministas (compartidas con Web Canvas y Mobile Skia)
+    this.surfaceZones = generateSurfaceZones(
+      this.seedString,
+      ARENA_WIDTH,
+      ARENA_HEIGHT,
+      this.obstacles,
+      this.biomeId,
+    );
   }
 
   private spawnBarrelCluster(centerX: number, centerY: number, count: number): void {
@@ -1095,12 +1400,14 @@ export class FractureSimulation {
   }
 
   private spawnWave(waveNum: number): void {
-    const drones = 3 + Math.min(7, waveNum * 2);
+    const drones = 3 + Math.min(6, waveNum * 2) - (waveNum >= 2 ? 1 : 0);
     const turrets = waveNum >= 1 ? Math.min(4, 1 + Math.floor(waveNum / 2)) : 0;
     const rammers = waveNum >= 2 ? Math.min(3, Math.floor((waveNum + 1) / 2)) : 1;
     const artilleries = waveNum >= 3 ? Math.min(3, Math.floor((waveNum - 1) / 2)) : 0;
     const miners = waveNum >= 2 ? Math.min(2, Math.floor(waveNum / 2)) : 0;
     const shields = waveNum >= 2 ? Math.min(2, Math.floor((waveNum + 1) / 3)) : 0;
+    const repairers = waveNum >= 2 ? Math.min(2, Math.floor(waveNum / 2)) : 0;
+    const hunters = waveNum >= 2 ? Math.min(2, Math.floor((waveNum + 1) / 3)) : 0;
 
     for (let i = 0; i < drones; i++) this.spawnEnemy('drone', waveNum);
     for (let i = 0; i < turrets; i++) this.spawnEnemy('turret', waveNum);
@@ -1108,6 +1415,8 @@ export class FractureSimulation {
     for (let i = 0; i < artilleries; i++) this.spawnEnemy('artillery', waveNum);
     for (let i = 0; i < miners; i++) this.spawnEnemy('miner', waveNum);
     for (let i = 0; i < shields; i++) this.spawnEnemy('shield', waveNum);
+    for (let i = 0; i < repairers; i++) this.spawnEnemy('repairer', waveNum);
+    for (let i = 0; i < hunters; i++) this.spawnEnemy('hunter', waveNum);
   }
 
   private spawnEnemy(role: EnemyRole, waveNum: number): void {
@@ -1140,6 +1449,8 @@ export class FractureSimulation {
       artillery: 58,
       miner: 54,
       shield: 88,
+      repairer: 62,
+      hunter: 56,
     };
     const radiusMap: Record<EnemyRole, number> = {
       drone: 14,
@@ -1148,6 +1459,8 @@ export class FractureSimulation {
       artillery: 20,
       miner: 18,
       shield: 22,
+      repairer: 19,
+      hunter: 18,
     };
     const scoreMap: Record<EnemyRole, number> = {
       drone: 100,
@@ -1156,6 +1469,8 @@ export class FractureSimulation {
       artillery: 280,
       miner: 260,
       shield: 310,
+      repairer: 290,
+      hunter: 300,
     };
 
     const enemyMutScale = this.hasMutator('fracture_overclock_enemies') ? 1.18 : 1;
@@ -1269,9 +1584,28 @@ export class FractureSimulation {
       }
     }
 
+    // Desvanecer arcos diegéticos de Near Miss (solo presentación)
+    for (let i = this.nearMissArcs.length - 1; i >= 0; i--) {
+      this.nearMissArcs[i].life -= safeDt;
+      if (this.nearMissArcs[i].life <= 0) this.nearMissArcs.splice(i, 1);
+    }
+
+    this.tickTurboBonusEarned = 0;
+    this.collidedEnemyIdsThisTick.clear();
+    if (this.flowWindowTimer > 0) {
+      this.flowWindowTimer = Math.max(0, this.flowWindowTimer - safeDt);
+      if (this.flowWindowTimer <= 0) {
+        this.flowStreak = 0;
+        this.flowLastCategory = null;
+        this.flowTurboEarnedInWindow = 0;
+      }
+    }
+    this.updateManeuverCooldowns(safeDt);
+
     this.updatePlayer(safeDt, input);
     this.updateProjectiles(safeDt);
     this.updateEnemies(safeDt);
+    this.updateNearMisses(safeDt);
     this.updateMines(safeDt);
     this.updateElectricZones(safeDt);
     this.updateBoss(safeDt);
@@ -1283,6 +1617,10 @@ export class FractureSimulation {
 
     if (this.expeditionMode === 'tutorial') {
       this.updateTutorial(safeDt);
+    } else if (this.isChallengeMode()) {
+      this.updateChallenge(safeDt);
+    } else {
+      this.updateSectorEvent(safeDt);
     }
 
     // Desvanecimiento suave de marcas de derrape
@@ -1294,9 +1632,9 @@ export class FractureSimulation {
       this.skidHistory.splice(0, this.skidHistory.length - 260);
     }
 
-    // Reponer barriles reactivos si quedan pocos (fuera de tutorial terminado)
+    // Reponer barriles reactivos si quedan pocos (fuera de tutorial o desafíos)
     const aliveBarrels = this.barrels.filter((b) => !b.destroyed).length;
-    if (this.expeditionMode !== 'tutorial' && aliveBarrels < 4) {
+    if (this.expeditionMode !== 'tutorial' && !this.isChallengeMode() && aliveBarrels < 4) {
       this.barrelRespawnTimer += safeDt;
       if (this.barrelRespawnTimer > 9) {
         this.barrelRespawnTimer = 0;
@@ -1307,7 +1645,12 @@ export class FractureSimulation {
     }
 
     // Progresión de sector: encrucijada de 2 rutas bifurcadas (GDR-005)
-    if (this.expeditionMode !== 'tutorial' && this.enemies.length === 0 && !this.boss) {
+    if (
+      this.expeditionMode !== 'tutorial' &&
+      !this.isChallengeMode() &&
+      this.enemies.length === 0 &&
+      !this.boss
+    ) {
       this.waveClearTimer += safeDt;
       if (this.waveClearTimer > 1.15) {
         this.waveClearTimer = 0;
@@ -1380,17 +1723,114 @@ export class FractureSimulation {
     }
   }
 
+  private awardBoundedFlowTurbo(category: FlowCategory, baseTurbo: number): number {
+    const p = this.player;
+    const isRepeat = this.flowLastCategory === category;
+    const varietyMul = isRepeat
+      ? FLOW_CONSTANTS.repeatPenalty
+      : Math.min(1.65, 1 + this.flowStreak * FLOW_CONSTANTS.varietyStepBonus);
+
+    if (this.flowWindowTimer > 0 && !isRepeat) {
+      this.flowStreak = Math.min(FLOW_CONSTANTS.maxStreak, this.flowStreak + 1);
+    } else if (this.flowWindowTimer <= 0) {
+      this.flowStreak = 1;
+      this.flowTurboEarnedInWindow = 0;
+    }
+    this.flowLastCategory = category;
+    this.flowWindowTimer = FLOW_CONSTANTS.windowDuration;
+
+    const drive = getChassisDrivingProfile(p.chassis.id);
+    const rawBonus = baseTurbo * varietyMul * drive.turboSynergy;
+    const tickRoom = Math.max(0, FLOW_CONSTANTS.maxTurboBonusPerTick - this.tickTurboBonusEarned);
+    const windowRoom = Math.max(0, FLOW_CONSTANTS.maxTurboBonusPerWindow - this.flowTurboEarnedInWindow);
+    // Permitir picos puntuales en eventos discretos (salida limpia/near miss) manteniendo cota estricta por ventana
+    const discreteCap = Math.max(tickRoom, baseTurbo * 1.4);
+    const granted = Math.min(rawBonus, windowRoom, discreteCap);
+
+    if (granted > 0) {
+      p.turbo = Math.min(p.turboMax, p.turbo + granted);
+      this.flowTurboEarnedInWindow += granted;
+      this.tickTurboBonusEarned += Math.min(tickRoom, granted);
+    }
+    return granted;
+  }
+
+  private updateManeuverCooldowns(dt: number): void {
+    const keys: ManeuverKind[] = [
+      'handbrake_turn',
+      'power_slide',
+      'j_turn',
+      'countersteer',
+      'slalom',
+      'drift_cancel',
+    ];
+    for (const k of keys) {
+      if (this.maneuverCooldowns[k] > 0) {
+        this.maneuverCooldowns[k] = Math.max(0, this.maneuverCooldowns[k] - dt);
+      }
+    }
+    if (this.slalomTimer > 0) {
+      this.slalomTimer = Math.max(0, this.slalomTimer - dt);
+      if (this.slalomTimer <= 0) {
+        this.slalomStreak = 0;
+        this.slalomLastSide = 0;
+      }
+    }
+    if (this.jTurnTimer > 0) {
+      this.jTurnTimer = Math.max(0, this.jTurnTimer - dt);
+    }
+  }
+
+  private triggerManeuver(kind: ManeuverKind, label: string, color: string): void {
+    if (this.maneuverCooldowns[kind] > 0) return;
+    this.maneuverCooldowns[kind] = FLOW_CONSTANTS.maneuverCooldownSec;
+    this.maneuverCounts[kind]++;
+    this.awardBoundedFlowTurbo('maneuver', FLOW_CONSTANTS.maneuverBaseTurbo);
+    this.comboTimer = Math.min(4.2, Math.max(this.comboTimer, 2.4));
+    const bonusPts = this.addScore(80 + this.flowStreak * 20);
+    this.addFloatingText(this.player.x, this.player.y - 44, `${label} +${bonusPts}`, color);
+    if (this.flowStreak >= 3) {
+      this.addFloatingText(
+        this.player.x,
+        this.player.y - 62,
+        formatText(getMessages().sim.flowChain, { count: this.flowStreak }),
+        FRACTURE_PALETTE.cyanCore,
+      );
+    }
+    this.emit({
+      type: 'maneuver',
+      x: this.player.x,
+      y: this.player.y,
+      maneuver: kind,
+      flowChain: this.flowStreak,
+    });
+  }
+
   private updatePlayer(dt: number, input: FractureInput): void {
     const p = this.player;
     const c = p.chassis;
+    const drive = getChassisDrivingProfile(c.id);
+
+    this.prevPlayerX = p.x;
+    this.prevPlayerY = p.y;
 
     if (p.invulnTimer > 0) p.invulnTimer = Math.max(0, p.invulnTimer - dt);
     if (p.hitFlash > 0) p.hitFlash = Math.max(0, p.hitFlash - dt);
     if (p.fireCooldown > 0) p.fireCooldown = Math.max(0, p.fireCooldown - dt);
     if (p.muzzleFlash > 0) p.muzzleFlash = Math.max(0, p.muzzleFlash - dt);
+    if (this.driftExitTimer > 0) this.driftExitTimer = Math.max(0, this.driftExitTimer - dt);
 
     // Orientación independiente de la torreta (twin-stick real — GDR-003)
     p.turretAngle = Math.atan2(input.aimWorldY - p.y, input.aimWorldX - p.x);
+
+    // Consulta determinista de superficie física y mezcla suave (4.3)
+    const surfSample = sampleSurfaceAt(p.x, p.y, this.surfaceZones);
+    if (surfSample.kind !== this.currentSurface) {
+      this.currentSurface = surfSample.kind;
+      this.emit({ type: 'surfaceChange', x: p.x, y: p.y, surface: surfSample.kind });
+    }
+    blendSurfaceProfileInPlace(this.surfaceProfile, surfSample.profile, Math.min(1, dt * 7.5));
+    const surf = this.surfaceProfile;
 
     // Base local del chasis
     const fx = Math.cos(p.angle);
@@ -1419,100 +1859,363 @@ export class FractureSimulation {
     }
     this.wasTurbo = wantsTurbo;
 
-    // Derrape controlado (Espacio) con velocidad mínima
-    const drifting = input.drift && speed > 110;
+    // Frenada contextual (sin teclas nuevas — 4.2): frenada fuerte vs freno normal
+    const heavyBraking = input.throttle < 0 && vForward > 145;
+    this.isHeavyBraking = heavyBraking;
+
+    // Derrape controlado: botón de derrape + velocidad mínima de chasis (o transferencia por frenada fuerte y giro)
+    const explicitDrift = input.drift && speed > drive.driftMinSpeed;
+    const trailBrakeSlip = heavyBraking && Math.abs(input.steer) > 0.5 && speed > 175;
+    const drifting = explicitDrift || trailBrakeSlip;
     p.isDrifting = drifting;
     if (drifting && !this.wasDrifting) {
+      this.driftStage = 'initiation';
+      this.driftDuration = 0;
+      this.driftCountersteerTime = 0;
+      this.driftQualityScore = 0;
+      this.driftQuality = 'none';
+      this.driftPrevSteerSign = input.steer !== 0 ? Math.sign(input.steer) : 0;
+      this.driftSteerReversals = 0;
+      this.wasDriftingPrevAngle = p.angle;
       this.emit({ type: 'driftStart', x: p.x, y: p.y });
     }
-    this.wasDrifting = drifting;
 
-    // Dirección dependiente de velocidad (mitiga ECE-003 localmente)
-    const steerScale = clamp(speed / 135, 0, 1);
+    // Seguimiento de transferencia de J-Turn al invertir desde reversa/frenada
+    if (heavyBraking && Math.abs(input.steer) > 0.5 && this.jTurnTimer <= 0) {
+      this.jTurnTimer = 1.1;
+      this.jTurnStartAngle = p.angle;
+    } else if (vForward < -45 && Math.abs(input.steer) > 0.5 && this.jTurnTimer <= 0) {
+      this.jTurnTimer = 1.0;
+      this.jTurnStartAngle = p.angle;
+    }
+
+    // Mezcla suave de recuperación de agarre (4.2) — sin saltos bruscos de rotación ni velocidad
+    const hasDrifterCore = this.hasModule('drifter_core');
+    const targetDriftBlend = drifting ? 1 : 0;
+    const blendRate = drifting ? 12.0 : drive.gripRecoveryRate * (hasDrifterCore ? 0.88 : 1);
+    const prevDriftBlend = this.driftGripBlend;
+    this.driftGripBlend += (targetDriftBlend - this.driftGripBlend) * Math.min(1, dt * blendRate);
+    if (drifting) {
+      this.pendingTractionRecovery = true;
+    } else if (this.pendingTractionRecovery && prevDriftBlend > 0.22 && this.driftGripBlend <= 0.22) {
+      this.pendingTractionRecovery = false;
+      this.emit({ type: 'tractionRecovered', x: p.x, y: p.y, surface: this.currentSurface });
+    }
+
+    // Contra-dirección efectiva (en pantalla +Y abajo, girar a la derecha genera slipAngle negativo;
+    // corregir la cola hacia la izquierda implica Math.sign(steer) === Math.sign(slipAngle))
+    const slipPre = speed > 45 ? Math.atan2(vLateral, Math.max(40, Math.abs(vForward))) : 0;
+    const slipSign = slipPre >= 0 ? 1 : -1;
+    const countersteering =
+      (drifting || Math.abs(slipPre) > 0.24) &&
+      Math.abs(input.steer) > 0.1 &&
+      Math.sign(input.steer) === slipSign &&
+      Math.abs(slipPre) > 0.14;
+    this.isCountersteering = countersteering;
+
+    // Detección anti-farming por oscilación izquierda/derecha rápida durante derrape
+    if (drifting && Math.abs(input.steer) > 0.25) {
+      const steerSign = Math.sign(input.steer);
+      if (this.driftPrevSteerSign !== 0 && steerSign !== this.driftPrevSteerSign) {
+        if (!countersteering) {
+          this.driftSteerReversals++;
+        } else {
+          this.driftSteerReversals = Math.max(0, this.driftSteerReversals - 0.5);
+        }
+      }
+      this.driftPrevSteerSign = steerSign;
+    }
+
+    // Dirección no lineal dependiente de velocidad + transferencia de peso en frenada fuerte (4.2)
+    const steerScale = computeNonlinearSteerScale(speed, drive);
     const dirSign = vForward >= -20 ? 1 : -1;
-    const driftTurnBoost = drifting ? 1.32 : 1.0;
-    const targetAngVel = input.steer * c.turnRate * steerScale * driftTurnBoost * dirSign;
-    p.angularVel += (targetAngVel - p.angularVel) * Math.min(1, dt * 12);
+    const driftTurnBoost = 1 + 0.34 * this.driftGripBlend * surf.driftFactor;
+    const brakeTurnBoost = heavyBraking && Math.abs(input.steer) > 0.1 ? 1.12 : 1.0;
+    const effectiveSteer = countersteering
+      ? input.steer * (1 - drive.countersteerStrength * 0.42)
+      : input.steer;
+    const targetAngVel =
+      effectiveSteer * c.turnRate * steerScale * driftTurnBoost * brakeTurnBoost * dirSign;
+    const angResponse = (countersteering ? 14 : 11.5) * drive.turnInertia;
+    p.angularVel += (targetAngVel - p.angularVel) * Math.min(1, dt * angResponse);
+    // Estabilizar rotación residual cuando no hay dirección y ya se soltó el derrape
+    if (!drifting && Math.abs(input.steer) < 0.05) {
+      p.angularVel *= Math.exp(-3.5 * dt);
+    }
     p.angle = normalizeAngle(p.angle + p.angularVel * dt);
 
-    // Recalcular ejes con ángulo actualizado
+    // Recalcular ejes con ángulo actualizado y re-proyectar la inercia real del mundo
+    // (sin re-proyectar, la velocidad giraba rígida con el morro y nunca generaba slipAngle real)
     const nfx = Math.cos(p.angle);
     const nfy = Math.sin(p.angle);
     const nrx = -nfy;
     const nry = nfx;
+    vForward = p.vx * nfx + p.vy * nfy;
+    vLateral = p.vx * nrx + p.vy * nry;
 
-    // Aceleración diferenciada avance / reversa
+    // Aceleración diferenciada avance / frenada normal / frenada fuerte / reversa (4.2 + 4.3)
     const turboBoost = hasOverdrive ? c.turboPower * 1.12 : c.turboPower;
     const fragileBoost = this.hasMutator('fracture_fragile_hull') ? 1.15 : 1;
     const maxFwd = c.maxSpeed * fragileBoost * (wantsTurbo ? turboBoost : 1);
+    const accelMul = surf.longitudinalGrip;
+
     if (input.throttle > 0) {
-      vForward += input.throttle * c.accel * (wantsTurbo ? 1.45 : 1.0) * dt;
+      vForward += input.throttle * c.accel * accelMul * (wantsTurbo ? 1.45 : 1.0) * dt;
     } else if (input.throttle < 0) {
-      if (vForward > 30) {
-        // Frenado activo más fuerte que la reversa
-        vForward += input.throttle * c.accel * 1.4 * dt;
+      if (heavyBraking) {
+        // Frenada fuerte: mayor mordida progresiva que permite preparar entrada en curva
+        vForward += input.throttle * c.accel * accelMul * drive.heavyBrakeGripMul * dt;
+      } else if (vForward > 30) {
+        // Freno normal
+        vForward += input.throttle * c.accel * accelMul * 1.25 * dt;
       } else {
-        vForward += input.throttle * c.accel * 0.65 * dt;
+        // Reversa controlada
+        vForward += input.throttle * c.accel * accelMul * 0.65 * dt;
       }
     } else {
-      // Arrastre longitudinal natural
-      vForward *= Math.exp(-2.8 * dt);
+      // Arrastre longitudinal natural escalado por superficie (arena/chatarra frenan más)
+      vForward *= Math.exp(-2.8 * surf.rollingDrag * dt);
+    }
+
+    // Resistencia suave en arena/chatarra incluso acelerando
+    if (surf.rollingDrag > 1.05 && input.throttle > 0 && !wantsTurbo) {
+      const dragPenalty = (surf.rollingDrag - 1.0) * 0.42;
+      vForward *= Math.exp(-dragPenalty * dt);
     }
 
     if (wantsTurbo && vForward < maxFwd * 0.85) {
-      vForward += c.accel * 0.85 * dt;
+      vForward += c.accel * 0.85 * Math.max(0.85, accelMul) * dt;
     }
 
     vForward = clamp(vForward, -c.reverseSpeed, maxFwd);
 
-    // Agarre lateral: bajo en derrape para conservar inercia de cola
-    const lateralGrip = drifting ? c.driftGrip : c.normalGrip;
-    vLateral *= Math.exp(-lateralGrip * dt);
+    // Agarre lateral interpolado suavemente entre derrape y normal, modulado por superficie y contra-dirección
+    const drifterGripPenalty = this.hasModule('drifter_core') ? 0.88 : 1;
+    const baseGrip = (c.normalGrip + (c.driftGrip - c.normalGrip) * this.driftGripBlend) * drifterGripPenalty;
+    const counterGripMul = countersteering ? 1 + drive.countersteerStrength * 0.65 : 1;
+    const surfaceLatGrip = baseGrip * surf.lateralGrip * counterGripMul;
+    vLateral *= Math.exp(-surfaceLatGrip * dt);
+
+    // Irregularidad espacial determinista en escoria / chatarra / arena (sin RNG)
+    if (surfSample.irregularityBias !== 0 && speed > 90) {
+      const speedNorm = clamp(speed / c.maxSpeed, 0, 1);
+      vLateral += surfSample.irregularityBias * 145 * speedNorm * dt;
+      p.angularVel += surfSample.irregularityBias * 0.45 * speedNorm * dt;
+    }
 
     p.vx = nfx * vForward + nrx * vLateral;
     p.vy = nfy * vForward + nry * vLateral;
 
     p.slipAngle = speed > 45 ? Math.atan2(vLateral, Math.max(40, Math.abs(vForward))) : 0;
+    const absSlip = Math.abs(p.slipAngle);
 
-    // Cargar turbo y activar bono ofensivo al derrapar con ángulo significativo
-    this.driftBonusActive = drifting && Math.abs(p.slipAngle) > 0.22;
+    // Máquina de 4 etapas de derrape (4.1): initiation -> sustain -> countersteer -> exit
+    if (drifting) {
+      this.driftDuration += dt;
+      const inOptimalBand = absSlip >= drive.optimalSlipMin && absSlip <= drive.optimalSlipMax;
+      const speedRatio = clamp(speed / (c.maxSpeed * 0.78), 0, 1);
+      const excessSlipPenalty = absSlip > drive.optimalSlipMax ? (absSlip - drive.optimalSlipMax) * 0.65 : 0;
+      const oscillationPenalty = Math.min(0.6, Math.max(0, this.driftSteerReversals - 2) * 0.14);
+
+      if (countersteering && inOptimalBand) {
+        this.driftStage = 'countersteer';
+        this.driftCountersteerTime += dt;
+      } else if (this.driftDuration > 0.18 && inOptimalBand) {
+        this.driftStage = 'sustain';
+      } else {
+        this.driftStage = 'initiation';
+      }
+
+      const rawQuality =
+        inOptimalBand && speed > drive.driftMinSpeed * 1.15
+          ? clamp(
+              speedRatio * 0.55 +
+                Math.min(0.28, this.driftDuration * 0.24) +
+                Math.min(0.25, this.driftCountersteerTime * 0.42) -
+                excessSlipPenalty -
+                oscillationPenalty,
+              0,
+              1,
+            )
+          : clamp(speedRatio * 0.2 - oscillationPenalty, 0, 0.35);
+
+      this.driftQualityScore += (rawQuality - this.driftQualityScore) * Math.min(1, dt * 6);
+      this.driftQuality = classifyDriftQuality(this.driftQualityScore);
+
+      // Maniobras emergentes derivadas del derrape (4.5)
+      if (explicitDrift && Math.abs(normalizeAngle(p.angle - this.wasDriftingPrevAngle)) > 1.15 && vForward < c.maxSpeed * 0.62) {
+        this.triggerManeuver('handbrake_turn', getMessages().sim.maneuverHandbrake, FRACTURE_PALETTE.amberHot);
+      } else if (this.driftStage === 'countersteer' && this.driftCountersteerTime > 0.26) {
+        this.triggerManeuver('countersteer', getMessages().sim.maneuverCountersteer, FRACTURE_PALETTE.cyanCore);
+      } else if (this.driftDuration > 0.72 && this.driftQualityScore >= 0.52 && speed > c.maxSpeed * 0.66) {
+        this.triggerManeuver('power_slide', getMessages().sim.maneuverPowerSlide, FRACTURE_PALETTE.amberHot);
+      }
+    } else if (this.wasDrifting) {
+      // Etapa EXIT: premiar únicamente salidas limpias con duración y calidad suficientes
+      this.driftStage = 'exit';
+      this.driftExitTimer = 0.28;
+      const exitQuality = this.driftQuality;
+      const minDur = drive.cleanExitMinDuration;
+      if (
+        this.driftDuration >= minDur &&
+        (exitQuality === 'stable' || exitQuality === 'excellent') &&
+        speed > drive.driftMinSpeed &&
+        this.driftSteerReversals <= 3
+      ) {
+        const isPerfect = exitQuality === 'excellent';
+        const drifterBoostMul = this.hasModule('drifter_core') ? 1.15 : 1;
+        const boost = (isPerfect ? drive.cleanExitBoost : drive.cleanExitBoost * 0.55) * drifterBoostMul;
+        const nextFwd = Math.min(maxFwd * 1.06, vForward + boost);
+        p.vx = nfx * nextFwd + nrx * vLateral * 0.65;
+        p.vy = nfy * nextFwd + nry * vLateral * 0.65;
+        const baseTurbo = (isPerfect ? drive.cleanExitTurboBonus : drive.cleanExitTurboBonus * 0.52) * (this.hasModule('drifter_core') ? 1.28 : 1);
+        this.awardBoundedFlowTurbo('drift_exit', baseTurbo);
+        if (this.challenge?.mode === 'drift_challenge' && !this.challenge.completed) {
+          this.challenge.score += isPerfect ? 180 : 95;
+        }
+        this.comboTimer = Math.min(4.2, Math.max(this.comboTimer, 2.2));
+        this.addFloatingText(
+          p.x,
+          p.y - 36,
+          isPerfect ? getMessages().sim.driftPerfect : getMessages().sim.driftClean,
+          isPerfect ? FRACTURE_PALETTE.cyanCore : FRACTURE_PALETTE.amberHot,
+        );
+        this.emit({ type: 'driftExit', x: p.x, y: p.y, quality: exitQuality, flowChain: this.flowStreak });
+      } else if (this.driftDuration > 0.14 && this.driftDuration < minDur && absSlip < 0.2 && speed > c.maxSpeed * 0.58) {
+        this.triggerManeuver('drift_cancel', getMessages().sim.maneuverDriftCancel, FRACTURE_PALETTE.cyan);
+      }
+      this.driftDuration = 0;
+      this.driftCountersteerTime = 0;
+      this.driftSteerReversals = 0;
+      this.driftPrevSteerSign = 0;
+    } else if (this.driftExitTimer <= 0) {
+      this.driftStage = 'none';
+      this.driftQualityScore *= Math.exp(-5 * dt);
+      this.driftQuality = classifyDriftQuality(this.driftQualityScore);
+    }
+
+    // Detección física de J-Turn (inversión rápida de rumbo ~130º+ tras frenada/reversa)
+    if (this.jTurnTimer > 0 && Math.abs(normalizeAngle(p.angle - this.jTurnStartAngle)) > 2.2 && vForward > 100) {
+      this.jTurnTimer = 0;
+      this.triggerManeuver('j_turn', getMessages().sim.maneuverJTurn, FRACTURE_PALETTE.cyanCore);
+    }
+
+    this.wasDrifting = drifting;
+
+    // Cargar turbo de forma acotada al mantener derrape de calidad (anti-farming — 4.1 & 4.6)
+    this.driftBonusActive =
+      drifting && absSlip > drive.optimalSlipMin && speed > drive.driftMinSpeed * 1.1 && this.driftQuality !== 'poor';
     if (this.driftBonusActive) {
-      const driftCharge = c.turboDriftCharge * (this.hasMutator('fracture_hyper_drift') ? 1.25 : 1);
-      p.turbo = Math.min(p.turboMax, p.turbo + driftCharge * dt);
+      const qualFactor = this.driftQuality === 'excellent' ? 1.0 : 0.65;
+      const mutatorMul = this.hasMutator('fracture_hyper_drift') ? 1.25 : 1;
+      const drifterCoreMul = this.hasModule('drifter_core') ? 1.28 : 1;
+      const driftCharge = Math.min(
+        FLOW_CONSTANTS.maxTurboBonusPerTick / Math.max(dt, 1 / 120),
+        c.turboDriftCharge * qualFactor * mutatorMul * drifterCoreMul,
+      );
+      const added = driftCharge * dt;
+      p.turbo = Math.min(p.turboMax, p.turbo + added);
+      this.tickTurboBonusEarned += added;
+      if (this.challenge?.mode === 'drift_challenge' && !this.challenge.completed) {
+        this.challenge.score += Math.round(dt * (this.driftQuality === 'excellent' ? 140 : 85));
+      }
     }
 
     // Integrar posición
     p.x += p.vx * dt;
     p.y += p.vy * dt;
 
-    // Colisión con límites de la arena (usando reflectVelocity de @arcadekernel/gameplay-kit)
+    // Colisión con límites de la arena (perfil de hormigón con separación normal/tangencial — 4.7)
     const pad = p.radius + 26;
+    const applyPerimeterHit = (nx: number, ny: number): void => {
+      const res = resolveMaterialCollisionVelocity(p.vx, p.vy, nx, ny, 'concrete', 1.0);
+      p.vx = res.vx;
+      p.vy = res.vy;
+      if (res.impactSpeed > 75 && this.elapsedSec - this.lastWallImpactElapsed > 0.14) {
+        this.lastWallImpactElapsed = this.elapsedSec;
+        const severity = clamp(res.impactSpeed / 360, 0.18, 1);
+        this.emit({
+          type: 'collisionImpact',
+          x: p.x,
+          y: p.y,
+          material: 'concrete',
+          severity,
+          tangential: res.tangentialRatio > 0.65,
+        });
+        if (severity > 0.42 && !this.reducedMotion) {
+          this.camera.shake = Math.max(this.camera.shake, severity * 4.5);
+        }
+        if (severity > 0.35) {
+          this.spawnImpactSparks(p.x - nx * p.radius, p.y - ny * p.radius, FRACTURE_PALETTE.amberHot, 4);
+        }
+      }
+    };
     if (p.x < pad) {
       p.x = pad;
-      const b = reflectVelocity(p.vx, p.vy, 1, 0);
-      p.vx = b.x * 0.45;
-      p.vy = b.y * 0.85;
+      applyPerimeterHit(1, 0);
     } else if (p.x > ARENA_WIDTH - pad) {
       p.x = ARENA_WIDTH - pad;
-      const b = reflectVelocity(p.vx, p.vy, -1, 0);
-      p.vx = b.x * 0.45;
-      p.vy = b.y * 0.85;
+      applyPerimeterHit(-1, 0);
     }
     if (p.y < pad) {
       p.y = pad;
-      const b = reflectVelocity(p.vx, p.vy, 0, 1);
-      p.vx = b.x * 0.85;
-      p.vy = b.y * 0.45;
+      applyPerimeterHit(0, 1);
     } else if (p.y > ARENA_HEIGHT - pad) {
       p.y = ARENA_HEIGHT - pad;
-      const b = reflectVelocity(p.vx, p.vy, 0, -1);
-      p.vx = b.x * 0.85;
-      p.vy = b.y * 0.45;
+      applyPerimeterHit(0, -1);
     }
 
-    // Colisión contra obstáculos
+    // Colisión contra obstáculos y barricadas destructibles selectivas (4.7 + 4.8)
     for (const obs of this.obstacles) {
-      this.resolveCircleRect(p, obs, 0.35);
+      if (obs.destroyed) continue;
+      if (obs.kind === 'barricade') {
+        const closestX = clamp(p.x, obs.x, obs.x + obs.w);
+        const closestY = clamp(p.y, obs.y, obs.y + obs.h);
+        const dx = p.x - closestX;
+        const dy = p.y - closestY;
+        const distSq = dx * dx + dy * dy;
+        if (distSq < p.radius * p.radius) {
+          const hitSpeed = Math.hypot(p.vx, p.vy);
+          const canRam = hitSpeed >= 150 || p.isTurbo || p.chassis.id === 'siege';
+          if (canRam) {
+            const ramModMul = this.hasModule('ramrunner_rig') ? 1.35 : 1;
+            const ramDmg = drive.barricadeRamDamage * ramModMul * (p.isTurbo ? 1.85 : Math.max(0.75, hitSpeed / 260));
+            const broke = this.damageBarricade(obs, ramDmg, closestX, closestY);
+            if (broke) {
+              const keep = clamp(drive.barricadePassSpeedRetention * (p.isTurbo ? 1.06 : 1), 0.45, 0.94);
+              p.vx *= keep;
+              p.vy *= keep;
+              continue;
+            }
+          }
+        }
+      }
+      const impact = this.resolveCircleRectDetailed(p, obs, 0.95);
+      if (impact.hit && impact.impactSpeed > 70 && this.elapsedSec - this.lastWallImpactElapsed > 0.14) {
+        this.lastWallImpactElapsed = this.elapsedSec;
+        const mat: ObstacleMaterial = obs.material ?? (obs.kind === 'pillar' ? 'metal' : 'concrete');
+        const matProfile = getObstacleMaterialProfile(mat);
+        const severity = clamp((impact.impactSpeed / 340) * matProfile.impactHardness, 0.16, 1);
+        this.emit({
+          type: 'collisionImpact',
+          x: p.x,
+          y: p.y,
+          material: mat,
+          severity,
+          tangential: impact.tangentialRatio > 0.65,
+        });
+        if (severity > 0.42 && !this.reducedMotion) {
+          this.camera.shake = Math.max(this.camera.shake, severity * 4.8);
+        }
+        if (severity > 0.3) {
+          this.spawnImpactSparks(
+            p.x - impact.nx * p.radius,
+            p.y - impact.ny * p.radius,
+            mat === 'metal' ? FRACTURE_PALETTE.cyanCore : FRACTURE_PALETTE.amberHot,
+            mat === 'metal' ? 6 : 4,
+          );
+        }
+      }
     }
 
     // Empuje contra barriles
@@ -1534,7 +2237,7 @@ export class FractureSimulation {
       }
     }
 
-    // Estelas reales de derrape y turbo
+    // Estelas reales de derrape y turbo moduladas por superficie y calidad
     const rearOffset = -c.radius * 0.82;
     const wheelSpread = c.radius * 0.62;
     const rlX = p.x + nfx * rearOffset + nrx * wheelSpread;
@@ -1542,7 +2245,7 @@ export class FractureSimulation {
     const rrX = p.x + nfx * rearOffset - nrx * wheelSpread;
     const rrY = p.y + nfy * rearOffset - nry * wheelSpread;
 
-    if (drifting || Math.abs(p.slipAngle) > 0.34) {
+    if (drifting || absSlip > 0.32) {
       pushTrailPoint(this.driftTrailLeft, rlX, rlY);
       pushTrailPoint(this.driftTrailRight, rrX, rrY);
       if (this.prevRearLeft && this.prevRearRight) {
@@ -1552,6 +2255,8 @@ export class FractureSimulation {
           x2: rlX,
           y2: rlY,
           alpha: 0.62,
+          surface: this.currentSurface,
+          quality: this.driftQuality,
         });
         this.skidHistory.push({
           x1: this.prevRearRight.x,
@@ -1559,12 +2264,46 @@ export class FractureSimulation {
           x2: rrX,
           y2: rrY,
           alpha: 0.62,
+          surface: this.currentSurface,
+          quality: this.driftQuality,
         });
       }
-      // Polvo y chispas solarizadas (presentationRng + presentationTick aislados de gameplay)
+      // Polvo y chispas según superficie (presentationRng + presentationTick aislados de gameplay)
       if (this.presentationTick % 2 === 0 && !this.reducedMotion) {
-        this.spawnParticle(rlX, rlY, -p.vx * 0.15 + this.presentationRng.range(-45, 45), -p.vy * 0.15 + this.presentationRng.range(-45, 45), 4.5, 0.36, FRACTURE_PALETTE.arenaDust, 'circle');
-        this.spawnParticle(rrX, rrY, -p.vx * 0.15 + this.presentationRng.range(-45, 45), -p.vy * 0.15 + this.presentationRng.range(-45, 45), 3.2, 0.22, FRACTURE_PALETTE.amber, 'shard');
+        const dustColor =
+          this.currentSurface === 'brine'
+            ? '#BAE6FD'
+            : this.currentSurface === 'slag'
+              ? FRACTURE_PALETTE.amberHot
+              : this.currentSurface === 'oil'
+                ? '#3F3A34'
+                : FRACTURE_PALETTE.arenaDust;
+        const sparkColor =
+          this.driftQuality === 'excellent'
+            ? FRACTURE_PALETTE.cyanCore
+            : this.currentSurface === 'scrap'
+              ? '#E2E8F0'
+              : FRACTURE_PALETTE.amber;
+        this.spawnParticle(
+          rlX,
+          rlY,
+          -p.vx * 0.15 + this.presentationRng.range(-45, 45),
+          -p.vy * 0.15 + this.presentationRng.range(-45, 45),
+          this.currentSurface === 'sand' ? 6.0 : 4.5,
+          0.36,
+          dustColor,
+          'circle',
+        );
+        this.spawnParticle(
+          rrX,
+          rrY,
+          -p.vx * 0.15 + this.presentationRng.range(-45, 45),
+          -p.vy * 0.15 + this.presentationRng.range(-45, 45),
+          3.2,
+          0.22,
+          sparkColor,
+          'shard',
+        );
       }
     } else if (this.driftTrailLeft.count > 0 && this.presentationTick % 3 === 0) {
       // Decaer suavemente la cinta de derrape al recuperar tracción
@@ -1592,15 +2331,146 @@ export class FractureSimulation {
     }
   }
 
+  /**
+   * 4.4 Detección geométrica continua (swept) de Near Miss sin colisión.
+   * Excluye contactos reales, invulnerabilidad, baja velocidad y amenazas ya premiadas.
+   */
+  private updateNearMisses(_dt: number): void {
+    const p = this.player;
+    const tick = this.simulationTick;
+
+    // Limpiar entradas expiradas periódicamente (sin fugas de memoria)
+    if (tick % 120 === 0 && this.nearMissCooldowns.size > 0) {
+      for (const [k, expTick] of this.nearMissCooldowns) {
+        if (expTick <= tick) this.nearMissCooldowns.delete(k);
+      }
+    }
+
+    if (p.invulnTimer > 0) return;
+    const speed = Math.hypot(p.vx, p.vy);
+
+    const recordNearMiss = (
+      threatKey: string,
+      tx: number,
+      ty: number,
+      cooldownTicks: number,
+      intensity: number,
+    ): void => {
+      const exp = this.nearMissCooldowns.get(threatKey) ?? 0;
+      if (exp > tick) return;
+      this.nearMissCooldowns.set(threatKey, tick + cooldownTicks);
+      this.nearMisses++;
+      this.awardBoundedFlowTurbo('near_miss', FLOW_CONSTANTS.nearMissBaseTurbo * (0.8 + intensity * 0.4));
+      this.comboTimer = Math.min(4.2, Math.max(this.comboTimer, 2.2));
+      const pts = this.addScore(Math.round(55 + intensity * 45 + this.flowStreak * 15));
+      const angle = Math.atan2(ty - p.y, tx - p.x);
+      this.nearMissArcs.push({
+        x: p.x,
+        y: p.y,
+        angle,
+        life: 0.34,
+        maxLife: 0.34,
+        intensity,
+      });
+      this.addFloatingText(
+        p.x,
+        p.y - 38,
+        `${getMessages().sim.nearMiss} +${pts}`,
+        FRACTURE_PALETTE.cyanCore,
+      );
+      this.emit({ type: 'nearMiss', x: p.x, y: p.y, intensity, flowChain: this.flowStreak });
+    };
+
+    // 1. Proyectiles enemigos (swept segment-to-segment para evitar tunneling)
+    for (const proj of this.projectiles) {
+      if (!proj.active || proj.owner !== 'enemy') continue;
+      const dist = closestDistSegmentToSegment(
+        this.prevPlayerX,
+        this.prevPlayerY,
+        p.x,
+        p.y,
+        proj.prevX,
+        proj.prevY,
+        proj.x,
+        proj.y,
+      );
+      const hitDist = p.radius + proj.radius;
+      const outerDist = hitDist + FLOW_CONSTANTS.nearMissProjectileMargin;
+      if (dist > hitDist + 0.5 && dist <= outerDist) {
+        const intensity = clamp(1 - (dist - hitDist) / FLOW_CONSTANTS.nearMissProjectileMargin, 0.25, 1);
+        // Cada proyectil solo puede premiar una vez durante toda su vida útil
+        recordNearMiss(`proj:${proj.id}`, proj.x, proj.y, 900, intensity);
+      }
+    }
+
+    // 2. Enemigos móviles o en ataque (excluye contactos reales / driftGraze del mismo tick)
+    if (speed >= FLOW_CONSTANTS.nearMissMinSpeed * 0.75) {
+      for (const e of this.enemies) {
+        if (this.collidedEnemyIdsThisTick.has(e.id)) continue;
+        const isThreat = e.state === 'attack' || e.role === 'rammer' || Math.hypot(e.vx, e.vy) > 40;
+        if (!isThreat && speed < FLOW_CONSTANTS.nearMissMinSpeed) continue;
+        const dist = closestDistSegmentToSegment(
+          this.prevPlayerX,
+          this.prevPlayerY,
+          p.x,
+          p.y,
+          e.x,
+          e.y,
+          e.x,
+          e.y,
+        );
+        const hitDist = p.radius + e.radius;
+        const outerDist = hitDist + FLOW_CONSTANTS.nearMissEnemyMargin;
+        if (dist > hitDist + 1.5 && dist <= outerDist) {
+          const intensity = clamp(1 - (dist - hitDist) / FLOW_CONSTANTS.nearMissEnemyMargin, 0.25, 1);
+          recordNearMiss(`enemy:${e.id}`, e.x, e.y, 96, intensity);
+        }
+      }
+    }
+
+    // 3. Pasada rápida junto a obstáculos sólidos (habilita Slalom emergente)
+    if (speed >= 205) {
+      for (let i = 0; i < this.obstacles.length; i++) {
+        const obs = this.obstacles[i];
+        if (obs.destroyed) continue;
+        const dist = distPointToRect(p.x, p.y, obs.x, obs.y, obs.w, obs.h);
+        const hitDist = p.radius;
+        const outerDist = hitDist + FLOW_CONSTANTS.nearMissObstacleMargin;
+        if (dist > hitDist + 2 && dist <= outerDist) {
+          const ocx = obs.x + obs.w / 2;
+          const ocy = obs.y + obs.h / 2;
+          const side = Math.sign((p.x - ocx) * p.vy - (p.y - ocy) * p.vx);
+          if (side !== 0 && i !== this.slalomLastObsId) {
+            if (this.slalomLastSide !== 0 && side !== this.slalomLastSide && this.slalomTimer > 0) {
+              this.slalomStreak++;
+              if (this.slalomStreak >= 1) {
+                this.triggerManeuver('slalom', getMessages().sim.maneuverSlalom, FRACTURE_PALETTE.amberHot);
+                this.slalomStreak = 0;
+              }
+            }
+            this.slalomLastObsId = i;
+            this.slalomLastSide = side;
+            this.slalomTimer = 2.4;
+          }
+        }
+      }
+    }
+  }
+
   private firePlayerWeapon(): void {
     const p = this.player;
     const w = p.weapon;
+    const playerSpeed = Math.hypot(p.vx, p.vy);
+    const isMovingFast = playerSpeed > 95 || p.isDrifting;
     const rapidMul = this.hasModule('rapid_loader') ? 0.78 : 1;
+    const ramPenaltyMul = this.hasModule('ramrunner_rig') ? 1.12 : 1;
+    const mobileCadenceMul = this.hasModule('mobile_gunner') && isMovingFast ? 0.75 : 1;
+    const mobileStandDmgMul = this.hasModule('mobile_gunner') && !isMovingFast ? 0.85 : 1;
     const extraPierce = (this.hasModule('pierce_rounds') ? 1 : 0) + (this.hasMutator('fracture_plasma_pierce') ? 1 : 0);
     const blastMul = this.hasModule('blast_expander') ? 1.28 : 1;
-    const driftDmgMul = this.driftBonusActive ? 1.2 : 1;
+    const driftDmgMul = (this.driftBonusActive ? 1.2 : 1) * mobileStandDmgMul;
 
-    p.fireCooldown = w.cooldown * rapidMul;
+    p.fireCooldown = w.cooldown * rapidMul * ramPenaltyMul * mobileCadenceMul;
     p.muzzleFlash = 0.08;
 
     const muzzleDist = p.radius + 14;
@@ -1913,9 +2783,10 @@ export class FractureSimulation {
         continue;
       }
 
-      // Colisión contra obstáculos sólidos
+      // Colisión contra obstáculos sólidos y barricadas destructibles
       let hitWall = false;
       for (const obs of this.obstacles) {
+        if (obs.destroyed) continue;
         if (
           proj.x + proj.radius > obs.x &&
           proj.x - proj.radius < obs.x + obs.w &&
@@ -1923,6 +2794,9 @@ export class FractureSimulation {
           proj.y - proj.radius < obs.y + obs.h
         ) {
           hitWall = true;
+          if (obs.kind === 'barricade') {
+            this.damageBarricade(obs, proj.damage, proj.x, proj.y);
+          }
           break;
         }
       }
@@ -1996,7 +2870,13 @@ export class FractureSimulation {
                 break;
               }
             }
-            this.damageEnemy(e, proj.damage, proj.vx * 0.1, proj.vy * 0.1);
+            const isRearShieldCrit =
+              e.role === 'shield' &&
+              e.shieldArc &&
+              Math.abs(normalizeAngle(Math.atan2(proj.y - e.y, proj.x - e.x) - e.angle)) > Math.PI * 0.62;
+            this.damageEnemy(e, proj.damage, proj.vx * 0.1, proj.vy * 0.1, {
+              isCritical: isRearShieldCrit || Boolean(this.driftBonusActive && proj.weapon === 'rail'),
+            });
             this.spawnImpactSparks(proj.x, proj.y, proj.weapon === 'rail' ? FRACTURE_PALETTE.cyan : FRACTURE_PALETTE.amber, 6);
             if (proj.pierceLeft <= 0) {
               proj.active = false;
@@ -2077,6 +2957,7 @@ export class FractureSimulation {
 
   private hasLineOfSight(x1: number, y1: number, x2: number, y2: number, pad = 2): boolean {
     for (const obs of this.obstacles) {
+      if (obs.destroyed) continue;
       if (this.segmentIntersectsRect(x1, y1, x2, y2, obs, pad)) return false;
     }
     return true;
@@ -2731,6 +3612,188 @@ export class FractureSimulation {
             e.stateTimer = 1.8 * pressureMul;
           }
         }
+      } else if (e.role === 'repairer') {
+        e.stateTimer -= dt;
+        // Buscar aliado dañado más crítico en rango (excluyéndose a sí mismo y al transporte)
+        let healTarget: FractureEnemy | null = null;
+        let lowestRatio = 0.98;
+        for (const cand of this.enemies) {
+          if (cand.id === e.id || cand.role === 'repairer' || cand.isConvoyTarget) continue;
+          const r = cand.hp / Math.max(1, cand.maxHp);
+          if (r < lowestRatio && Math.hypot(cand.x - e.x, cand.y - e.y) <= 360) {
+            lowestRatio = r;
+            healTarget = cand;
+          }
+        }
+
+        if (e.state === 'stun') {
+          e.healTargetId = undefined;
+          e.vx *= 0.85;
+          e.vy *= 0.85;
+          if (e.stateTimer <= 0) {
+            e.state = 'idle';
+            e.stateTimer = 0.9;
+          }
+        } else if (e.state === 'idle') {
+          e.healTargetId = undefined;
+          const desiredDist = healTarget ? 180 : 320;
+          const anchorX = healTarget ? healTarget.x : p.x;
+          const anchorY = healTarget ? healTarget.y : p.y;
+          const adx = anchorX - e.x;
+          const ady = anchorY - e.y;
+          const ad = Math.hypot(adx, ady);
+          const dirA = Math.atan2(ady, adx);
+          let moveAng = dirA;
+          let moveSpd = 128 * enemySpdMul;
+          if (dist < 240) {
+            moveAng = dirToPlayer + Math.PI;
+            moveSpd = 152 * enemySpdMul;
+          } else if (ad < desiredDist - 40) {
+            moveAng = dirA + Math.PI * 0.5 * (e.flankSign ?? 1);
+            moveSpd = 96 * enemySpdMul;
+          }
+          e.vx += (Math.cos(moveAng) * moveSpd - e.vx) * Math.min(1, dt * 4);
+          e.vy += (Math.sin(moveAng) * moveSpd - e.vy) * Math.min(1, dt * 4);
+          e.angle = healTarget ? Math.atan2(healTarget.y - e.y, healTarget.x - e.x) : dirToPlayer;
+          if (healTarget && e.stateTimer <= 0) {
+            e.state = 'telegraph';
+            e.aiAttackKind = 'heal';
+            e.healTargetId = healTarget.id;
+            e.telegraphDuration = 0.45;
+            e.stateTimer = 0.45;
+            e.vx *= 0.4;
+            e.vy *= 0.4;
+            this.emit({ type: 'enemyTelegraph', role: 'repairer', x: e.x, y: e.y });
+          }
+        } else if (e.state === 'telegraph') {
+          e.vx *= 0.86;
+          e.vy *= 0.86;
+          const linked = this.enemies.find((cand) => cand.id === e.healTargetId);
+          if (!linked || linked.hp >= linked.maxHp || Math.hypot(linked.x - e.x, linked.y - e.y) > 410) {
+            e.state = 'idle';
+            e.healTargetId = undefined;
+            e.stateTimer = 0.7;
+          } else {
+            e.angle = Math.atan2(linked.y - e.y, linked.x - e.x);
+            if (e.stateTimer <= 0) {
+              e.state = 'attack';
+              e.stateTimer = 1.65;
+            }
+          }
+        } else if (e.state === 'attack') {
+          e.vx *= 0.88;
+          e.vy *= 0.88;
+          const linked = this.enemies.find((cand) => cand.id === e.healTargetId);
+          if (!linked || linked.hp >= linked.maxHp || Math.hypot(linked.x - e.x, linked.y - e.y) > 430) {
+            e.state = 'recover';
+            e.healTargetId = undefined;
+            e.stateTimer = 0.65;
+          } else {
+            e.angle = Math.atan2(linked.y - e.y, linked.x - e.x);
+            linked.hp = Math.min(linked.maxHp, linked.hp + 15 * dt);
+            if (e.stateTimer <= 0) {
+              e.state = 'recover';
+              e.healTargetId = undefined;
+              e.stateTimer = 0.85;
+            }
+          }
+        } else {
+          e.healTargetId = undefined;
+          e.vx *= 0.9;
+          e.vy *= 0.9;
+          if (e.stateTimer <= 0) {
+            e.state = 'idle';
+            e.aiAttackKind = undefined;
+            e.stateTimer = 1.0 * pressureMul;
+          }
+        }
+      } else if (e.role === 'hunter') {
+        e.stateTimer -= dt;
+        const speed = (188 + Math.min(60, this.wave * 6)) * enemySpdMul;
+        if (e.state === 'idle') {
+          e.interceptX = undefined;
+          e.interceptY = undefined;
+          const leadT = clamp(dist / 520, 0.18, 0.68);
+          const predX = clamp(p.x + p.vx * leadT, 90, ARENA_WIDTH - 90);
+          const predY = clamp(p.y + p.vy * leadT, 90, ARENA_HEIGHT - 90);
+          const flankAng = Math.atan2(predY - e.y, predX - e.x) + (dist < 240 ? 0.25 * (e.flankSign ?? 1) : 0);
+          const steerAng = this.applyStallRecovery(e, flankAng, hasLoS, dirToPlayer, dt);
+          e.vx += (Math.cos(steerAng) * speed - e.vx) * Math.min(1, dt * 5.2);
+          e.vy += (Math.sin(steerAng) * speed - e.vy) * Math.min(1, dt * 5.2);
+          e.angle = Math.atan2(e.vy, e.vx);
+
+          if (hasToken && (e.attackCooldown ?? 0) <= 0 && dist > 110 && dist < 520 && hasLoS) {
+            e.state = 'telegraph';
+            e.aiAttackKind = 'intercept';
+            e.telegraphDuration = 0.56;
+            e.stateTimer = 0.56;
+            e.interceptX = predX;
+            e.interceptY = predY;
+            e.telegraphAngle = Math.atan2(predY - e.y, predX - e.x);
+            e.vx *= 0.25;
+            e.vy *= 0.25;
+            this.emit({ type: 'enemyTelegraph', role: 'hunter', x: e.x, y: e.y });
+          }
+        } else if (e.state === 'telegraph') {
+          e.vx *= 0.82;
+          e.vy *= 0.82;
+          // Refinar intercepción en la primera mitad del telegrafiado y fijar luego
+          if (e.stateTimer > 0.22) {
+            const leadT = clamp(dist / 520, 0.22, 0.62);
+            e.interceptX = clamp(p.x + p.vx * leadT, 90, ARENA_WIDTH - 90);
+            e.interceptY = clamp(p.y + p.vy * leadT, 90, ARENA_HEIGHT - 90);
+            e.telegraphAngle = Math.atan2(e.interceptY - e.y, e.interceptX - e.x);
+          }
+          e.angle = e.telegraphAngle;
+          if (e.stateTimer <= 0) {
+            e.state = 'attack';
+            e.stateTimer = 0.44;
+            e.vx = Math.cos(e.telegraphAngle) * 510 * enemySpdMul;
+            e.vy = Math.sin(e.telegraphAngle) * 510 * enemySpdMul;
+          }
+        } else if (e.state === 'attack') {
+          e.angle = Math.atan2(e.vy, e.vx);
+          if (e.stateTimer <= 0) {
+            e.state = 'recover';
+            e.stateTimer = 0.68;
+            e.attackCooldown = 1.45 * pressureMul;
+            e.interceptX = undefined;
+            e.interceptY = undefined;
+          }
+        } else {
+          e.vx *= 0.88;
+          e.vy *= 0.88;
+          if (e.stateTimer <= 0) {
+            e.state = 'idle';
+            e.aiAttackKind = undefined;
+            e.stateTimer = 0.55;
+          }
+        }
+      }
+
+      // Transporte de convoy (P6): sigue waypoints y se ralentiza si mueren sus escoltas
+      if (e.isConvoyTarget && this.sectorEvent && this.sectorEvent.kind === 'convoy' && this.sectorEvent.phase === 'active') {
+        const ev = this.sectorEvent;
+        const wp = ev.waypoints[Math.min(ev.waypointIndex, ev.waypoints.length - 1)];
+        if (wp) {
+          const aliveEscorts = ev.escortIds.filter((eid) => this.enemies.some((cand) => cand.id === eid)).length;
+          const convoySpd = 74 + aliveEscorts * 20;
+          const wdx = wp.x - e.x;
+          const wdy = wp.y - e.y;
+          const wd = Math.hypot(wdx, wdy);
+          if (wd > 4) {
+            e.vx = (wdx / wd) * convoySpd;
+            e.vy = (wdy / wd) * convoySpd;
+            e.angle = Math.atan2(wdy, wdx);
+          }
+          if (wd < 42) {
+            ev.waypointIndex++;
+            if (ev.waypointIndex >= ev.waypoints.length) {
+              this.resolveSectorEvent('escaped');
+              continue;
+            }
+          }
+        }
       }
 
       // Separación entre enemigos para evitar apilamiento
@@ -2775,7 +3838,8 @@ export class FractureSimulation {
       e.y = clamp(rawNextY, 40, ARENA_HEIGHT - 40);
       let hitObs = false;
       for (const obs of this.obstacles) {
-        if (this.resolveCircleRect(e, obs, 0.25)) hitObs = true;
+        if (obs.destroyed) continue;
+        if (this.resolveCircleRect(e, obs, 0.72)) hitObs = true;
       }
 
       // #11 Aturdimiento del ariete al chocar cargando contra un búnker o el perímetro
@@ -2789,22 +3853,65 @@ export class FractureSimulation {
         this.addFloatingText(e.x, e.y - e.radius - 12, getMessages().sim.stunned, '#3DDC97');
       }
 
-      // Contacto enemigo-jugador (recompensa embestida con turbo o roce lateral en derrape)
+      // P3: Enemigo lanzado por embestida detona barriles en cadena con causeId
+      if (e.launchedByRam && e.launchedByRam > 0) {
+        e.launchedByRam = Math.max(0, e.launchedByRam - dt);
+        for (const b of this.barrels) {
+          if (b.destroyed) continue;
+          if (Math.hypot(e.x - b.x, e.y - b.y) <= e.radius + b.radius + 6) {
+            const causeId = e.launchedCauseId ?? this.nextCauseId++;
+            e.launchedByRam = 0;
+            this.recordChainReward(causeId, b.id, 1, b.x, b.y);
+            this.detonateBarrel(b, getMessages().sim.barrelChain, causeId, 1);
+            break;
+          }
+        }
+      }
+
+      // Contacto enemigo-jugador con transferencia de momento por masa (4.7 + 4.8)
       const cd = Math.hypot(p.x - e.x, p.y - e.y);
       if (cd < p.radius + e.radius) {
+        this.collidedEnemyIdsThisTick.add(e.id);
         const nx = cd > 0.001 ? (p.x - e.x) / cd : 1;
         const ny = cd > 0.001 ? (p.y - e.y) / cd : 0;
         const sep = p.radius + e.radius - cd;
-        p.x += nx * sep * 0.5;
-        p.y += ny * sep * 0.5;
-        e.x -= nx * sep * 0.5;
-        e.y -= ny * sep * 0.5;
+        const pMass = getChassisDrivingProfile(p.chassis.id).mass;
+        const eMass = getEnemyCollisionMass(e.role);
+        const totalMass = pMass + eMass;
+        const pShare = eMass / totalMass;
+        const eShare = pMass / totalMass;
+
+        p.x += nx * sep * pShare;
+        p.y += ny * sep * pShare;
+        e.x -= nx * sep * eShare;
+        e.y -= ny * sep * eShare;
+
+        const relVn = (p.vx - e.vx) * nx + (p.vy - e.vy) * ny;
+        const knockBase = relVn < 0 ? Math.min(280, Math.abs(relVn) * 0.9 + 65) : 70;
 
         if (p.isTurbo || (playerSpeed > 280 && p.chassis.id === 'siege')) {
-          this.damageEnemy(e, p.chassis.ramDamage, -nx * 240, -ny * 240);
+          const causeId = this.nextCauseId++;
+          const ramModMul = this.hasModule('ramrunner_rig') ? 1.45 : 1;
+          e.launchedByRam = 0.85;
+          e.launchedCauseId = causeId;
+          this.damageEnemy(
+            e,
+            Math.round(p.chassis.ramDamage * ramModMul),
+            -nx * knockBase * 1.85 * eShare * 2,
+            -ny * knockBase * 1.85 * eShare * 2,
+            { causeId, isCritical: p.isTurbo },
+          );
           this.triggerHitStop(38, HitStopPriority.NORMAL);
-          p.vx += nx * 80;
-          p.vy += ny * 80;
+          p.vx += nx * 110 * pShare;
+          p.vy += ny * 110 * pShare;
+          this.emit({
+            type: 'collisionImpact',
+            x: p.x - nx * p.radius,
+            y: p.y - ny * p.radius,
+            material: 'metal',
+            severity: clamp(knockBase / 240, 0.35, 1),
+            tangential: false,
+          });
         } else {
           const contactDmg =
             e.role === 'rammer' && e.state === 'attack'
@@ -2818,69 +3925,152 @@ export class FractureSimulation {
             this.driftGrazes++;
             this.damagePlayer(reducedDmg);
             // Desvío lateral suave para mantener el flujo de derrape
-            p.vx += (-ny * (p.slipAngle >= 0 ? 1 : -1) + nx * 0.6) * 95;
-            p.vy += (nx * (p.slipAngle >= 0 ? 1 : -1) + ny * 0.6) * 95;
+            p.vx += (-ny * (p.slipAngle >= 0 ? 1 : -1) + nx * 0.6) * (95 * pShare * 1.4);
+            p.vy += (nx * (p.slipAngle >= 0 ? 1 : -1) + ny * 0.6) * (95 * pShare * 1.4);
             this.spawnImpactSparks(p.x - nx * p.radius, p.y - ny * p.radius, FRACTURE_PALETTE.cyanCore, 7);
             this.addFloatingText(p.x, p.y - 38, getMessages().sim.graze, FRACTURE_PALETTE.cyanCore);
             this.emit({ type: 'driftGraze', x: p.x, y: p.y });
           } else {
             this.damagePlayer(contactDmg);
+            p.vx += nx * knockBase * pShare * 0.85;
+            p.vy += ny * knockBase * pShare * 0.85;
           }
-          this.damageEnemy(e, 8, -nx * 140, -ny * 140);
+          this.damageEnemy(e, 8, -nx * knockBase * eShare * 1.6, -ny * knockBase * eShare * 1.6);
         }
       }
     }
   }
 
-  private damageEnemy(enemy: FractureEnemy, dmg: number, knockVx: number, knockVy: number): void {
-    const finalDmg = enemy.state === 'stun' ? Math.round(dmg * 1.4) : dmg;
+  private emitImpactSeverity(tier: ImpactTier, x: number, y: number, intensity: number): void {
+    this.emit({ type: 'impactSeverity', impactTier: tier, x, y, intensity });
+  }
+
+  private recordChainReward(causeId: number, targetId: number, depth: number, x: number, y: number): boolean {
+    let seen = this.chainCauseRewards.get(causeId);
+    if (!seen) {
+      // Limite acotado de entradas para evitar crecimiento ilimitado en partidas largas
+      if (this.chainCauseRewards.size > 64) {
+        const firstKey = this.chainCauseRewards.keys().next().value;
+        if (firstKey !== undefined) this.chainCauseRewards.delete(firstKey);
+      }
+      seen = new Set<number>();
+      this.chainCauseRewards.set(causeId, seen);
+    }
+    if (seen.has(targetId)) return false;
+    seen.add(targetId);
+    if (depth >= 2) {
+      this.chainDetonations++;
+      this.addScore(Math.min(4, depth) * 90);
+      this.combo = Math.min(25, this.combo + 1);
+      this.comboTimer = Math.max(this.comboTimer, 3.0);
+    }
+    this.emit({ type: 'chainReaction', causeId, chainDepth: depth, x, y });
+    this.emitImpactSeverity('chain', x, y, clamp(depth / MAX_CHAIN_DEPTH, 0.35, 1));
+    return true;
+  }
+
+  private spawnPlayerElectricZone(x: number, y: number, radius = 84, life = 3.2): void {
+    if (this.electricZones.length >= 12) return;
+    const id = this.nextEntityId++;
+    this.electricZones.push({
+      id,
+      x: clamp(x, 80, ARENA_WIDTH - 80),
+      y: clamp(y, 80, ARENA_HEIGHT - 80),
+      radius,
+      life,
+      maxLife: life,
+      tickTimer: 0.15,
+    });
+    this.playerElectricZoneIds.add(id);
+  }
+
+  private damageEnemy(
+    enemy: FractureEnemy,
+    dmg: number,
+    knockVx: number,
+    knockVy: number,
+    opts?: { causeId?: number; chainDepth?: number; isCritical?: boolean; isChain?: boolean },
+  ): void {
+    const isStunCrit = enemy.state === 'stun';
+    const isCrit = Boolean(opts?.isCritical || isStunCrit);
+    const finalDmg = isStunCrit ? Math.round(dmg * 1.4) : dmg;
     enemy.hp -= finalDmg;
     enemy.hitFlash = 0.09;
     enemy.vx += knockVx * 0.4;
     enemy.vy += knockVy * 0.4;
 
-    if (enemy.hp <= 0) {
-      const idx = this.enemies.indexOf(enemy);
-      if (idx !== -1) this.enemies.splice(idx, 1);
-
-      this.kills++;
-      this.combo = Math.min(25, this.combo + 1);
-      this.comboTimer = 3.2;
-      if (this.driftBonusActive) {
-        // Recompensa activa por eliminar hostiles en pleno derrape
-        this.player.turbo = Math.min(this.player.turboMax, this.player.turbo + 3.5);
-        this.comboTimer = Math.min(4.0, this.comboTimer + 0.5);
-      }
-      const gained = this.addScore(enemy.scoreValue * Math.max(1, Math.min(6, 1 + Math.floor(this.combo / 3))));
-      this.addFloatingText(enemy.x, enemy.y - 12, `+${gained}`, FRACTURE_PALETTE.amberHot);
-
-      this.spawnExplosionParticles(enemy.x, enemy.y, 14, FRACTURE_PALETTE.amber);
-      this.blastRings.push({
-        x: enemy.x,
-        y: enemy.y,
-        radius: 10,
-        maxRadius: enemy.radius * 2.4,
-        life: 0.28,
-        maxLife: 0.28,
-        color: FRACTURE_PALETTE.amber,
-      });
-
-      this.triggerHitStop(enemy.role === 'drone' ? 22 : 42, enemy.role === 'drone' ? HitStopPriority.LOW : HitStopPriority.NORMAL);
-      if (!this.reducedMotion) {
-        this.camera.shake = Math.max(this.camera.shake, enemy.role === 'drone' ? 3 : 6);
-      }
-
-      // Soltar chatarra y ocasionalmente reparación o turbo
-      const scrapDrops = enemy.role === 'drone' ? 1 : 2;
-      for (let s = 0; s < scrapDrops; s++) {
-        this.spawnPickup(enemy.x, enemy.y, 'scrap', 10);
-      }
-      const roll = this.gameplayRng.next();
-      if (roll < 0.14) this.spawnPickup(enemy.x, enemy.y, 'repair', 18);
-      else if (roll < 0.28) this.spawnPickup(enemy.x, enemy.y, 'turbo', 36);
-
-      this.emit({ type: 'enemyKilled', role: enemy.role, x: enemy.x, y: enemy.y });
+    // Interrumpir curación activa del repairer al recibir impacto
+    if (enemy.role === 'repairer' && enemy.state === 'attack') {
+      enemy.state = 'stun';
+      enemy.stateTimer = 0.4;
+      enemy.healTargetId = undefined;
     }
+
+    if (enemy.hp > 0) {
+      const tier: ImpactTier = opts?.isChain ? 'chain' : isCrit ? 'critical' : 'normal';
+      if (tier !== 'normal') {
+        this.emitImpactSeverity(tier, enemy.x, enemy.y, tier === 'chain' ? 0.78 : 0.6);
+        this.addFloatingText(
+          enemy.x,
+          enemy.y - enemy.radius - 10,
+          tier === 'chain' ? `⚡${finalDmg}` : `${finalDmg}!`,
+          tier === 'chain' ? FRACTURE_PALETTE.cyanCore : FRACTURE_PALETTE.amberHot,
+        );
+      }
+      return;
+    }
+
+    const idx = this.enemies.indexOf(enemy);
+    if (idx !== -1) this.enemies.splice(idx, 1);
+
+    this.kills++;
+    this.combo = Math.min(25, this.combo + 1);
+    this.comboTimer = 3.2;
+    if (this.driftBonusActive) {
+      // Recompensa activa por eliminar hostiles en pleno derrape
+      this.player.turbo = Math.min(this.player.turboMax, this.player.turbo + 3.5);
+      this.comboTimer = Math.min(4.0, this.comboTimer + 0.5);
+    }
+    const gained = this.addScore(enemy.scoreValue * Math.max(1, Math.min(6, 1 + Math.floor(this.combo / 3))));
+    this.addFloatingText(enemy.x, enemy.y - 12, `+${gained}`, opts?.isChain ? FRACTURE_PALETTE.cyanCore : FRACTURE_PALETTE.amberHot);
+
+    this.spawnExplosionParticles(enemy.x, enemy.y, 14, FRACTURE_PALETTE.amber);
+    this.blastRings.push({
+      x: enemy.x,
+      y: enemy.y,
+      radius: 10,
+      maxRadius: enemy.radius * 2.4,
+      life: 0.28,
+      maxLife: 0.28,
+      color: opts?.isChain ? FRACTURE_PALETTE.cyanCore : FRACTURE_PALETTE.amber,
+    });
+
+    this.triggerHitStop(
+      enemy.role === 'drone' ? 22 : opts?.isChain ? 50 : 42,
+      enemy.role === 'drone' ? HitStopPriority.LOW : HitStopPriority.NORMAL,
+    );
+    if (!this.reducedMotion) {
+      this.camera.shake = Math.max(this.camera.shake, enemy.role === 'drone' ? 3 : opts?.isChain ? 7.5 : 6);
+    }
+
+    // Soltar chatarra y ocasionalmente reparación o turbo
+    const scrapDrops = enemy.isConvoyTarget ? 5 : enemy.role === 'drone' ? 1 : 2;
+    for (let s = 0; s < scrapDrops; s++) {
+      this.spawnPickup(enemy.x, enemy.y, 'scrap', enemy.isConvoyTarget ? 18 : 10);
+    }
+    const roll = this.gameplayRng.next();
+    if (roll < 0.14) this.spawnPickup(enemy.x, enemy.y, 'repair', 18);
+    else if (roll < 0.28) this.spawnPickup(enemy.x, enemy.y, 'turbo', 36);
+
+    if (enemy.isConvoyTarget && this.sectorEvent?.kind === 'convoy' && this.sectorEvent.phase !== 'resolved') {
+      this.resolveSectorEvent('intercepted');
+    }
+
+    if (opts?.causeId) {
+      this.recordChainReward(opts.causeId, enemy.id, (opts.chainDepth ?? 1) + 1, enemy.x, enemy.y);
+    }
+    this.emitImpactSeverity(opts?.isChain ? 'chain' : 'kill', enemy.x, enemy.y, enemy.role === 'drone' ? 0.5 : 0.82);
+    this.emit({ type: 'enemyKilled', role: enemy.role, x: enemy.x, y: enemy.y });
   }
 
   private updateMines(dt: number): void {
@@ -2915,18 +4105,36 @@ export class FractureSimulation {
       z.life -= dt;
       z.tickTimer -= dt;
       if (z.life <= 0) {
+        this.playerElectricZoneIds.delete(z.id);
         this.electricZones.splice(i, 1);
         continue;
       }
-      if (z.tickTimer <= 0 && Math.hypot(p.x - z.x, p.y - z.y) <= z.radius + p.radius * 0.45) {
-        z.tickTimer = 0.55;
-        this.damagePlayer(10);
+      if (z.tickTimer <= 0) {
+        const isFriendly = this.playerElectricZoneIds.has(z.id);
+        if (isFriendly) {
+          z.tickTimer = 0.45;
+          for (let j = this.enemies.length - 1; j >= 0; j--) {
+            const e = this.enemies[j];
+            if (Math.hypot(e.x - z.x, e.y - z.y) <= z.radius + e.radius) {
+              this.damageEnemy(e, 11, 0, 0, { isChain: true });
+            }
+          }
+        } else if (Math.hypot(p.x - z.x, p.y - z.y) <= z.radius + p.radius * 0.45) {
+          z.tickTimer = 0.55;
+          this.damagePlayer(10);
+        }
       }
     }
   }
 
-  private detonateBarrel(barrel: FractureBarrel, label: string): void {
+  private detonateBarrel(
+    barrel: FractureBarrel,
+    label: string,
+    causeId?: number,
+    chainDepth = 0,
+  ): void {
     if (barrel.destroyed) return;
+    const activeCauseId = causeId ?? this.nextCauseId++;
 
     // Detonación en cadena real usando computeChainDetonations de @arcadekernel/gameplay-kit
     const candidates = this.barrels.filter((b) => !b.destroyed && b.id !== barrel.id);
@@ -2938,13 +4146,15 @@ export class FractureSimulation {
 
     barrel.destroyed = true;
     this.tutorialBarrelBoom = true;
-    for (const blast of blasts) {
+    for (let bi = 0; bi < blasts.length; bi++) {
+      const blast = blasts[bi];
       for (const other of this.barrels) {
         if (!other.destroyed && Math.hypot(other.x - blast.x, other.y - blast.y) < 4) {
           other.destroyed = true;
         }
       }
-      this.triggerExplosion(blast.x, blast.y, blast.radius, 86, true);
+      const depth = Math.min(MAX_CHAIN_DEPTH, chainDepth + (bi > 0 ? 1 : 0));
+      this.triggerExplosion(blast.x, blast.y, blast.radius, 86, true, activeCauseId, depth);
     }
 
     if (blasts.length > 1) {
@@ -2953,13 +4163,23 @@ export class FractureSimulation {
       this.addFloatingText(barrel.x, barrel.y - 26, `${label} x${blasts.length} · +${bonus}`, FRACTURE_PALETTE.amber);
       this.setNotice(formatText(getMessages().sim.chainDetonation, { count: blasts.length }));
       this.triggerHitStop(68, HitStopPriority.HIGH);
-      this.emit({ type: 'chainBlast', count: blasts.length, x: barrel.x, y: barrel.y });
+      this.emit({ type: 'chainBlast', count: blasts.length, x: barrel.x, y: barrel.y, causeId: activeCauseId, chainDepth: Math.min(MAX_CHAIN_DEPTH, chainDepth + 1) });
+      this.emitImpactSeverity('chain', barrel.x, barrel.y, 0.9);
     } else {
-      this.emit({ type: 'barrelExploded', x: barrel.x, y: barrel.y });
+      this.emit({ type: 'barrelExploded', x: barrel.x, y: barrel.y, causeId: activeCauseId });
     }
   }
 
-  private triggerExplosion(x: number, y: number, radius: number, damage: number, fromPlayer: boolean): void {
+  private triggerExplosion(
+    x: number,
+    y: number,
+    radius: number,
+    damage: number,
+    fromPlayer: boolean,
+    causeId?: number,
+    chainDepth = 0,
+  ): void {
+    const activeCauseId = causeId ?? (fromPlayer ? this.nextCauseId++ : undefined);
     this.blastRings.push({
       x,
       y,
@@ -2980,8 +4200,32 @@ export class FractureSimulation {
       if (d <= radius + e.radius) {
         const falloff = 1 - (d / (radius + e.radius)) * 0.45;
         const ang = Math.atan2(e.y - y, e.x - x);
-        this.damageEnemy(e, Math.round(damage * falloff * (fromPlayer ? 1 : 0.6)), Math.cos(ang) * 240, Math.sin(ang) * 240);
+        this.damageEnemy(
+          e,
+          Math.round(damage * falloff * (fromPlayer ? 1 : 0.6)),
+          Math.cos(ang) * 240,
+          Math.sin(ang) * 240,
+          { causeId: activeCauseId, chainDepth, isChain: chainDepth >= 1 },
+        );
       }
+    }
+
+    // P3: Explosiones propagan detonación a minas cercanas respetando MAX_CHAIN_DEPTH
+    if (chainDepth < MAX_CHAIN_DEPTH) {
+      for (let i = this.mines.length - 1; i >= 0; i--) {
+        const m = this.mines[i];
+        if (Math.hypot(m.x - x, m.y - y) <= radius + m.radius + 10) {
+          this.mines.splice(i, 1);
+          const nextCause = activeCauseId ?? this.nextCauseId++;
+          this.recordChainReward(nextCause, m.id, chainDepth + 1, m.x, m.y);
+          this.triggerExplosion(m.x, m.y, m.blastRadius, 68, true, nextCause, chainDepth + 1);
+        }
+      }
+    }
+
+    // P5 + P3: Bobina de tormenta o cadenas profundas generan zona eléctrica acotada
+    if (fromPlayer && (this.hasModule('stormrunner_coil') || chainDepth >= 2)) {
+      this.spawnPlayerElectricZone(x, y, Math.min(100, radius * 0.68), 3.0);
     }
 
     if (this.boss && fromPlayer) {
@@ -2998,6 +4242,45 @@ export class FractureSimulation {
         this.damagePlayer(Math.round(damage * 0.85));
       }
     }
+
+    for (const obs of this.obstacles) {
+      if (obs.kind !== 'barricade' || obs.destroyed) continue;
+      const dist = distPointToRect(x, y, obs.x, obs.y, obs.w, obs.h);
+      if (dist <= radius) {
+        const falloff = 1 - (dist / Math.max(1, radius)) * 0.45;
+        this.damageBarricade(obs, damage * falloff * 0.85, x, y);
+      }
+    }
+  }
+
+  private damageBarricade(obs: FractureObstacle, amount: number, hitX: number, hitY: number): boolean {
+    if (obs.kind !== 'barricade' || obs.destroyed) return false;
+    const prevHp = obs.hp ?? 45;
+    const nextHp = Math.max(0, prevHp - Math.max(1, amount));
+    obs.hp = nextHp;
+    const cx = obs.x + obs.w / 2;
+    const cy = obs.y + obs.h / 2;
+    if (nextHp <= 0) {
+      obs.destroyed = true;
+      this.spawnImpactSparks(cx, cy, FRACTURE_PALETTE.amberHot, 10);
+      this.spawnExplosionParticles(cx, cy, 8, FRACTURE_PALETTE.rust);
+      this.emit({ type: 'barricadeDestroyed', x: cx, y: cy, material: obs.material ?? 'scrap' });
+      if (!this.reducedMotion) {
+        this.camera.shake = Math.max(this.camera.shake, 5.2);
+      }
+      return true;
+    }
+    if (Math.floor(prevHp / 20) !== Math.floor(nextHp / 20) || prevHp === (obs.maxHp ?? 45)) {
+      this.spawnImpactSparks(hitX, hitY, FRACTURE_PALETTE.amber, 5);
+      this.emit({
+        type: 'barricadeDamaged',
+        x: cx,
+        y: cy,
+        material: obs.material ?? 'scrap',
+        severity: clamp(1 - nextHp / (obs.maxHp ?? 45), 0.1, 1),
+      });
+    }
+    return false;
   }
 
   private getBossSpecForSector(sector: number): { kind: BossKind; name: string; radius: number; hpBase: number; phase1Label: string } {
@@ -3120,6 +4403,11 @@ export class FractureSimulation {
 
     if (!this.hasModule(choice.moduleId)) {
       this.activeModules.push({ id: choice.moduleId, name: choice.moduleName });
+      if (choice.moduleId === 'stormrunner_coil') {
+        const nextMax = Math.max(40, Math.round(this.player.maxHp * 0.9));
+        this.player.maxHp = nextMax;
+        this.player.hp = Math.min(this.player.hp, nextMax);
+      }
     } else {
       this.scrap += 60;
     }
@@ -3132,13 +4420,24 @@ export class FractureSimulation {
     this.routeChoices = [];
     this.mines = [];
     this.electricZones = [];
+    this.playerElectricZoneIds.clear();
+    this.sectorEvent = null;
+    this.sectorEventTriggeredThisSector = false;
+    this.sectorEventDelayTimer = 3.8;
     this.waveBannerTimer = 2.6;
 
-    // Actualizar bioma visual al cambiar de franja de sector
+    // Actualizar bioma visual y regenerar superficies físicas deterministas al cambiar de sector
     const nextBiome = getBiomeForSector(this.sector);
     if (nextBiome.id !== this.biomeId) {
       this.biomeId = nextBiome.id;
       this.biomeBannerTimer = 3.2;
+      this.surfaceZones = generateSurfaceZones(
+        this.seedString,
+        ARENA_WIDTH,
+        ARENA_HEIGHT,
+        this.obstacles,
+        this.biomeId,
+      );
       this.emit({ type: 'biomeChanged', biomeId: nextBiome.id });
     }
 
@@ -3235,6 +4534,7 @@ export class FractureSimulation {
     if (!this.boss || node.destroyed) return;
     node.hp = Math.max(0, node.hp - rawDmg);
     node.hitFlash = 0.09;
+    this.emitImpactSeverity('weak_point', this.boss.x + Math.cos(node.angle) * (this.boss.radius + 12), this.boss.y + Math.sin(node.angle) * (this.boss.radius + 12), 0.72);
     this.damageBoss(Math.round(rawDmg * 0.6));
     if (node.hp <= 0 && this.boss) {
       node.destroyed = true;
@@ -3526,6 +4826,7 @@ export class FractureSimulation {
       this.addFloatingText(b.x, b.y - b.radius - 16, formatText(getMessages().sim.bossPhase2Float, { label: getLocalizedBossPhaseLabel(b.kind, 2) }), FRACTURE_PALETTE.amber);
       this.setNotice(formatText(getMessages().sim.bossPhase2Notice, { name: getLocalizedBossName(b.kind) }));
       this.triggerHitStop(70, HitStopPriority.HIGH);
+      this.emitImpactSeverity('boss_phase', b.x, b.y, 0.92);
       this.emit({ type: 'bossPhase', bossKind: b.kind, x: b.x, y: b.y, count: 2 });
     } else if (b.phase === 2 && ratio <= 0.33 && b.hp > 0) {
       b.phase = 3;
@@ -3546,6 +4847,7 @@ export class FractureSimulation {
       this.addFloatingText(b.x, b.y - b.radius - 16, getMessages().sim.bossPhase3Float, FRACTURE_PALETTE.amberHot);
       this.setNotice(formatText(getMessages().sim.bossPhase3Notice, { name: getLocalizedBossName(b.kind) }));
       this.triggerHitStop(90, HitStopPriority.CRITICAL);
+      this.emitImpactSeverity('boss_phase', b.x, b.y, 1.0);
       this.emit({ type: 'bossPhase', bossKind: b.kind, x: b.x, y: b.y, count: 3 });
     }
 
@@ -3820,18 +5122,31 @@ export class FractureSimulation {
 
   private updateCamera(dt: number, input: FractureInput): void {
     const p = this.player;
+    const speed = Math.hypot(p.vx, p.vy);
     const aimLeadX = clamp((input.aimWorldX - p.x) * 0.16, -95, 95);
     const aimLeadY = clamp((input.aimWorldY - p.y) * 0.16, -65, 65);
-    const targetX = p.x + p.vx * 0.22 + aimLeadX;
-    const targetY = p.y + p.vy * 0.22 + aimLeadY;
-    this.camera.x += (targetX - this.camera.x) * Math.min(1, dt * 6.5);
-    this.camera.y += (targetY - this.camera.y) * Math.min(1, dt * 6.5);
+    // Anticipación sutil de salida de curva (se desactiva con reducedMotion)
+    const curveLeadStrength = this.reducedMotion ? 0 : p.isDrifting ? 56 : Math.min(28, speed * 0.08);
+    const curveLeadX = Math.cos(p.angle) * curveLeadStrength;
+    const curveLeadY = Math.sin(p.angle) * curveLeadStrength;
+    const targetX = p.x + p.vx * 0.22 + aimLeadX + curveLeadX;
+    const targetY = p.y + p.vy * 0.22 + aimLeadY + curveLeadY;
+    const camRate = this.reducedMotion ? 8.5 : 6.2;
+    this.camera.x += (targetX - this.camera.x) * Math.min(1, dt * camRate);
+    this.camera.y += (targetY - this.camera.y) * Math.min(1, dt * camRate);
     this.camera.x = clamp(this.camera.x, 260, ARENA_WIDTH - 260);
     this.camera.y = clamp(this.camera.y, 180, ARENA_HEIGHT - 180);
+
+    const targetZoom = computeTargetCameraZoom(speed, p.isDrifting, p.isTurbo, this.reducedMotion);
+    const prevZoom = this.camera.zoom ?? 1;
+    this.camera.zoom = this.reducedMotion
+      ? 1.0
+      : prevZoom + (targetZoom - prevZoom) * Math.min(1, dt * 3.8);
   }
 
   private pointInsideAnyObstacle(x: number, y: number, margin: number): boolean {
     for (const obs of this.obstacles) {
+      if (obs.destroyed) continue;
       if (
         x > obs.x - margin &&
         x < obs.x + obs.w + margin &&
@@ -3844,17 +5159,22 @@ export class FractureSimulation {
     return false;
   }
 
-  private resolveCircleRect(
+  private resolveCircleRectDetailed(
     body: { x: number; y: number; vx: number; vy: number; radius: number },
     rect: FractureObstacle,
-    bounceFactor: number,
-  ): boolean {
+    bounceScale: number,
+  ): { hit: boolean; nx: number; ny: number; impactSpeed: number; tangentialRatio: number } {
+    if (rect.destroyed) {
+      return { hit: false, nx: 0, ny: 0, impactSpeed: 0, tangentialRatio: 1 };
+    }
     const closestX = clamp(body.x, rect.x, rect.x + rect.w);
     const closestY = clamp(body.y, rect.y, rect.y + rect.h);
     const dx = body.x - closestX;
     const dy = body.y - closestY;
     const distSq = dx * dx + dy * dy;
-    if (distSq >= body.radius * body.radius) return false;
+    if (distSq >= body.radius * body.radius) {
+      return { hit: false, nx: 0, ny: 0, impactSpeed: 0, tangentialRatio: 1 };
+    }
 
     const dist = Math.sqrt(distSq);
     let nx = 0;
@@ -3878,13 +5198,25 @@ export class FractureSimulation {
 
     body.x += nx * pen;
     body.y += ny * pen;
-    const vn = body.vx * nx + body.vy * ny;
-    if (vn < 0) {
-      const r = reflectVelocity(body.vx, body.vy, nx, ny);
-      body.vx = body.vx + (r.x - body.vx) * (0.5 + bounceFactor * 0.5);
-      body.vy = body.vy + (r.y - body.vy) * (0.5 + bounceFactor * 0.5);
-    }
-    return true;
+    const material: ObstacleMaterial = rect.material ?? (rect.kind === 'pillar' ? 'metal' : 'concrete');
+    const resolved = resolveMaterialCollisionVelocity(body.vx, body.vy, nx, ny, material, bounceScale);
+    body.vx = resolved.vx;
+    body.vy = resolved.vy;
+    return {
+      hit: true,
+      nx,
+      ny,
+      impactSpeed: resolved.impactSpeed,
+      tangentialRatio: resolved.tangentialRatio,
+    };
+  }
+
+  private resolveCircleRect(
+    body: { x: number; y: number; vx: number; vy: number; radius: number },
+    rect: FractureObstacle,
+    bounceFactor: number,
+  ): boolean {
+    return this.resolveCircleRectDetailed(body, rect, bounceFactor).hit;
   }
 
   public getHudSnapshot(): FractureHudSnapshot {
@@ -3904,6 +5236,7 @@ export class FractureSimulation {
       isTurbo: p.isTurbo,
       driftBonusActive: this.driftBonusActive,
       driftGrazes: this.driftGrazes,
+      nearMisses: this.nearMisses,
       slipDeg: Math.round(Math.abs((p.slipAngle * 180) / Math.PI)),
       scrap: this.scrap,
       score: this.score,
@@ -3985,6 +5318,288 @@ export class FractureSimulation {
       replaySpeed: this.replaySpeed,
       replayLabel: this.replayLabel,
       ghostActive: this.ghostActive,
+      sectorEvent: this.sectorEvent
+        ? {
+            kind: this.sectorEvent.kind,
+            phase: this.sectorEvent.phase,
+            timer: this.sectorEvent.timer,
+            maxTimer: this.sectorEvent.maxTimer,
+            outcome: this.sectorEvent.outcome,
+          }
+        : null,
+      challenge: this.challenge
+        ? {
+            mode: this.challenge.mode,
+            currentGateIndex: this.challenge.currentGateIndex,
+            gatesPassed: this.challenge.gatesPassed,
+            gatesTotal: this.challenge.gatesTotal,
+            timeRemaining: this.challenge.timeRemaining,
+            score: this.challenge.score,
+            targetScore: this.challenge.targetScore,
+            completed: this.challenge.completed,
+          }
+        : null,
     };
+  }
+
+  // P6: Eventos acotados y deterministas de sector (convoy / emboscada)
+  public triggerSectorEventForTest(kind: 'convoy' | 'ambush'): void {
+    this.startSectorEvent(kind);
+  }
+
+  private startSectorEvent(kind: 'convoy' | 'ambush'): void {
+    this.sectorEventTriggeredThisSector = true;
+    const isTop = this.gameplayRng.nextBoolean();
+    const waypoints =
+      kind === 'convoy'
+        ? [
+            { x: 260, y: isTop ? 220 : ARENA_HEIGHT - 220 },
+            { x: ARENA_WIDTH / 2, y: isTop ? 280 : ARENA_HEIGHT - 280 },
+            { x: ARENA_WIDTH - 200, y: isTop ? 220 : ARENA_HEIGHT - 220 },
+          ]
+        : [];
+    this.sectorEvent = {
+      kind,
+      phase: 'warning',
+      timer: 1.6,
+      maxTimer: 1.6,
+      waypoints,
+      waypointIndex: 0,
+      escortIds: [],
+    };
+    this.emit({ type: 'sectorEventStarted', sectorEventKind: kind });
+    this.setNotice(kind === 'convoy' ? 'CONVOY DETECTADO' : 'EMBOSCADA INMINENTE');
+  }
+
+  private resolveSectorEvent(outcome: 'intercepted' | 'escaped' | 'cleared' | 'expired'): void {
+    if (!this.sectorEvent || this.sectorEvent.phase === 'resolved') return;
+    const ev = this.sectorEvent;
+    ev.phase = 'resolved';
+    ev.outcome = outcome;
+    ev.timer = 1.6;
+    ev.maxTimer = 1.6;
+    if (outcome === 'intercepted') {
+      this.scrap += 65;
+      this.addScore(650);
+      this.setNotice('CONVOY INTERCEPTADO');
+    } else if (outcome === 'escaped') {
+      if (ev.targetId) {
+        const idx = this.enemies.findIndex((en) => en.id === ev.targetId);
+        if (idx !== -1) this.enemies.splice(idx, 1);
+      }
+      this.setNotice('CONVOY ESCAPADO');
+    } else if (outcome === 'cleared') {
+      this.scrap += 40;
+      this.addScore(420);
+      this.setNotice('EMBOSCADA SUPERADA');
+    } else {
+      this.setNotice('EMBOSCADA FINALIZADA');
+    }
+    this.emit({
+      type: 'sectorEventResolved',
+      sectorEventKind: ev.kind,
+      sectorEventOutcome: outcome,
+    });
+  }
+
+  private updateSectorEvent(dt: number): void {
+    if (this.sector < 2 || this.boss) return;
+    if (!this.sectorEvent) {
+      if (!this.sectorEventTriggeredThisSector && this.enemies.length > 0) {
+        this.sectorEventDelayTimer -= dt;
+        if (this.sectorEventDelayTimer <= 0) {
+          const kind = this.gameplayRng.nextBoolean() ? 'convoy' : 'ambush';
+          this.startSectorEvent(kind);
+        }
+      }
+      return;
+    }
+
+    const ev = this.sectorEvent;
+    ev.timer -= dt;
+
+    if (ev.phase === 'warning') {
+      if (ev.timer <= 0) {
+        ev.phase = 'active';
+        if (ev.kind === 'convoy') {
+          ev.timer = 18;
+          ev.maxTimer = 18;
+          const start = ev.waypoints[0];
+          const transportId = this.nextEntityId++;
+          const maxHp = Math.round(180 + this.sector * 25);
+          this.enemies.push({
+            id: transportId,
+            role: 'shield',
+            x: start.x,
+            y: start.y,
+            vx: 0,
+            vy: 0,
+            angle: 0,
+            radius: 26,
+            hp: maxHp,
+            maxHp,
+            state: 'idle',
+            stateTimer: 99,
+            telegraphDuration: 0.5,
+            telegraphAngle: 0,
+            targetX: start.x,
+            targetY: start.y,
+            hitFlash: 0,
+            scoreValue: 500,
+            shieldArc: 0.9,
+            isConvoyTarget: true,
+          });
+          ev.targetId = transportId;
+          ev.waypointIndex = 1;
+          for (let k = 0; k < 2; k++) {
+            this.spawnEnemy('drone', this.wave);
+            const esc = this.enemies[this.enemies.length - 1];
+            if (esc) {
+              esc.x = clamp(start.x + (k === 0 ? -48 : 48), 110, ARENA_WIDTH - 110);
+              esc.y = clamp(start.y + (k === 0 ? -42 : 42), 110, ARENA_HEIGHT - 110);
+              ev.escortIds.push(esc.id);
+            }
+          }
+        } else {
+          ev.timer = 16;
+          ev.maxTimer = 16;
+          const roles: EnemyRole[] = ['hunter', 'drone', 'drone'];
+          for (let k = 0; k < roles.length; k++) {
+            this.spawnEnemy(roles[k], this.wave);
+            const fl = this.enemies[this.enemies.length - 1];
+            if (fl) {
+              const ang = (Math.PI * 2 * k) / roles.length + this.gameplayRng.range(-0.25, 0.25);
+              fl.x = clamp(this.player.x + Math.cos(ang) * 380, 110, ARENA_WIDTH - 110);
+              fl.y = clamp(this.player.y + Math.sin(ang) * 380, 110, ARENA_HEIGHT - 110);
+              ev.escortIds.push(fl.id);
+            }
+          }
+        }
+      }
+      return;
+    }
+
+    if (ev.phase === 'active') {
+      if (ev.kind === 'convoy') {
+        const transportAlive = this.enemies.some((en) => en.id === ev.targetId);
+        if (!transportAlive) {
+          this.resolveSectorEvent('intercepted');
+        } else if (ev.timer <= 0) {
+          this.resolveSectorEvent('escaped');
+        }
+      } else {
+        const ambushAlive = ev.escortIds.some((eid) => this.enemies.some((en) => en.id === eid));
+        if (!ambushAlive) {
+          this.resolveSectorEvent('cleared');
+        } else if (ev.timer <= 0) {
+          this.resolveSectorEvent('expired');
+        }
+      }
+      return;
+    }
+
+    if (ev.phase === 'resolved' && ev.timer <= 0) {
+      this.sectorEvent = null;
+    }
+  }
+
+  // 4.10: Modos de desafío de conducción deterministas (Time Trial / Drift Challenge / Slalom)
+  private setupChallengeCourse(): void {
+    const mode = this.expeditionMode;
+    if (mode !== 'time_trial' && mode !== 'drift_challenge' && mode !== 'slalom') return;
+    const gates: ChallengeGate[] = [];
+    const cx = ARENA_WIDTH / 2;
+    const cy = ARENA_HEIGHT / 2;
+
+    if (mode === 'time_trial') {
+      const pts = [
+        { x: cx + 280, y: cy + 80, a: 0 },
+        { x: cx + 520, y: cy - 220, a: -0.9 },
+        { x: cx + 40, y: cy - 420, a: Math.PI },
+        { x: cx - 500, y: cy - 200, a: Math.PI * 0.72 },
+        { x: cx - 440, y: cy + 280, a: 0.25 },
+        { x: cx, y: cy + 160, a: -0.1 },
+      ];
+      pts.forEach((pt, idx) => {
+        gates.push({ id: this.nextEntityId++, x: pt.x, y: pt.y, angle: pt.a, width: 120, passed: false, index: idx });
+      });
+    } else if (mode === 'slalom') {
+      const count = 8;
+      for (let i = 0; i < count; i++) {
+        const t = i / (count - 1);
+        const gx = 280 + t * (ARENA_WIDTH - 560);
+        const gy = cy + (i % 2 === 0 ? -210 : 210) + this.gameplayRng.range(-28, 28);
+        gates.push({ id: this.nextEntityId++, x: gx, y: gy, angle: Math.PI * 0.5, width: 112, passed: false, index: i });
+      }
+      this.player.x = 200;
+      this.player.y = cy;
+      this.player.angle = 0;
+    }
+
+    this.challenge = {
+      mode,
+      gates,
+      currentGateIndex: 0,
+      timeRemaining: mode === 'drift_challenge' ? 60 : mode === 'slalom' ? 45 : 60,
+      targetScore: mode === 'drift_challenge' ? 1200 : 0,
+      score: 0,
+      completed: false,
+      gatesPassed: 0,
+      gatesTotal: gates.length,
+    };
+  }
+
+  private updateChallenge(dt: number): void {
+    const ch = this.challenge;
+    if (!ch || ch.completed) return;
+    ch.timeRemaining = Math.max(0, ch.timeRemaining - dt);
+
+    if (ch.mode === 'drift_challenge') {
+      this.score = ch.score;
+      if (ch.score >= ch.targetScore || ch.timeRemaining <= 0) {
+        ch.completed = true;
+        this.phase = 'VICTORY';
+        if (this.score > this.bestScore) this.bestScore = this.score;
+        this.emit({ type: 'challengeCompleted', challengeMode: ch.mode, x: this.player.x, y: this.player.y });
+      }
+      return;
+    }
+
+    const activeGate = ch.gates[ch.currentGateIndex];
+    if (activeGate) {
+      const d = Math.hypot(this.player.x - activeGate.x, this.player.y - activeGate.y);
+      if (d <= activeGate.width * 0.56 + this.player.radius) {
+        activeGate.passed = true;
+        ch.gatesPassed++;
+        ch.currentGateIndex++;
+        const speedBonus = Math.round(Math.hypot(this.player.vx, this.player.vy) * 0.45);
+        ch.score += 150 + speedBonus;
+        this.score = ch.score;
+        this.addFloatingText(activeGate.x, activeGate.y - 24, `+${150 + speedBonus}`, FRACTURE_PALETTE.cyanCore);
+        this.emit({
+          type: 'challengeGatePassed',
+          challengeMode: ch.mode,
+          gateIndex: activeGate.index,
+          x: activeGate.x,
+          y: activeGate.y,
+        });
+        if (ch.currentGateIndex >= ch.gates.length) {
+          ch.completed = true;
+          ch.bestTimeSec = Number(this.elapsedSec.toFixed(2));
+          ch.score += Math.round(ch.timeRemaining * 30);
+          this.score = ch.score;
+          this.phase = 'VICTORY';
+          if (this.score > this.bestScore) this.bestScore = this.score;
+          this.emit({ type: 'challengeCompleted', challengeMode: ch.mode, x: this.player.x, y: this.player.y });
+          return;
+        }
+      }
+    }
+
+    if (ch.timeRemaining <= 0) {
+      ch.completed = true;
+      this.phase = 'GAME_OVER';
+      this.emit({ type: 'gameOver', x: this.player.x, y: this.player.y });
+    }
   }
 }

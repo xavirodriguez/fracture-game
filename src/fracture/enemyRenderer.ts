@@ -288,6 +288,10 @@ export function drawDetailedEnemyBody(
     drawMiner(ctx, e, r, tick, waveTier, strokeColor, reducedMotion);
   } else if (e.role === 'shield') {
     drawShield(ctx, e, r, tick, waveTier, strokeColor, reducedMotion, shieldDeflectWave);
+  } else if (e.role === 'repairer') {
+    drawRepairer(ctx, e, r, tick, strokeColor, reducedMotion);
+  } else if (e.role === 'hunter') {
+    drawHunter(ctx, e, r, tick, waveTier, strokeColor, reducedMotion);
   } else {
     drawArtillery(ctx, e, r, tick, waveTier, strokeColor, reducedMotion);
   }
@@ -1162,6 +1166,96 @@ function drawArtillery(
   }
 }
 
+function drawRepairer(
+  ctx: CanvasRenderingContext2D,
+  e: FractureEnemy,
+  r: number,
+  tick: number,
+  strokeColor: string,
+  reducedMotion: boolean,
+): void {
+  const healing = e.state === 'attack' || e.state === 'telegraph';
+  ctx.fillStyle = createHullGradient(ctx, r, '#2D594B', '#1B3A31', '#0E1F1A', e.hitFlash);
+  ctx.strokeStyle = strokeColor;
+  ctx.lineWidth = 2.2;
+  traceEnemySilhouette(ctx, 'repairer', r);
+  ctx.fill();
+  ctx.stroke();
+
+  if (e.hitFlash <= 0) {
+    // Cruz de soporte diegética (legible sin depender solo del color)
+    ctx.fillStyle = healing ? '#6EE7B7' : '#3DDC97';
+    ctx.fillRect(-r * 0.42, -2.5, r * 0.84, 5);
+    ctx.fillRect(-2.5, -r * 0.42, 5, r * 0.84);
+
+    // Anillo pulsante de enlace cuando cura
+    if (healing) {
+      const pulse = reducedMotion ? 0.8 : 0.65 + Math.sin(tick * 0.35 + e.id) * 0.3;
+      ctx.strokeStyle = '#6EE7B7';
+      ctx.globalAlpha = pulse;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(0, 0, r + 5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+  }
+}
+
+function drawHunter(
+  ctx: CanvasRenderingContext2D,
+  e: FractureEnemy,
+  r: number,
+  tick: number,
+  waveTier: number,
+  strokeColor: string,
+  reducedMotion: boolean,
+): void {
+  const lunging = e.state === 'attack';
+  const telegraph = e.state === 'telegraph';
+  const plumeLen = lunging ? 18 : telegraph ? 10 : 6;
+  const fGrad = ctx.createLinearGradient(-r * 0.9, 0, -r * 0.9 - plumeLen, 0);
+  fGrad.addColorStop(0, '#FFFFFF');
+  fGrad.addColorStop(0.4, telegraph || lunging ? '#FF633D' : FRACTURE_PALETTE.amberHot);
+  fGrad.addColorStop(1, 'rgba(234, 88, 12, 0)');
+  ctx.fillStyle = fGrad;
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.9, -4);
+  ctx.lineTo(-r * 0.9 - plumeLen, 0);
+  ctx.lineTo(-r * 0.9, 4);
+  ctx.closePath();
+  ctx.fill();
+
+  const topTone = waveTier >= 3 ? '#5E3843' : '#452831';
+  ctx.fillStyle = createHullGradient(ctx, r, topTone, '#2A191F', '#140C0F', e.hitFlash);
+  ctx.strokeStyle = strokeColor;
+  ctx.lineWidth = 2.2;
+  traceEnemySilhouette(ctx, 'hunter', r);
+  ctx.fill();
+  ctx.stroke();
+
+  if (e.hitFlash <= 0) {
+    // Franjas de ala interceptor
+    ctx.strokeStyle = telegraph || lunging ? '#FF633D' : FRACTURE_PALETTE.amberHot;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(r * 1.25, -r * 0.22);
+    ctx.lineTo(r * 0.56, -r * 0.92);
+    ctx.moveTo(r * 1.25, r * 0.22);
+    ctx.lineTo(r * 0.56, r * 0.92);
+    ctx.stroke();
+
+    // Visor óptico central
+    const pulse = reducedMotion ? 1 : 0.78 + Math.sin(tick * 0.4 + e.id) * 0.22;
+    ctx.fillStyle = telegraph || lunging ? '#FFFFFF' : '#FF633D';
+    ctx.globalAlpha = pulse;
+    ctx.beginPath();
+    ctx.arc(r * 0.32, 0, 3.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+}
+
 /**
  * Barra de vida industrial biselada con muescas y cambio de color por daño crítico.
  */
@@ -1420,7 +1514,66 @@ export function drawDetailedEnemyTelegraphs(
         ctx.stroke();
       }
       ctx.restore();
+    } else if (e.role === 'hunter' && typeof e.interceptX === 'number' && typeof e.interceptY === 'number') {
+      ctx.save();
+      ctx.strokeStyle = progress > 0.6 ? '#FF633D' : FRACTURE_PALETTE.amberHot;
+      ctx.lineWidth = 2.2;
+      ctx.setLineDash([8, 6]);
+      ctx.lineDashOffset = -tick * 2.5;
+      ctx.beginPath();
+      ctx.moveTo(e.x, e.y);
+      ctx.lineTo(e.interceptX, e.interceptY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      // Mira de intercepción predicha
+      ctx.beginPath();
+      ctx.arc(e.interceptX, e.interceptY, 14 + (1 - progress) * 14, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(e.interceptX - 18, e.interceptY);
+      ctx.lineTo(e.interceptX + 18, e.interceptY);
+      ctx.moveTo(e.interceptX, e.interceptY - 18);
+      ctx.lineTo(e.interceptX, e.interceptY + 18);
+      ctx.stroke();
+      ctx.restore();
+    } else if (e.role === 'repairer' && e.healTargetId) {
+      const target = enemies.find((cand) => cand.id === e.healTargetId);
+      if (target) {
+        ctx.save();
+        ctx.strokeStyle = '#3DDC97';
+        ctx.lineWidth = 2.4;
+        ctx.setLineDash([6, 5]);
+        ctx.lineDashOffset = -tick * 1.8;
+        ctx.beginPath();
+        ctx.moveTo(e.x, e.y);
+        ctx.lineTo(target.x, target.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
     }
+  }
+
+  // Enlace activo de curación del repairer (visible incluso en estado 'attack')
+  for (const e of enemies) {
+    if (e.role !== 'repairer' || e.state !== 'attack' || !e.healTargetId) continue;
+    const target = enemies.find((cand) => cand.id === e.healTargetId);
+    if (!target) continue;
+    ctx.save();
+    ctx.strokeStyle = '#6EE7B7';
+    ctx.lineWidth = 3.2;
+    ctx.setLineDash([8, 4]);
+    ctx.lineDashOffset = -tick * 2.8;
+    ctx.beginPath();
+    ctx.moveTo(e.x, e.y);
+    ctx.lineTo(target.x, target.y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    // Cruz pequeña en el aliado curado
+    ctx.fillStyle = '#6EE7B7';
+    ctx.fillRect(target.x - 6, target.y - target.radius - 12, 12, 3);
+    ctx.fillRect(target.x - 1.5, target.y - target.radius - 16.5, 3, 12);
+    ctx.restore();
   }
 }
 

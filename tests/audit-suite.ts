@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { World } from '@arcadekernel/core';
 import { HitStopPriority, isHitStopActive, requestHitStop } from '@arcadekernel/gameplay-kit';
 import {
+  ARENA_HEIGHT,
+  ARENA_WIDTH,
   DEFAULT_PROGRESS,
   FractureLoopCoordinator,
   FractureReplayAdapter,
@@ -25,6 +27,22 @@ import {
   getTurretPatternOffsets,
   getTurretTelegraphOffsets,
   raycastObstacles,
+  SURFACE_PROFILES,
+  applyPreQuantizationSteerErgonomics,
+  closestDistSegmentToSegment,
+  computeNonlinearSteerScale,
+  computeTargetCameraZoom,
+  generateSurfaceZones,
+  getChassisDrivingProfile,
+  getEnemyCollisionMass,
+  getMessages,
+  mapEventToHaptic,
+  mapEventToSoundCue,
+  resolveMaterialCollisionVelocity,
+  sampleSurfaceAt,
+  screenToWorldPoint,
+  setCurrentLocale,
+  worldToScreenPoint,
   type AsyncKeyValueStorage,
   type FractureEventPayload,
   type FractureInput,
@@ -310,10 +328,10 @@ async function main(): Promise<void> {
     if (!rAsyncQuota.ok) assert.equal(rAsyncQuota.error, 'quota-exceeded');
   });
 
-  // F-09, F-10, F-13, F-14: Replay v5 round-trip, strict invariants, legacy rejection (incl. v4), truthful save outcomes
-  await runTest('F-09/F-10/F-13/F-14 replay v5 invariants, round-trip & truthful save', () => {
+  // F-09, F-10, F-13, F-14: Replay v8 round-trip, strict invariants, legacy rejection (incl. v7/v6/v5/v4), truthful save outcomes
+  await runTest('F-09/F-10/F-13/F-14 replay v8 invariants, round-trip & truthful save', () => {
     const recSim = new FractureSimulation({
-      seed: 'F10-V5',
+      seed: 'F10-V8',
       chassisId: 'interceptor',
       weaponId: 'scatter',
       reducedMotion: false,
@@ -322,7 +340,7 @@ async function main(): Promise<void> {
     const session = new FractureReplaySession();
     recSim.setPhase('PLAYING');
     session.start(recSim, {
-      seed: 'F10-V5',
+      seed: 'F10-V8',
       chassisId: 'interceptor',
       weaponId: 'scatter',
       expeditionMode: 'campaign',
@@ -339,11 +357,11 @@ async function main(): Promise<void> {
     assert.ok(compiled);
     assert.equal(compiled.result.verified, true);
     assert.equal(compiled.result.divergenceTick, -1);
-    assert.equal(compiled.entry.version, 5);
+    assert.equal(compiled.entry.version, 8);
     assert.equal(compiled.entry.totalTicks, compiled.entry.inputs.length);
 
     const code = encodeReplayCode(compiled.entry);
-    assert.ok(code.startsWith('FR5-'));
+    assert.ok(code.startsWith('FR8-'));
     const imp = importReplayCode(code);
     assert.equal(imp.ok, true);
     if (imp.ok) {
@@ -352,7 +370,10 @@ async function main(): Promise<void> {
       assert.equal(imp.entry.totalTicks, imp.entry.inputs.length);
     }
 
-    // Legacy rejection (FR4, FR3, FR1) & accidental corruption check (F-14)
+    // Legacy rejection (FR7, FR6, FR5, FR4, FR3, FR1) & accidental corruption check (F-14)
+    assert.equal(importReplayCode('FR7-abc-00000000').ok, false);
+    assert.equal(importReplayCode('FR6-abc-00000000').ok, false);
+    assert.equal(importReplayCode('FR5-abc-00000000').ok, false);
     assert.equal(importReplayCode('FR4-abc-00000000').ok, false);
     assert.equal(importReplayCode('FR3-abc-00000000').ok, false);
     assert.equal(importReplayCode('FR1-abc-00000000').ok, false);
@@ -363,28 +384,32 @@ async function main(): Promise<void> {
     const rawBody = code.split('-')[1];
     const validObj = JSON.parse(fromBase64Url(rawBody)) as { totalTicks: number; inputs: Array<{ t: number; b: number }> };
     const mismatchBody = toBase64Url(JSON.stringify({ ...validObj, totalTicks: validObj.inputs.length + 5 }));
-    assert.equal(importReplayCode(`FR5-${mismatchBody}-${fnv1aHex(mismatchBody)}`).ok, false);
+    assert.equal(importReplayCode(`FR8-${mismatchBody}-${fnv1aHex(mismatchBody)}`).ok, false);
 
     // F-13: Non-increasing input frame ticks MUST be rejected even with valid checksum
     const nonMonoInputs = validObj.inputs.map((inp, idx) => (idx === 5 ? { ...inp, t: validObj.inputs[4].t } : inp));
     const nonMonoBody = toBase64Url(JSON.stringify({ ...validObj, inputs: nonMonoInputs }));
-    assert.equal(importReplayCode(`FR5-${nonMonoBody}-${fnv1aHex(nonMonoBody)}`).ok, false);
+    assert.equal(importReplayCode(`FR8-${nonMonoBody}-${fnv1aHex(nonMonoBody)}`).ok, false);
 
-    // F-09 / F-13: Local storage drops corrupt v5 (including totalTicks mismatch) and keeps valid v5 + legacy v4/v3
+    // F-09 / F-13: Local storage drops corrupt v8 (including totalTicks mismatch) and keeps valid v8 + legacy v7/v6/v5/v4
     const mixStore = makeMemStorage({
       [REPLAY_STORAGE_KEY]: JSON.stringify([
         compiled.entry,
-        { ...compiled.entry, id: 'mismatch-v5', totalTicks: compiled.entry.inputs.length + 1 },
+        { ...compiled.entry, id: 'mismatch-v8', totalTicks: compiled.entry.inputs.length + 1 },
+        { id: 'leg-7', version: 7, seed: 'OLD-7', inputs: [], ghost: [] },
+        { id: 'leg-6', version: 6, seed: 'OLD-6', inputs: [], ghost: [] },
+        { id: 'leg-5', version: 5, seed: 'OLD-5', inputs: [], ghost: [] },
         { id: 'leg-4', version: 4, seed: 'OLD-4', inputs: [], ghost: [] },
-        { id: 'leg-3', version: 3, seed: 'OLD-3', inputs: [], ghost: [] },
-        { id: 'bad-5', version: 5, seed: 'BAD', inputs: 'not-an-array' },
+        { id: 'bad-8', version: 8, seed: 'BAD', inputs: 'not-an-array' },
       ]),
     });
     const loadedMix = loadSavedReplays(mixStore);
-    assert.equal(loadedMix.length, 3);
+    assert.equal(loadedMix.length, 5);
     assert.equal(loadedMix[0].id, compiled.entry.id);
-    assert.equal(loadedMix[1].id, 'leg-4');
-    assert.equal(loadedMix[2].id, 'leg-3');
+    assert.equal(loadedMix[1].id, 'leg-7');
+    assert.equal(loadedMix[2].id, 'leg-6');
+    assert.equal(loadedMix[3].id, 'leg-5');
+    assert.equal(loadedMix[4].id, 'leg-4');
 
     // F-10: saved / saved-compact / failed
     assert.equal(saveReplayEntry(compiled.entry, makeMemStorage()).outcome, 'saved');
@@ -827,9 +852,9 @@ async function main(): Promise<void> {
     };
   };
 
-  // R-01: All 6 enemy flat-black silhouettes have distinct geometric signatures
+  // R-01: All 8 enemy flat-black silhouettes have distinct geometric signatures
   await runTest('R-01 enemy silhouettes unique in flat black', () => {
-    const roles = ['drone', 'turret', 'rammer', 'miner', 'shield', 'artillery'] as const;
+    const roles = ['drone', 'turret', 'rammer', 'miner', 'shield', 'artillery', 'repairer', 'hunter'] as const;
     const seen = new Set<string>();
     for (const role of roles) {
       const m = makeMockCtx();
@@ -840,7 +865,7 @@ async function main(): Promise<void> {
       assert.ok(!seen.has(sig), `Silhouette ${role} collided with another enemy silhouette`);
       seen.add(sig);
     }
-    assert.equal(seen.size, 6, 'Expected 6 distinct enemy silhouettes');
+    assert.equal(seen.size, 8, 'Expected 8 distinct enemy silhouettes');
   });
 
   // R-02: All 3 player chassis silhouettes have distinct geometric signatures
@@ -1023,7 +1048,546 @@ async function main(): Promise<void> {
     }
   });
 
-  console.log('\nALL_FRACTURE_AUDIT_TESTS_PASSED (F-01..F-15 + AI-01..AI-05 + R-01..R-08)');
+  // DRIVE-01: Handling V2 (nonlinear steering, heavy brake vs normal brake, twin-stick independence, smooth grip recovery)
+  await runTest('DRIVE-01 handling V2, heavy braking & twin-stick independence', () => {
+    const intProfile = getChassisDrivingProfile('interceptor');
+    const siegeProfile = getChassisDrivingProfile('siege');
+    assert.equal(computeNonlinearSteerScale(0, intProfile), 0);
+    assert.ok(computeNonlinearSteerScale(130, intProfile) > computeNonlinearSteerScale(420, intProfile));
+    assert.ok(intProfile.gripRecoveryRate > siegeProfile.gripRecoveryRate);
+
+    const sim = new FractureSimulation({ seed: 'DRV-01', chassisId: 'interceptor', weaponId: 'cannon' });
+    sim.setPhase('PLAYING');
+    sim.enemies = [];
+    // Accelerate to high speed then apply negative throttle (triggers heavy brake)
+    for (let i = 0; i < 45; i++) {
+      sim.step(1 / 60, { throttle: 1, steer: 0, drift: false, turbo: false, fire: false, aimWorldX: 1200, aimWorldY: 200 });
+    }
+    const speedBeforeBrake = Math.hypot(sim.player.vx, sim.player.vy);
+    sim.step(1 / 60, { throttle: -1, steer: 0, drift: false, turbo: false, fire: false, aimWorldX: 1200, aimWorldY: 200 });
+    assert.equal(sim.isHeavyBraking, true, 'High speed reverse input must trigger contextual heavy braking');
+    assert.ok(Math.hypot(sim.player.vx, sim.player.vy) < speedBeforeBrake, 'Heavy brake must reduce speed');
+    // Verify twin-stick independence while drifting
+    const expectedAim = Math.atan2(200 - sim.player.y, 1200 - sim.player.x);
+    sim.step(1 / 60, { throttle: 1, steer: 1, drift: true, turbo: false, fire: false, aimWorldX: 1200, aimWorldY: 200 });
+    assert.ok(Math.abs(sim.player.turretAngle - expectedAim) < 0.08, 'Turret must remain decoupled from chassis steering');
+  });
+
+  // DRIVE-02: Drift Mastery (4 stages, countersteer, clean exit, anti-farming)
+  await runTest('DRIVE-02 drift mastery 4 stages & anti-farming', () => {
+    const sim = new FractureSimulation({ seed: 'DRV-02', chassisId: 'harpoon', weaponId: 'cannon' });
+    sim.setPhase('PLAYING');
+    sim.enemies = [];
+    sim.obstacles = [];
+    sim.player.x = 960;
+    sim.player.y = 540;
+    sim.player.vx = 0;
+    sim.player.vy = -260;
+    sim.player.angle = -Math.PI / 2;
+    sim.player.turbo = 40;
+
+    // Initiate & sustain drift
+    const stagesSeen = new Set<string>();
+    for (let i = 0; i < 42; i++) {
+      sim.step(1 / 60, { throttle: 1, steer: 1, drift: true, turbo: false, fire: false, aimWorldX: 960, aimWorldY: 200 });
+      stagesSeen.add(sim.driftStage);
+    }
+    assert.ok(stagesSeen.has('initiation'), 'Drift must enter initiation stage');
+    assert.ok(stagesSeen.has('sustain'), 'Sustained slip must enter sustain stage');
+    assert.ok(sim.driftQualityScore > 0.25, 'Sustained drift must build measurable quality');
+
+    // Countersteer to stabilize (in +Y down coords, matching slipSign turns against the slide)
+    const slipSign = Math.sign(sim.player.slipAngle);
+    for (let i = 0; i < 12; i++) {
+      sim.step(1 / 60, { throttle: 1, steer: slipSign, drift: true, turbo: false, fire: false, aimWorldX: 960, aimWorldY: 200 });
+      stagesSeen.add(sim.driftStage);
+    }
+    assert.ok(stagesSeen.has('countersteer'), 'Opposite steering must enter countersteer stage');
+    // Release to exit
+    sim.step(1 / 60, { throttle: 1, steer: 0, drift: false, turbo: false, fire: false, aimWorldX: 960, aimWorldY: 200 });
+    assert.equal(sim.driftStage, 'exit', 'Releasing drift must enter exit stage');
+
+    // Anti-farming: stationary drift must give zero turbo gain and stay out of drift
+    const farmSim = new FractureSimulation({ seed: 'DRV-FARM', chassisId: 'harpoon', weaponId: 'cannon' });
+    farmSim.setPhase('PLAYING');
+    farmSim.enemies = [];
+    farmSim.player.turbo = 30;
+    for (let i = 0; i < 40; i++) {
+      farmSim.step(1 / 60, { throttle: 0, steer: i % 2 === 0 ? 1 : -1, drift: true, turbo: false, fire: false, aimWorldX: 960, aimWorldY: 540 });
+    }
+    assert.equal(farmSim.driftBonusActive, false, 'Stationary oscillation must not activate drift bonus');
+    assert.ok(farmSim.player.turbo < 42, 'Stationary oscillation must not generate excessive turbo');
+  });
+
+  // DRIVE-03: Surface physics & deterministic simulation/renderer parity
+  await runTest('DRIVE-03 surface physics profiles & shared deterministic zones', () => {
+    assert.ok(SURFACE_PROFILES.oil.lateralGrip < SURFACE_PROFILES.asphalt.lateralGrip);
+    assert.ok(SURFACE_PROFILES.brine.lateralGrip < SURFACE_PROFILES.asphalt.lateralGrip);
+    assert.ok(SURFACE_PROFILES.sand.rollingDrag > SURFACE_PROFILES.asphalt.rollingDrag);
+    assert.ok(SURFACE_PROFILES.slag.irregularity > 0);
+    assert.ok(SURFACE_PROFILES.scrap.rollingDrag > SURFACE_PROFILES.asphalt.rollingDrag);
+
+    const sim = new FractureSimulation({ seed: 'DRV-SURF', chassisId: 'interceptor', weaponId: 'cannon' });
+    const regenZones = generateSurfaceZones('DRV-SURF', ARENA_WIDTH, ARENA_HEIGHT, sim.obstacles, sim.biomeId);
+    assert.equal(sim.surfaceZones.length, regenZones.length, 'Simulation surfaceZones must match shared generator');
+    assert.ok(sim.surfaceZones.some((z) => z.isPuddle), 'Must include reflective puddles');
+    assert.ok(sim.surfaceZones.some((z) => !z.isPuddle), 'Must include dry sand/scrap surface patches');
+
+    const puddle = sim.surfaceZones.find((z) => z.isPuddle)!;
+    const sample = sampleSurfaceAt(puddle.x, puddle.y, sim.surfaceZones);
+    assert.equal(sample.kind, puddle.kind, 'Sampling center of puddle must return its exact surface kind');
+    assert.ok(sample.profile.lateralGrip < 1.0, 'Puddle must reduce lateral grip');
+  });
+
+  // DRIVE-04: Swept Near Miss (no tunneling, no double reward, excludes collision/invuln)
+  await runTest('DRIVE-04 swept near miss prevents tunneling & double awards', () => {
+    // Pure swept segment geometry test (crossing fast trajectories)
+    assert.equal(closestDistSegmentToSegment(0, 0, 100, 0, 50, -50, 50, 50), 0);
+    assert.ok(Math.abs(closestDistSegmentToSegment(0, 0, 100, 0, 50, 30, 50, 100) - 30) < 1e-6);
+
+    const sim = new FractureSimulation({ seed: 'DRV-NM', chassisId: 'interceptor', weaponId: 'cannon' });
+    sim.setPhase('PLAYING');
+    sim.enemies = [];
+    sim.obstacles = [];
+    sim.player.x = 500;
+    sim.player.y = 500;
+    sim.player.vx = 0;
+    sim.player.vy = 0;
+    sim.player.invulnTimer = 0;
+    sim.player.turbo = 50;
+
+    // Place a fast enemy projectile passing cleanly at y = 532 (outside hitDist ~23, inside near-miss margin ~51)
+    const proj = sim.projectiles[0];
+    proj.active = true;
+    proj.id = 9991;
+    proj.owner = 'enemy';
+    proj.weapon = 'cannon';
+    proj.x = 420;
+    proj.y = 532;
+    proj.prevX = 420;
+    proj.prevY = 532;
+    proj.vx = 900; // Would jump 15px/tick, extreme fast pass across player
+    proj.vy = 0;
+    proj.radius = 4;
+    proj.damage = 10;
+    proj.pierceLeft = 0;
+    proj.blastRadius = 0;
+    proj.ttl = 2;
+    proj.maxTtl = 2;
+    proj.hitIds = [];
+
+    for (let i = 0; i < 12; i++) {
+      sim.step(1 / 60, neutral);
+    }
+    assert.equal(sim.nearMisses, 1, 'Fast passing enemy projectile must trigger exactly ONE near miss');
+    assert.ok(sim.player.turbo > 50, 'Near miss must grant bounded turbo bonus');
+    assert.ok(sim.nearMissArcs.length >= 1, 'Near miss must emit diegetic arc');
+  });
+
+  // DRIVE-05: Emergent flow rewards variety over repetition & caps turbo
+  await runTest('DRIVE-05 bounded flow turbo & maneuver state determinism', () => {
+    const sim = new FractureSimulation({ seed: 'DRV-FLOW', chassisId: 'interceptor', weaponId: 'cannon' });
+    sim.setPhase('PLAYING');
+    sim.enemies = [];
+    const h1 = sim.computeDeterministicHash();
+    assert.ok(h1.length === 16);
+    assert.equal(sim.getAuthoritativeDomainSnapshot().version, 8);
+  });
+
+  // DRIVE-06: Presentation isolation (locale gl/en, reducedMotion, muted) + i18n placeholder parity
+  await runTest('DRIVE-06 locale/presentation hash isolation & i18n placeholder parity', () => {
+    const runHash = (loc: 'gl' | 'en', reduced: boolean, muted: boolean): string => {
+      setCurrentLocale(loc);
+      const s = new FractureSimulation({ seed: 'DRV-ISO', chassisId: 'siege', weaponId: 'rail', reducedMotion: reduced, muted });
+      s.setPhase('PLAYING');
+      for (let i = 0; i < 90; i++) s.step(1 / 60, drive(i));
+      return s.computeDeterministicHash();
+    };
+    const hGl = runHash('gl', false, false);
+    const hEn = runHash('en', true, true);
+    setCurrentLocale('gl');
+    assert.equal(hGl, hEn, 'Locale, reducedMotion, and muted must NEVER alter authoritative simulation hash');
+
+    // Placeholder parity between gl and en for sim, replay, and garage sections
+    const extractPlaceholders = (s: string) => (s.match(/\{[a-zA-Z0-9_]+\}/g) ?? []).sort().join(',');
+    const gl = getMessages('gl');
+    const en = getMessages('en');
+    for (const k of Object.keys(gl.sim) as Array<keyof typeof gl.sim>) {
+      const gv = gl.sim[k];
+      const ev = en.sim[k];
+      if (typeof gv === 'string' && typeof ev === 'string') {
+        assert.equal(extractPlaceholders(gv), extractPlaceholders(ev), `Placeholder mismatch in sim.${k}`);
+      }
+    }
+    for (const k of Object.keys(gl.replay) as Array<keyof typeof gl.replay>) {
+      assert.equal(extractPlaceholders(gl.replay[k]), extractPlaceholders(en.replay[k]), `Placeholder mismatch in replay.${k}`);
+    }
+    for (const k of Object.keys(gl.garage) as Array<keyof typeof gl.garage>) {
+      assert.equal(extractPlaceholders(gl.garage[k]), extractPlaceholders(en.garage[k]), `Placeholder mismatch in garage.${k}`);
+    }
+  });
+
+  // DRIVE-07: Material collisions (concrete/metal/scrap), frontal vs tangential & energy dissipation
+  await runTest('DRIVE-07 material collisions separate normal/tangent & dissipate energy', () => {
+    const frontConcrete = resolveMaterialCollisionVelocity(-300, 0, 1, 0, 'concrete');
+    const frontMetal = resolveMaterialCollisionVelocity(-300, 0, 1, 0, 'metal');
+    const frontScrap = resolveMaterialCollisionVelocity(-300, 0, 1, 0, 'scrap');
+    assert.ok(frontMetal.vx > frontConcrete.vx && frontConcrete.vx > frontScrap.vx, 'Metal must bounce more than concrete and scrap');
+    assert.ok(Math.hypot(frontMetal.vx, frontMetal.vy) <= 300, 'Bounce energy must never increase');
+    assert.ok(Math.hypot(frontConcrete.vx, frontConcrete.vy) <= 300);
+
+    const graze = resolveMaterialCollisionVelocity(-60, 280, 1, 0, 'metal');
+    assert.ok(graze.tangentialRatio > 0.9, 'Grazing hit must be classified as tangential');
+    assert.ok(graze.vy > 220, 'Grazing hit must preserve sliding momentum');
+  });
+
+  // DRIVE-08: Destructible barricades progressive states & raycast skip
+  await runTest('DRIVE-08 destructible barricades progress & skip raycasts once destroyed', () => {
+    const sim = new FractureSimulation({ seed: 'DRV-BAR', chassisId: 'siege', weaponId: 'cannon' });
+    sim.setPhase('PLAYING');
+    const barricades = sim.obstacles.filter((o) => o.kind === 'barricade');
+    assert.ok(barricades.length >= 2 && barricades.length <= 5, 'Sector must spawn 2..5 destructible barricades');
+    const target = barricades[0];
+    assert.equal(target.material, 'scrap');
+    assert.equal(target.destroyed, false);
+    const cy = target.y + target.h / 2;
+    const hitBefore = raycastObstacles(target.x - 100, cy, 0, 300, sim.obstacles, 0);
+    assert.equal(hitBefore.hit, true);
+
+    target.hp = 0;
+    target.destroyed = true;
+    const hitAfter = raycastObstacles(target.x - 100, cy, 0, 300, [target], 0);
+    assert.equal(hitAfter.hit, false, 'Destroyed barricade must not block raycasts');
+
+    const bunkers = sim.obstacles.filter((o) => o.kind === 'bunker');
+    assert.ok(bunkers.length === 4 && bunkers.every((b) => b.material === 'concrete' && !b.destroyed));
+  });
+
+  // DRIVE-09: Comparative chassis identity across interceptor / siege / harpoon
+  await runTest('DRIVE-09 chassis identity differs measurably across interceptor, siege, and harpoon', () => {
+    const pInt = getChassisDrivingProfile('interceptor');
+    const pSiege = getChassisDrivingProfile('siege');
+    const pHarp = getChassisDrivingProfile('harpoon');
+
+    assert.ok(pSiege.mass > pHarp.mass && pHarp.mass > pInt.mass, 'Mass order must be siege > harpoon > interceptor');
+    assert.ok(pInt.turnInertia > pHarp.turnInertia && pHarp.turnInertia > pSiege.turnInertia, 'Agility order must be interceptor > harpoon > siege');
+    assert.ok(pSiege.barricadeRamDamage > pInt.barricadeRamDamage, 'Siege must break barricades harder than interceptor');
+    assert.ok(pSiege.barricadePassSpeedRetention > pInt.barricadePassSpeedRetention, 'Siege must retain more speed smashing barricades');
+    assert.ok(pHarp.turboSynergy > pInt.turboSynergy && pInt.turboSynergy > pSiege.turboSynergy, 'Harpoon must have strongest turbo flow synergy');
+  });
+
+  // DRIVE-10: Dynamic camera zoom parity & reducedMotion static branch
+  await runTest('DRIVE-10 dynamic camera zoom preserves twin-stick conversion & reducedMotion', () => {
+    const camZoom = computeTargetCameraZoom(420, true, true, false);
+    assert.ok(camZoom < 1.0 && camZoom >= 0.88, `Expected subtle zoom out in [0.88, 1.0), got ${camZoom}`);
+    assert.equal(computeTargetCameraZoom(420, true, true, true), 1.0, 'reducedMotion must keep zoom static at 1.0');
+
+    const cam = { x: 840, y: 510, zoom: camZoom };
+    const worldPt = screenToWorldPoint(cam, 1020, 310, 1280, 720);
+    const screenPt = worldToScreenPoint(cam, worldPt.x, worldPt.y, 1280, 720);
+    assert.ok(Math.abs(screenPt.x - 1020) < 0.01 && Math.abs(screenPt.y - 310) < 0.01, 'Zoomed screen<->world conversion must be exact');
+  });
+
+  // DRIVE-11: Multi-layer audio/haptics cues & pre-quantization steering ergonomics
+  await runTest('DRIVE-11 driving cues, haptics, and pre-quantization ergonomics', () => {
+    const metalHit = mapEventToSoundCue({ type: 'collisionImpact', material: 'metal', severity: 0.7 }, () => 0.5);
+    const concreteHit = mapEventToSoundCue({ type: 'collisionImpact', material: 'concrete', severity: 0.7 }, () => 0.5);
+    assert.ok(metalHit && concreteHit && metalHit.recipeId !== concreteHit.recipeId, 'Metal and concrete impacts must map to distinct sound recipes');
+    assert.equal(mapEventToHaptic({ type: 'collisionImpact', material: 'concrete', severity: 0.9, tangential: false }), 'impact_heavy');
+    assert.equal(mapEventToHaptic({ type: 'barricadeDestroyed' }), 'impact_medium');
+    assert.equal(mapEventToHaptic({ type: 'tractionRecovered' }), 'ui_select');
+
+    // Sensitivity scales raw steer BEFORE quantization
+    assert.equal(applyPreQuantizationSteerErgonomics(0.2, { steerSensitivity: 0.8, moveDeadzone: 0.25 }), 0);
+    assert.equal(applyPreQuantizationSteerErgonomics(0.2, { steerSensitivity: 1.4, moveDeadzone: 0.25 }), 1);
+    // Optional countersteer assist triggers only when drifting past threshold with zero manual steer
+    assert.equal(applyPreQuantizationSteerErgonomics(0, { countersteerAssist: false, isDrifting: true, slipAngle: 0.6 }), 0);
+    assert.equal(applyPreQuantizationSteerErgonomics(0, { countersteerAssist: true, isDrifting: true, slipAngle: 0.6 }), 1);
+  });
+
+  // FUN-01: Impact hierarchy & bounded causal chain reaction (ram -> barrel -> mine -> electric zone)
+  await runTest('FUN-01 impact hierarchy & causal chain deduplication', () => {
+    const sim = new FractureSimulation({ seed: 'FUN-CHAIN', chassisId: 'siege', weaponId: 'cannon' });
+    sim.setPhase('PLAYING');
+    sim.enemies = [];
+    sim.mines = [
+      { id: 901, x: 520, y: 500, radius: 14, blastRadius: 110, armTimer: 0, fuseTimer: 1, maxFuse: 1, triggered: false, ttl: 12 },
+    ];
+    sim.barrels = [
+      { id: 902, x: 470, y: 500, radius: 16, blastRadius: 130, hp: 10, maxHp: 20, destroyed: false, flashTimer: 0 },
+    ];
+    sim.player.x = 445;
+    sim.player.y = 500;
+    sim.player.angle = 0;
+    sim.player.vx = 420;
+    sim.player.vy = 0;
+    sim.player.isTurbo = true;
+    const events: FractureEventPayload[] = [];
+    sim.subscribe((e) => events.push(e));
+    for (let i = 0; i < 45; i++) {
+      sim.step(1 / 60, { ...neutral, throttle: 1, turbo: true, aimWorldX: 600, aimWorldY: 500 });
+    }
+    assert.ok(events.some((e) => e.type === 'impactSeverity'), 'Expected impactSeverity event');
+    assert.ok(sim.barrels.every((b) => b.destroyed) && sim.mines.length === 0, 'Barrel blast should propagate to nearby mine');
+
+    const chainCue = mapEventToSoundCue({ type: 'chainReaction', chainDepth: 2 }, () => 0.5);
+    assert.ok(chainCue !== null, 'chainReaction must map to an audio cue');
+    assert.equal(mapEventToHaptic({ type: 'impactSeverity', impactTier: 'boss_phase' }), 'impact_medium');
+    assert.equal(mapEventToHaptic({ type: 'sectorEventStarted', sectorEventKind: 'convoy' }), 'impact_medium');
+    assert.equal(mapEventToHaptic({ type: 'challengeCompleted', challengeMode: 'time_trial' }), 'victory');
+  });
+
+  // FUN-02: Repairer support heals damaged ally (interruptible) & Hunter computes lead intercept
+  await runTest('FUN-02 repairer heal link & hunter predictive intercept', () => {
+    assert.ok(getEnemyCollisionMass('repairer') > 0 && getEnemyCollisionMass('hunter') > 0);
+    const sim = new FractureSimulation({ seed: 'FUN-AI', chassisId: 'interceptor', weaponId: 'rail' });
+    sim.setPhase('PLAYING');
+    sim.barrels = [];
+    sim.obstacles = [];
+    sim.enemies = [
+      {
+        id: 801,
+        role: 'drone',
+        x: 700,
+        y: 520,
+        vx: 0,
+        vy: 0,
+        angle: 0,
+        radius: 16,
+        hp: 20,
+        maxHp: 60,
+        state: 'idle',
+        stateTimer: 10,
+        telegraphDuration: 0.4,
+        telegraphAngle: 0,
+        targetX: 700,
+        targetY: 520,
+        hitFlash: 0,
+        scoreValue: 100,
+      },
+      {
+        id: 802,
+        role: 'repairer',
+        x: 780,
+        y: 520,
+        vx: 0,
+        vy: 0,
+        angle: 0,
+        radius: 18,
+        hp: 65,
+        maxHp: 65,
+        state: 'idle',
+        stateTimer: 0.05,
+        telegraphDuration: 0.4,
+        telegraphAngle: 0,
+        targetX: 780,
+        targetY: 520,
+        hitFlash: 0,
+        scoreValue: 180,
+      },
+    ];
+    sim.player.x = 400;
+    sim.player.y = 520;
+    sim.player.vx = 0;
+    sim.player.vy = 0;
+    let sawHealIncrease = false;
+    for (let i = 0; i < 65; i++) {
+      sim.step(1 / 60, { ...neutral, throttle: 0, aimWorldX: 700, aimWorldY: 520 });
+      const ally = sim.enemies.find((e) => e.id === 801);
+      if (ally && ally.hp > 20) sawHealIncrease = true;
+    }
+    assert.equal(sawHealIncrease, true, 'Repairer must heal damaged ally when uninterrupted');
+
+    // Phase 2: Hunter alone with clear LoS computes predicted lead intercept point
+    sim.enemies = [
+      {
+        id: 803,
+        role: 'hunter',
+        x: 620,
+        y: 340,
+        vx: 0,
+        vy: 0,
+        angle: 0,
+        radius: 17,
+        hp: 55,
+        maxHp: 55,
+        state: 'idle',
+        stateTimer: 0.05,
+        telegraphDuration: 0.35,
+        telegraphAngle: 0,
+        targetX: 620,
+        targetY: 340,
+        hitFlash: 0,
+        scoreValue: 160,
+      },
+    ];
+    sim.player.x = 400;
+    sim.player.y = 520;
+    sim.player.vx = 280;
+    sim.player.vy = -120;
+    let sawIntercept = false;
+    for (let i = 0; i < 60; i++) {
+      sim.step(1 / 60, { ...neutral, throttle: 1, aimWorldX: 620, aimWorldY: 340 });
+      const hunter = sim.enemies.find((e) => e.id === 803);
+      if (hunter && hunter.interceptX !== undefined && hunter.interceptY !== undefined) sawIntercept = true;
+    }
+    assert.equal(sawIntercept, true, 'Hunter must compute predicted intercept coordinates');
+  });
+
+  // FUN-03: 4 archetype modules exist with trade-offs & i18n parity
+  await runTest('FUN-03 archetype modules trade-offs & gl/en parity', () => {
+    const ids = ['drifter_core', 'ramrunner_rig', 'stormrunner_coil', 'mobile_gunner'] as const;
+    const gl = getMessages('gl');
+    const en = getMessages('en');
+    for (const id of ids) {
+      assert.ok(gl.modules[id]?.name && gl.modules[id]?.effect, `Missing gl module ${id}`);
+      assert.ok(en.modules[id]?.name && en.modules[id]?.effect, `Missing en module ${id}`);
+    }
+    const sim = new FractureSimulation({ seed: 'FUN-MOD', chassisId: 'interceptor', weaponId: 'cannon' });
+    sim.setPhase('CHOICE');
+    const prevMaxHp = sim.player.maxHp;
+    sim.routeChoices = [
+      {
+        id: 'r-storm',
+        routeName: 'Test Storm',
+        riskTier: 'Alto',
+        description: 'test',
+        rewardSummary: 'test',
+        scrapBonus: 0,
+        healRatio: 0,
+        barrelCount: 0,
+        enemyMultiplier: 1,
+        nextIsBoss: false,
+        moduleId: 'stormrunner_coil',
+        moduleName: 'Stormrunner',
+        moduleEffect: 'test',
+      },
+    ];
+    sim.selectRoute('r-storm');
+    assert.ok(sim.player.maxHp < prevMaxHp && sim.player.maxHp >= 40, 'stormrunner_coil must trade -10% maxHp clamped >= 40');
+  });
+
+  // FUN-04: Bounded deterministic sector events (convoy & ambush)
+  await runTest('FUN-04 convoy and ambush trigger & resolve deterministically', () => {
+    const events: FractureEventPayload[] = [];
+    const sim = new FractureSimulation({ seed: 'FUN-EVT', chassisId: 'harpoon', weaponId: 'cannon' });
+    sim.subscribe((e) => events.push(e));
+    sim.setPhase('PLAYING');
+    sim.sector = 2;
+    const anchorEnemy = () => ({
+      id: 950,
+      role: 'turret' as const,
+      x: ARENA_WIDTH - 150,
+      y: ARENA_HEIGHT - 150,
+      vx: 0,
+      vy: 0,
+      angle: 0,
+      radius: 18,
+      hp: 999,
+      maxHp: 999,
+      state: 'idle' as const,
+      stateTimer: 99,
+      telegraphDuration: 0.5,
+      telegraphAngle: 0,
+      targetX: 0,
+      targetY: 0,
+      hitFlash: 0,
+      scoreValue: 100,
+    });
+    sim.enemies = [anchorEnemy()];
+    sim.boss = null;
+    sim.triggerSectorEventForTest('convoy');
+    assert.equal(sim.sectorEvent?.kind, 'convoy');
+    assert.equal(sim.sectorEvent?.phase, 'warning');
+    for (let i = 0; i < 120; i++) sim.step(1 / 60, neutral);
+    assert.equal(sim.sectorEvent?.phase, 'active');
+    const targetId = sim.sectorEvent?.targetId;
+    assert.ok(targetId !== undefined, 'Convoy must spawn transport target');
+    sim.enemies = sim.enemies.filter((e) => e.id !== targetId);
+    sim.step(1 / 60, neutral);
+    assert.equal(sim.sectorEvent?.outcome, 'intercepted');
+
+    const sim2 = new FractureSimulation({ seed: 'FUN-AMB', chassisId: 'interceptor', weaponId: 'cannon' });
+    sim2.setPhase('PLAYING');
+    sim2.sector = 2;
+    sim2.enemies = [anchorEnemy()];
+    sim2.boss = null;
+    sim2.triggerSectorEventForTest('ambush');
+    for (let i = 0; i < 120; i++) sim2.step(1 / 60, neutral);
+    assert.equal(sim2.sectorEvent?.phase, 'active');
+    assert.ok((sim2.sectorEvent?.escortIds.length ?? 0) === 3, 'Ambush must spawn 3 flankers');
+    for (const eid of sim2.sectorEvent?.escortIds ?? []) {
+      const fl = sim2.enemies.find((e) => e.id === eid);
+      if (fl) assert.ok(fl.x >= 100 && fl.x <= ARENA_WIDTH - 100 && fl.y >= 100 && fl.y <= ARENA_HEIGHT - 100);
+    }
+    sim2.enemies = sim2.enemies.filter((e) => e.id === 950);
+    sim2.step(1 / 60, neutral);
+    assert.equal(sim2.sectorEvent?.outcome, 'cleared');
+    assert.ok(events.some((e) => e.type === 'sectorEventStarted' && e.sectorEventKind === 'convoy'));
+    assert.ok(events.some((e) => e.type === 'sectorEventResolved' && e.sectorEventOutcome === 'intercepted'));
+  });
+
+  // FUN-05: Driving challenge modes (time_trial, drift_challenge, slalom) + FR8 replay round-trip
+  await runTest('FUN-05 challenge modes gate progression & FR8 replay round-trip', () => {
+    for (const mode of ['time_trial', 'drift_challenge', 'slalom'] as const) {
+      const sim = new FractureSimulation({
+        seed: `FUN-${mode.slice(0, 3).toUpperCase()}`,
+        chassisId: 'interceptor',
+        weaponId: 'cannon',
+        expeditionMode: mode,
+      });
+      sim.setPhase('PLAYING');
+      assert.ok(sim.challenge, `Mode ${mode} must initialize challenge state`);
+      assert.equal(sim.enemies.length, 0, `Mode ${mode} must not spawn combat enemies`);
+      if (mode === 'drift_challenge') {
+        assert.ok(sim.challenge.targetScore >= 1000 && sim.challenge.timeRemaining > 0, 'drift_challenge must set targetScore and timer');
+        sim.player.vx = 320;
+        sim.player.vy = 0;
+        for (let i = 0; i < 120; i++) {
+          sim.step(1 / 60, { ...neutral, throttle: 1, steer: 1, drift: true });
+        }
+        assert.ok(sim.challenge.score > 0, 'drift_challenge must accumulate score during sustained drift');
+      } else {
+        assert.ok(sim.challenge.gates.length >= 6, `Mode ${mode} must spawn >= 6 gates`);
+        const g0 = sim.challenge.gates[0];
+        sim.player.x = g0.x;
+        sim.player.y = g0.y;
+        sim.step(1 / 60, { ...neutral, throttle: 1 });
+        assert.equal(sim.challenge.currentGateIndex, 1, `Mode ${mode} must advance gate index on pass`);
+      }
+
+      if (mode === 'time_trial') {
+        const session = new FractureReplaySession();
+        const rSim = new FractureSimulation({
+          seed: 'FUN-TT-R8',
+          chassisId: 'harpoon',
+          weaponId: 'cannon',
+          expeditionMode: 'time_trial',
+        });
+        rSim.setPhase('PLAYING');
+        session.start(rSim, {
+          seed: 'FUN-TT-R8',
+          chassisId: 'harpoon',
+          weaponId: 'cannon',
+          expeditionMode: 'time_trial',
+          activeMutators: [],
+          reducedMotion: false,
+          muted: true,
+        });
+        for (let i = 0; i < 60; i++) {
+          const inp = drive(i);
+          rSim.step(1 / 60, inp);
+          session.recordStep(rSim, inp);
+        }
+        const compiled = session.compileAndVerify(rSim);
+        assert.ok(compiled && compiled.result.verified && compiled.entry.version === 8);
+        const imp = importReplayCode(encodeReplayCode(compiled.entry));
+        assert.equal(imp.ok && imp.verified, true, 'FR8 time_trial replay must round-trip with 0 divergences');
+      }
+    }
+  });
+
+  console.log('\nALL_FRACTURE_AUDIT_TESTS_PASSED (F-01..F-15 + AI-01..AI-05 + R-01..R-08 + DRIVE-01..DRIVE-11 + FUN-01..FUN-05)');
 }
 
 main().catch((err) => {

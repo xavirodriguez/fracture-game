@@ -288,6 +288,13 @@ export interface FractureMessages {
     repeatTutorial: string;
     quickTutorial: string;
     startCampaign: string;
+    modeHeading: string;
+    modeCampaign: string;
+    modeEndless: string;
+    modeTimeTrial: string;
+    modeDriftChallenge: string;
+    modeSlalom: string;
+    launchSelectedMode: string;
     achievementsHeading: string;
     unlockedCount: string;
     completed: string;
@@ -322,6 +329,10 @@ export interface FractureMessages {
     mutedAudio: string;
     reducedMotionTitle: string;
     reducedMotionDesc: string;
+    steerSensitivityTitle: string;
+    steerSensitivityDesc: string;
+    countersteerAssistTitle: string;
+    countersteerAssistDesc: string;
     legacyTag: string;
   };
   contracts: {
@@ -396,6 +407,16 @@ export interface FractureMessages {
     blocked: string;
     stunned: string;
     graze: string;
+    nearMiss: string;
+    driftClean: string;
+    driftPerfect: string;
+    flowChain: string;
+    maneuverHandbrake: string;
+    maneuverPowerSlide: string;
+    maneuverJTurn: string;
+    maneuverCountersteer: string;
+    maneuverSlalom: string;
+    maneuverDriftCancel: string;
     chainDetonation: string;
     barrelRam: string;
     barrelArc: string;
@@ -569,12 +590,12 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
     },
     replay: {
       saveAndVerify: 'Gardar e verificar replay',
-      saveCompactBtn: 'Gardar FR5',
+      saveCompactBtn: 'Gardar FR8',
       verifiedOk: 'Replay verificado · 0 diverxencias',
       divergenceAt: 'Diverxencia no tick {tick}',
       portableCodeLabel: 'Código portable de replay',
-      savedCompactNotice: 'Replay gardado (modo compacto) e código FR5 xerado.',
-      savedNotice: 'Replay gardado e código FR5 xerado.',
+      savedCompactNotice: 'Replay gardado (modo compacto) e código FR8 xerado.',
+      savedNotice: 'Replay gardado e código FR8 xerado.',
       codeLabel: 'Código de replay',
       copiedToClipboard: '{label} copiado ao portapapeis.',
       manualFieldReady: '{label} listo no campo de selección manual.',
@@ -584,21 +605,21 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
       codeCopyFail: 'Non se puido copiar o código.',
       saveVerifyFail: 'Non se puido verificar o replay determinista desta partida.',
       saveStorageFail: 'Erro ao gardar o replay no almacenamento local.',
-      saveOkMobile: 'Replay FR5 verificado e gardado.',
+      saveOkMobile: 'Replay FR8 verificado e gardado.',
       importedVerified: 'Replay importado e verificado (0 diverxencias) · Semente {seed} · Pantasma activada.',
       importedDivergence: 'Replay importado con aviso de diverxencia no tick {tick}.',
       importedMobile: 'Replay {seed} importado ({status}).',
       importedUnverified: 'sen verificar',
-      incompatiblePlay: 'Replay v{version} incompatible coa física e IA v5.',
-      incompatibleExport: 'Replay v{version} incompatible coa exportación FR5.',
+      incompatiblePlay: 'Replay v{version} incompatible coa física e condución v8.',
+      incompatibleExport: 'Replay v{version} incompatible coa exportación FR8.',
       replayLabelWeb: 'Semente {seed} · {score} pts · Hash {hash}',
       errEmpty: 'Introduce un código de replay válido.',
       errTooLarge: 'O código supera o tamaño máximo permitido.',
-      errLegacyVersion: 'Este código pertence á versión {version} e non é compatible coa física e IA v5.',
-      errBadFormat: 'Formato non válido. O código debe ser FR5-<datos>-<checksum>.',
+      errLegacyVersion: 'Este código pertence á versión {version} e non é compatible coa física e condución v8.',
+      errBadFormat: 'Formato non válido. O código debe ser FR8-<datos>-<checksum>.',
       errBadChecksum: 'Código alterado ou corrupto: o checksum non coincide.',
       errDecodeFail: 'Non se puido decodificar a carga útil do replay.',
-      errSchemaFail: 'O replay non cumpre o esquema de validación v5.',
+      errSchemaFail: 'O replay non cumpre o esquema de validación v8.',
     },
     garage: {
       heading: 'Garaxe e preparación',
@@ -637,6 +658,13 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
       repeatTutorial: 'Repetir titorial',
       quickTutorial: 'Titorial rápido',
       startCampaign: 'Iniciar campaña',
+      modeHeading: 'Modo de expedición',
+      modeCampaign: 'Campaña',
+      modeEndless: 'Sen fin',
+      modeTimeTrial: 'Time Trial',
+      modeDriftChallenge: 'Drift',
+      modeSlalom: 'Slalom',
+      launchSelectedMode: 'Despregar modo',
       achievementsHeading: 'Fitos de piloto',
       unlockedCount: '{unlocked}/{total} desbloqueados',
       completed: 'Completado',
@@ -644,20 +672,20 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
       replaysHeading: 'Replays gardados e pantasma',
       replaysSavedCount: '{count}/5 gardados',
       noReplaysWeb: 'Aínda non hai replays gardados. Ao rematar unha expedición, preme "Gardar e verificar replay" para validar o seu determinismo e competir contra a túa pantasma.',
-      noReplaysMobile: 'Aínda non hai replays gardados. Remata unha expedición ou importa un código FR5-.',
+      noReplaysMobile: 'Aínda non hai replays gardados. Remata unha expedición ou importa un código FR8-.',
       legacyIncompatible: 'Legado v{version} · Incompatible',
-      verifiedTag: 'v5 · 0 diverxencias',
-      divergenceTag: 'v5 · Div. tick {tick}',
+      verifiedTag: 'v8 · 0 diverxencias',
+      divergenceTag: 'v8 · Div. tick {tick}',
       play: 'Reproducir',
       view: 'Ver',
       ghostActive: 'Pantasma activa',
       enableGhost: 'Activar pantasma',
       deleteReplayAria: 'Eliminar replay',
       lastExportedLabel: 'Último código portable exportado (selección manual dispoñible)',
-      importHeading: 'Importar código de replay (FR5-...)',
-      importDesc: 'Valida o formato v5, o checksum e volve simular a partida antes de gardala e activar a súa pantasma.',
-      importPlaceholder: 'Pega aquí un código FR5-...',
-      importPlaceholderMobile: 'Pega código FR5-...',
+      importHeading: 'Importar código de replay (FR8-...)',
+      importDesc: 'Valida o formato v8, o checksum e volve simular a partida antes de gardala e activar a súa pantasma.',
+      importPlaceholder: 'Pega aquí un código FR8-...',
+      importPlaceholderMobile: 'Pega código FR8-...',
       validateAndImport: 'Validar e importar',
       importBtn: 'Importar',
       controlsHeading: 'Controis, idioma e accesibilidade',
@@ -670,7 +698,11 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
       touchOff: 'Ocultar',
       mutedAudio: 'Audio silenciado',
       reducedMotionTitle: 'Movemento reducido',
-      reducedMotionDesc: 'Atenúa sacudidas de cámara, escintileos, transicións de interface e ondas do shader.',
+      reducedMotionDesc: 'Atenúa sacudidas de cámara, escintileos, transicións de interface, zoom reactivo e ondas do shader.',
+      steerSensitivityTitle: 'Sensibilidade de xiro táctil',
+      steerSensitivityDesc: 'Axusta a resposta do stick antes de rexistrar o input determinista.',
+      countersteerAssistTitle: 'Asistencia de contradirección',
+      countersteerAssistDesc: 'Axuda suave en táctil cando o derrape supera o ángulo óptimo (antes do replay).',
       legacyTag: 'Legado v{version}',
     },
     contracts: {
@@ -721,8 +753,8 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
           detail: 'FractureSimulation e FractureLoopCoordinator corren sen DOM nin React no bucle crítico.',
         },
         {
-          id: 'REPLAY-FR5',
-          title: 'Replays deterministas v5',
+          id: 'REPLAY-FR8',
+          title: 'Replays deterministas v8',
           detail: 'Codificación Base64URL pura (encoding.ts) e entradas cuantizadas (inputFusion.ts).',
         },
         {
@@ -800,7 +832,7 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
       extraHeading: 'Titorial, replays e accesibilidade',
       extraBullets: [
         'Desde a pantalla inicial ou Garaxe podes lanzar o Titorial rápido (4 pasos) para practicar condución, derrape, disparo e cadeas de barrís, con opción de omitir en calquera momento.',
-        'Cada replay verificado pode exportarse como código portable FR5-... con checksum e validación estrita, ou compartir a semente mediante ?seed=.',
+        'Cada replay verificado pode exportarse como código portable FR8-... con checksum e validación estrita, ou compartir a semente mediante ?seed=.',
         'A cámara aplica zoom adaptativo e o minimapa recolócase automaticamente en pantallas estreitas para non estorbar aos controis táctiles.',
         'O axuste de Movemento reducido (respectando tamén a preferencia do sistema) atenúa sacudidas, escintileos, transicións e ondas nos charcos.',
       ],
@@ -823,10 +855,10 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
           ],
         },
         {
-          title: 'Paridade e replays FR5',
+          title: 'Paridade e replays FR8',
           items: [
             'Toda partida usa paso fixo de 60 Hz e entradas cuantizadas compatibles coa versión Web.',
-            'Comparte códigos FR5-... desde o Garaxe para verificar 0 diverxencias entre móbil e escritorio.',
+            'Comparte códigos FR8-... desde o Garaxe para verificar 0 diverxencias entre móbil e escritorio.',
             'O botón Atrás de Android pausa ou reanuda a partida; saír a segundo plano pausa automaticamente.',
           ],
         },
@@ -848,6 +880,16 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
       blocked: 'Bloqueado',
       stunned: 'ATURDIDO',
       graze: 'ROCE',
+      nearMiss: 'POR POUCO',
+      driftClean: 'SAÍDA LIMPA',
+      driftPerfect: 'SAÍDA PERFECTA',
+      flowChain: 'FLUXO x{count}',
+      maneuverHandbrake: 'Xiro freo',
+      maneuverPowerSlide: 'Derrape forte',
+      maneuverJTurn: 'Xiro en J',
+      maneuverCountersteer: 'Contradirección',
+      maneuverSlalom: 'Slalom',
+      maneuverDriftCancel: 'Corte limpo',
       chainDetonation: 'Detonación en cadea x{count}',
       barrelRam: 'Embestida',
       barrelArc: 'Arco',
@@ -984,6 +1026,10 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
       blast_expander: { name: 'Carga expansiva', effect: '+28% raio en morteiro e barrís' },
       scrap_magnet: { name: 'Imán industrial', effect: '+60% alcance magnético e +50% chatarra' },
       rapid_loader: { name: 'Cargador rápido', effect: '+22% cadencia de disparo' },
+      drifter_core: { name: 'Núcleo de derrape', effect: '+28% turbo e +15% pulo derrapando | -12% agarre base' },
+      ramrunner_rig: { name: 'Ariete de impacto', effect: '+45% dano de arremetida e +35% barricadas | -12% cadencia' },
+      stormrunner_coil: { name: 'Bobina de treboada', effect: 'Explosións e cadeas crean zona eléctrica | -10% casco máx.' },
+      mobile_gunner: { name: 'Artilleiro móbil', effect: '+25% cadencia en movemento | -15% dano parado' },
     },
     mutators: {
       fracture_hyper_drift: {
@@ -1288,12 +1334,12 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
     },
     replay: {
       saveAndVerify: 'Save & verify replay',
-      saveCompactBtn: 'Save FR5',
+      saveCompactBtn: 'Save FR8',
       verifiedOk: 'Replay verified · 0 divergences',
       divergenceAt: 'Divergence at tick {tick}',
       portableCodeLabel: 'Portable replay code',
-      savedCompactNotice: 'Replay saved (compact mode) and FR5 code generated.',
-      savedNotice: 'Replay saved and FR5 code generated.',
+      savedCompactNotice: 'Replay saved (compact mode) and FR8 code generated.',
+      savedNotice: 'Replay saved and FR8 code generated.',
       codeLabel: 'Replay code',
       copiedToClipboard: '{label} copied to clipboard.',
       manualFieldReady: '{label} ready in the manual selection field.',
@@ -1303,21 +1349,21 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
       codeCopyFail: 'Could not copy code.',
       saveVerifyFail: 'Could not verify the deterministic replay for this run.',
       saveStorageFail: 'Failed to save replay to local storage.',
-      saveOkMobile: 'FR5 replay verified and saved.',
+      saveOkMobile: 'FR8 replay verified and saved.',
       importedVerified: 'Replay imported and verified (0 divergences) · Seed {seed} · Ghost enabled.',
       importedDivergence: 'Replay imported with divergence warning at tick {tick}.',
       importedMobile: 'Replay {seed} imported ({status}).',
       importedUnverified: 'unverified',
-      incompatiblePlay: 'Replay v{version} is incompatible with v5 physics and AI.',
-      incompatibleExport: 'Replay v{version} is incompatible with FR5 export.',
+      incompatiblePlay: 'Replay v{version} is incompatible with v8 physics and driving.',
+      incompatibleExport: 'Replay v{version} is incompatible with FR8 export.',
       replayLabelWeb: 'Seed {seed} · {score} pts · Hash {hash}',
       errEmpty: 'Enter a valid replay code.',
       errTooLarge: 'The code exceeds the maximum allowed length.',
-      errLegacyVersion: 'This code belongs to version {version} and is incompatible with v5 physics and AI.',
-      errBadFormat: 'Invalid format. Code must be FR5-<data>-<checksum>.',
+      errLegacyVersion: 'This code belongs to version {version} and is incompatible with v8 physics and driving.',
+      errBadFormat: 'Invalid format. Code must be FR8-<data>-<checksum>.',
       errBadChecksum: 'Tampered or corrupt code: checksum mismatch.',
       errDecodeFail: 'Could not decode replay payload.',
-      errSchemaFail: 'Replay does not match the v5 validation schema.',
+      errSchemaFail: 'Replay does not match the v8 validation schema.',
     },
     garage: {
       heading: 'Garage & loadout',
@@ -1356,6 +1402,13 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
       repeatTutorial: 'Replay tutorial',
       quickTutorial: 'Quick tutorial',
       startCampaign: 'Start campaign',
+      modeHeading: 'Expedition mode',
+      modeCampaign: 'Campaign',
+      modeEndless: 'Endless',
+      modeTimeTrial: 'Time Trial',
+      modeDriftChallenge: 'Drift',
+      modeSlalom: 'Slalom',
+      launchSelectedMode: 'Launch mode',
       achievementsHeading: 'Pilot milestones',
       unlockedCount: '{unlocked}/{total} unlocked',
       completed: 'Unlocked',
@@ -1363,20 +1416,20 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
       replaysHeading: 'Saved replays & ghost',
       replaysSavedCount: '{count}/5 saved',
       noReplaysWeb: 'No saved replays yet. After completing a run, press "Save & verify replay" to validate determinism and race your ghost.',
-      noReplaysMobile: 'No saved replays yet. Finish a run or import an FR5- code.',
+      noReplaysMobile: 'No saved replays yet. Finish a run or import an FR8- code.',
       legacyIncompatible: 'Legacy v{version} · Incompatible',
-      verifiedTag: 'v5 · 0 divergences',
-      divergenceTag: 'v5 · Div. tick {tick}',
+      verifiedTag: 'v8 · 0 divergences',
+      divergenceTag: 'v8 · Div. tick {tick}',
       play: 'Play',
       view: 'Watch',
       ghostActive: 'Ghost active',
       enableGhost: 'Enable ghost',
       deleteReplayAria: 'Delete replay',
       lastExportedLabel: 'Last exported portable code (manual selection available)',
-      importHeading: 'Import replay code (FR5-...)',
-      importDesc: 'Validates v5 format, checksum, and re-simulates the run before saving it and activating its ghost.',
-      importPlaceholder: 'Paste an FR5-... code here',
-      importPlaceholderMobile: 'Paste FR5-... code',
+      importHeading: 'Import replay code (FR8-...)',
+      importDesc: 'Validates v8 format, checksum, and re-simulates the run before saving it and activating its ghost.',
+      importPlaceholder: 'Paste an FR8-... code here',
+      importPlaceholderMobile: 'Paste FR8-... code',
       validateAndImport: 'Validate & import',
       importBtn: 'Import',
       controlsHeading: 'Controls, language & accessibility',
@@ -1389,7 +1442,11 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
       touchOff: 'Hide',
       mutedAudio: 'Audio muted',
       reducedMotionTitle: 'Reduced motion',
-      reducedMotionDesc: 'Softens camera shake, flashes, UI transitions, and puddle ripples.',
+      reducedMotionDesc: 'Softens camera shake, flashes, UI transitions, reactive zoom, and puddle ripples.',
+      steerSensitivityTitle: 'Touch steering sensitivity',
+      steerSensitivityDesc: 'Tunes stick response before deterministic replay input recording.',
+      countersteerAssistTitle: 'Countersteer assist',
+      countersteerAssistDesc: 'Soft touch assist when slip exceeds the optimal band (pre-replay).',
       legacyTag: 'Legacy v{version}',
     },
     contracts: {
@@ -1440,8 +1497,8 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
           detail: 'FractureSimulation and FractureLoopCoordinator run without DOM or React on the hot loop.',
         },
         {
-          id: 'REPLAY-FR5',
-          title: 'Deterministic v5 replays',
+          id: 'REPLAY-FR8',
+          title: 'Deterministic v8 replays',
           detail: 'Pure Base64URL encoding (encoding.ts) and quantized inputs (inputFusion.ts).',
         },
         {
@@ -1519,7 +1576,7 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
       extraHeading: 'Tutorial, replays & accessibility',
       extraBullets: [
         'Launch the Quick Tutorial (4 steps) from the title screen or Garage to practice driving, drifting, firing, and barrel chains — skippable anytime.',
-        'Every verified replay can be exported as a portable FR5-... code with strict checksum validation, or share seeds via ?seed=.',
+        'Every verified replay can be exported as a portable FR8-... code with strict checksum validation, or share seeds via ?seed=.',
         'Adaptive camera zoom and automatic minimap repositioning keep narrow screens clear of touch controls.',
         'Reduced motion (also respecting system preference) softens camera shake, flashes, transitions, and puddle ripples.',
       ],
@@ -1542,10 +1599,10 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
           ],
         },
         {
-          title: 'Parity & FR5 replays',
+          title: 'Parity & FR8 replays',
           items: [
             'Every run uses a fixed 60 Hz step and quantized inputs compatible with the Web build.',
-            'Share FR5-... codes from the Garage to verify 0 divergences between mobile and desktop.',
+            'Share FR8-... codes from the Garage to verify 0 divergences between mobile and desktop.',
             'Android Back pauses or resumes the run; backgrounding auto-pauses.',
           ],
         },
@@ -1567,6 +1624,16 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
       blocked: 'Blocked',
       stunned: 'STUNNED',
       graze: 'GRAZE',
+      nearMiss: 'NEAR MISS',
+      driftClean: 'CLEAN EXIT',
+      driftPerfect: 'PERFECT EXIT',
+      flowChain: 'FLOW x{count}',
+      maneuverHandbrake: 'Handbrake Turn',
+      maneuverPowerSlide: 'Power Slide',
+      maneuverJTurn: 'J-Turn',
+      maneuverCountersteer: 'Countersteer',
+      maneuverSlalom: 'Slalom',
+      maneuverDriftCancel: 'Drift Cancel',
       chainDetonation: 'Chain blast x{count}',
       barrelRam: 'Ram',
       barrelArc: 'Arc',
@@ -1703,6 +1770,10 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
       blast_expander: { name: 'Blast expander', effect: '+28% mortar and barrel radius' },
       scrap_magnet: { name: 'Industrial magnet', effect: '+60% magnet range and +50% scrap' },
       rapid_loader: { name: 'Rapid loader', effect: '+22% fire rate' },
+      drifter_core: { name: 'Drifter core', effect: '+28% drift turbo and +15% exit boost | -12% base grip' },
+      ramrunner_rig: { name: 'Ramrunner rig', effect: '+45% ram and +35% barricade damage | -12% fire rate' },
+      stormrunner_coil: { name: 'Stormrunner coil', effect: 'Blasts & chains spawn shock zones | -10% max hull' },
+      mobile_gunner: { name: 'Mobile gunner', effect: '+25% fire rate while moving | -15% stationary damage' },
     },
     mutators: {
       fracture_hyper_drift: {

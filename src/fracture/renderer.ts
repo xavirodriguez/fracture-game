@@ -1,5 +1,5 @@
 import { FrameTimeMeter, drawTrailRibbon } from '@arcadekernel/renderer-canvas';
-import { computeAdaptiveViewScale, screenToWorldPoint } from './cameraMath';
+import { computeAdaptiveViewScale, computeEffectiveViewScale, screenToWorldPoint } from './cameraMath';
 import {
   drawBossArmorDetails,
   drawDetailedEnemyBody,
@@ -616,7 +616,7 @@ export class FractureCanvasRenderer {
     ctx.fillStyle = FRACTURE_PALETTE.chromeBg;
     ctx.fillRect(0, 0, width, height);
 
-    const viewScale = computeAdaptiveViewScale(width, height);
+    const viewScale = computeEffectiveViewScale(width, height, sim.camera.zoom ?? 1);
     ctx.save();
     ctx.translate(width / 2, height / 2);
     ctx.scale(viewScale, viewScale);
@@ -629,6 +629,8 @@ export class FractureCanvasRenderer {
     this.drawVoronoiCraters(ctx);
 
     const biome = getBiomeById(sim.biomeId);
+    // 1c. Parches secos autoritativos (arena / chatarra suelta) alineados 1:1 con la física
+    this.drawDrySurfaceZones(ctx, sim);
     // 2. Charcos de aceite/refrigerante/escoria/salmuera con planar reflection focalizada
     this.drawPuddlesWithPlanarReflections(ctx, sim, assets.puddles, biome);
 
@@ -659,6 +661,8 @@ export class FractureCanvasRenderer {
     }
 
     this.drawElectricZones(ctx, sim);
+    this.drawChallengeGates(ctx, sim);
+    this.drawSectorEventOverlay(ctx, sim);
     this.drawPickups(ctx, sim);
     this.drawMines(ctx, sim);
     this.drawBarrels(ctx, sim);
@@ -951,13 +955,74 @@ export class FractureCanvasRenderer {
     }
   }
 
+  private drawDrySurfaceZones(ctx: CanvasRenderingContext2D, sim: FractureSimulation): void {
+    if (sim.surfaceZones.length === 0) return;
+    ctx.save();
+    for (const z of sim.surfaceZones) {
+      if (z.isPuddle || z.points.length < 3) continue;
+      ctx.save();
+      ctx.translate(z.x, z.y);
+      ctx.rotate(z.rotation);
+      ctx.beginPath();
+      ctx.moveTo(z.points[0].x, z.points[0].y);
+      for (let i = 1; i < z.points.length; i++) {
+        ctx.lineTo(z.points[i].x, z.points[i].y);
+      }
+      ctx.closePath();
+
+      if (z.kind === 'sand') {
+        ctx.fillStyle = 'rgba(182, 162, 130, 0.34)';
+        ctx.strokeStyle = 'rgba(214, 192, 152, 0.28)';
+        ctx.lineWidth = 2;
+        ctx.fill();
+        ctx.stroke();
+        // Estrías sutiles de viento/arena (deterministas)
+        ctx.strokeStyle = 'rgba(120, 98, 70, 0.2)';
+        ctx.lineWidth = 1.4;
+        for (let s = -2; s <= 2; s++) {
+          const sy = s * (z.ry * 0.28);
+          ctx.beginPath();
+          ctx.moveTo(-z.rx * 0.52, sy - 4);
+          ctx.quadraticCurveTo(0, sy + 5, z.rx * 0.5, sy - 3);
+          ctx.stroke();
+        }
+      } else if (z.kind === 'scrap') {
+        ctx.fillStyle = 'rgba(58, 52, 46, 0.38)';
+        ctx.strokeStyle = 'rgba(148, 136, 122, 0.3)';
+        ctx.lineWidth = 1.8;
+        ctx.fill();
+        ctx.stroke();
+        // Fragmentos metálicos planos deterministas
+        ctx.fillStyle = 'rgba(116, 108, 98, 0.45)';
+        for (let k = 0; k < 6; k++) {
+          const a = k * 1.07;
+          const ox = Math.cos(a) * z.rx * 0.42;
+          const oy = Math.sin(a * 1.3) * z.ry * 0.38;
+          ctx.fillRect(ox - 5, oy - 3, 10, 6);
+        }
+      }
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
   private drawSkidHistory(ctx: CanvasRenderingContext2D, sim: FractureSimulation): void {
     ctx.save();
     ctx.lineWidth = 4;
     ctx.lineCap = 'round';
-    ctx.strokeStyle = FRACTURE_PALETTE.skidMark;
     for (const seg of sim.skidHistory) {
       ctx.globalAlpha = clamp(seg.alpha * 1.15, 0, 1);
+      if (seg.quality === 'excellent') {
+        ctx.strokeStyle = FRACTURE_PALETTE.cyan;
+      } else if (seg.surface === 'slag') {
+        ctx.strokeStyle = 'rgba(120, 44, 18, 0.85)';
+      } else if (seg.surface === 'brine') {
+        ctx.strokeStyle = 'rgba(186, 230, 253, 0.55)';
+      } else if (seg.surface === 'sand') {
+        ctx.strokeStyle = 'rgba(92, 74, 52, 0.72)';
+      } else {
+        ctx.strokeStyle = FRACTURE_PALETTE.skidMark;
+      }
       ctx.beginPath();
       ctx.moveTo(seg.x1, seg.y1);
       ctx.lineTo(seg.x2, seg.y2);
@@ -1007,8 +1072,62 @@ export class FractureCanvasRenderer {
   }
 
   private drawObstacleTops(ctx: CanvasRenderingContext2D, sim: FractureSimulation): void {
+    // Barricadas destructibles selectivas (intacta → dañada/agrietada → restos planos)
+    for (const obs of sim.obstacles) {
+      if (obs.kind !== 'barricade') continue;
+      if (obs.destroyed) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(38, 32, 26, 0.42)';
+        ctx.fillRect(obs.x + 2, obs.y + 2, obs.w - 4, obs.h - 4);
+        ctx.strokeStyle = 'rgba(180, 128, 72, 0.34)';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([4, 6]);
+        ctx.strokeRect(obs.x + 3, obs.y + 3, obs.w - 6, obs.h - 6);
+        ctx.setLineDash([]);
+        ctx.restore();
+        continue;
+      }
+      const hpRatio = clamp((obs.hp ?? 45) / Math.max(1, obs.maxHp ?? 45), 0, 1);
+      const damaged = hpRatio <= 0.55;
+      ctx.save();
+      // Sombra corta de contacto
+      ctx.fillStyle = 'rgba(14, 12, 10, 0.36)';
+      ctx.fillRect(obs.x + 6, obs.y + 7, obs.w, obs.h);
+      // Cuerpo metálico de chatarra con franja de peligro ámbar
+      ctx.fillStyle = damaged ? '#3A312A' : '#4C433A';
+      ctx.fillRect(obs.x, obs.y, obs.w, obs.h);
+      ctx.fillStyle = damaged ? '#5A4A3D' : '#6A5B4C';
+      ctx.fillRect(obs.x + 3, obs.y + 3, Math.max(0, obs.w - 6), Math.max(0, obs.h - 6));
+      // Franjas diagonales de advertencia
+      ctx.fillStyle = FRACTURE_PALETTE.amber;
+      const horizontal = obs.w >= obs.h;
+      const stripeCount = Math.max(2, Math.floor((horizontal ? obs.w : obs.h) / 22));
+      for (let i = 0; i < stripeCount; i++) {
+        if (horizontal) {
+          ctx.fillRect(obs.x + 6 + i * 22, obs.y + obs.h - 7, 10, 4);
+        } else {
+          ctx.fillRect(obs.x + obs.w - 7, obs.y + 6 + i * 22, 4, 10);
+        }
+      }
+      // Grietas si está dañada
+      if (damaged) {
+        ctx.strokeStyle = 'rgba(255, 190, 92, 0.78)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(obs.x + obs.w * 0.2, obs.y + obs.h * 0.18);
+        ctx.lineTo(obs.x + obs.w * 0.52, obs.y + obs.h * 0.54);
+        ctx.lineTo(obs.x + obs.w * 0.78, obs.y + obs.h * 0.8);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = damaged ? FRACTURE_PALETTE.amberHot : '#26201A';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(obs.x, obs.y, obs.w, obs.h);
+      ctx.restore();
+    }
+
     // Re-afirmar Fresnel solar y rebote dinámico ámbar en búnkeres cercanos a explosiones
     for (const obs of sim.obstacles) {
+      if (obs.destroyed) continue;
       const cx = obs.x + obs.w / 2;
       const cy = obs.y + obs.h / 2;
       const bounce = this.getBlastLightBounce(sim, cx, cy);
@@ -1654,6 +1773,45 @@ export class FractureCanvasRenderer {
   }
 
   private drawPlayer(ctx: CanvasRenderingContext2D, sim: FractureSimulation): void {
+    // Señal diegética discreta de calidad de derrape (sin añadir ruido al HUD)
+    if (sim.driftQuality === 'stable' || sim.driftQuality === 'excellent') {
+      const p = sim.player;
+      const isExc = sim.driftQuality === 'excellent';
+      const pulse = sim.reducedMotion ? 1 : 0.85 + Math.sin(sim.tickCount * 0.25) * 0.15;
+      ctx.save();
+      ctx.strokeStyle = isExc ? FRACTURE_PALETTE.cyanCore : FRACTURE_PALETTE.amberHot;
+      ctx.lineWidth = isExc ? 2.6 : 1.9;
+      ctx.globalAlpha = (isExc ? 0.65 : 0.42) * pulse;
+      ctx.beginPath();
+      const spread = isExc ? 1.15 : 0.82;
+      ctx.arc(p.x, p.y, p.radius + 9, p.angle + Math.PI - spread, p.angle + Math.PI + spread);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Arcos breves direccionales de Near Miss (rama estática si reducedMotion === true)
+    if (sim.nearMissArcs.length > 0) {
+      ctx.save();
+      ctx.lineCap = 'round';
+      for (const arc of sim.nearMissArcs) {
+        const lifeRatio = clamp(arc.life / Math.max(0.01, arc.maxLife), 0, 1);
+        const expand = sim.reducedMotion ? 0 : (1 - lifeRatio) * 14;
+        ctx.strokeStyle = FRACTURE_PALETTE.cyanCore;
+        ctx.lineWidth = 2.6 * (sim.reducedMotion ? 1 : 0.6 + lifeRatio * 0.6);
+        ctx.globalAlpha = sim.reducedMotion ? 0.72 * lifeRatio : 0.9 * lifeRatio;
+        ctx.beginPath();
+        ctx.arc(
+          sim.player.x,
+          sim.player.y,
+          sim.player.radius + 14 + expand,
+          arc.angle - 0.55,
+          arc.angle + 0.55,
+        );
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     const bounce = this.getBlastLightBounce(sim, sim.player.x, sim.player.y);
     drawDetailedPlayer(
       ctx,
@@ -1940,6 +2098,88 @@ export class FractureCanvasRenderer {
       ctx.fillText(ft.text, ft.x, ft.y);
     }
     ctx.globalAlpha = 1;
+  }
+
+  private drawChallengeGates(ctx: CanvasRenderingContext2D, sim: FractureSimulation): void {
+    const ch = sim.challenge;
+    if (!ch || ch.gates.length === 0) return;
+    for (const gate of ch.gates) {
+      const isCurrent = gate.index === ch.currentGateIndex && !gate.passed;
+      const isNext = gate.index === ch.currentGateIndex + 1 && !gate.passed;
+      const half = gate.width * 0.5;
+      ctx.save();
+      ctx.translate(gate.x, gate.y);
+      ctx.rotate(gate.angle);
+      if (gate.passed) {
+        ctx.globalAlpha = 0.22;
+        ctx.strokeStyle = FRACTURE_PALETTE.repair;
+        ctx.lineWidth = 3;
+      } else if (isCurrent) {
+        const pulse = sim.reducedMotion ? 1 : 0.78 + Math.sin(sim.tickCount * 0.24) * 0.22;
+        ctx.globalAlpha = pulse;
+        ctx.strokeStyle = FRACTURE_PALETTE.cyanCore;
+        ctx.lineWidth = 6;
+      } else if (isNext) {
+        ctx.globalAlpha = 0.55;
+        ctx.strokeStyle = FRACTURE_PALETTE.amberHot;
+        ctx.lineWidth = 3.5;
+      } else {
+        ctx.globalAlpha = 0.26;
+        ctx.strokeStyle = FRACTURE_PALETTE.amber;
+        ctx.lineWidth = 2;
+      }
+      ctx.beginPath();
+      ctx.moveTo(0, -half);
+      ctx.lineTo(0, half);
+      ctx.stroke();
+
+      // Postes terminales del arco
+      ctx.fillStyle = isCurrent ? FRACTURE_PALETTE.cyanCore : FRACTURE_PALETTE.amberHot;
+      ctx.beginPath();
+      ctx.arc(0, -half, isCurrent ? 7 : 5, 0, Math.PI * 2);
+      ctx.arc(0, half, isCurrent ? 7 : 5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Número de puerta en orientación derecha
+      ctx.rotate(-gate.angle);
+      ctx.font = 'bold 12px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = gate.passed ? FRACTURE_PALETTE.repair : FRACTURE_PALETTE.pureWhite;
+      ctx.fillText(String(gate.index + 1), 0, -half - 10);
+      ctx.restore();
+    }
+  }
+
+  private drawSectorEventOverlay(ctx: CanvasRenderingContext2D, sim: FractureSimulation): void {
+    const ev = sim.sectorEvent;
+    if (!ev || ev.phase === 'resolved') return;
+    if (ev.kind === 'convoy' && ev.waypoints.length >= 2) {
+      ctx.save();
+      ctx.strokeStyle = FRACTURE_PALETTE.amberHot;
+      ctx.globalAlpha = 0.38;
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([12, 10]);
+      ctx.lineDashOffset = -sim.tickCount * 1.4;
+      ctx.beginPath();
+      ev.waypoints.forEach((wp, i) => {
+        if (i === 0) ctx.moveTo(wp.x, wp.y);
+        else ctx.lineTo(wp.x, wp.y);
+      });
+      ctx.stroke();
+      ctx.setLineDash([]);
+      if (ev.targetId) {
+        const target = sim.enemies.find((en) => en.id === ev.targetId);
+        if (target) {
+          ctx.globalAlpha = 0.85;
+          ctx.strokeStyle = FRACTURE_PALETTE.amberHot;
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.arc(target.x, target.y, target.radius + 11, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
   }
 
   private drawElectricZones(ctx: CanvasRenderingContext2D, sim: FractureSimulation): void {

@@ -32,12 +32,12 @@ import type {
 } from './types';
 
 export const REPLAY_STORAGE_KEY = 'fracture_arcadekernel_replays_v1';
-export const REPLAY_FORMAT_VERSION = 5 as const;
+export const REPLAY_FORMAT_VERSION = 8 as const;
 const MAX_SAVED_REPLAYS = 5;
 const GHOST_SAMPLE_INTERVAL = 3;
 const REPLAY_DT = 1 / 60;
 const MAX_REPLAY_CODE_LENGTH = 120_000;
-const REPLAY_CODE_PREFIX = 'FR5';
+const REPLAY_CODE_PREFIX = 'FR8';
 
 let defaultReplayStorage: SyncKeyValueStorage | null = null;
 function getDefaultReplayStorage(): SyncKeyValueStorage {
@@ -59,7 +59,9 @@ const BTN_FIRE = 1 << 6;
 const SEED_SCHEMA = z.string().min(1).max(12).regex(/^[A-Z0-9-]+$/);
 const CHASSIS_SCHEMA = z.enum(['interceptor', 'siege', 'harpoon']);
 const WEAPON_SCHEMA = z.enum(['cannon', 'rail', 'mortar', 'scatter', 'tesla']);
-const EXPEDITION_MODE_SCHEMA = z.enum(['campaign', 'endless']).default('campaign');
+const EXPEDITION_MODE_SCHEMA = z
+  .enum(['campaign', 'endless', 'time_trial', 'drift_challenge', 'slalom'])
+  .default('campaign');
 const MUTATORS_SCHEMA = z.array(z.string().min(1).max(40)).max(4).default([]);
 const FINAL_HASH_SCHEMA = z.string().min(1).max(32).regex(/^[a-zA-Z0-9_-]+$/);
 const ROUTE_CHOICES_SCHEMA = z.record(z.string().regex(/^\d+$/), z.number().int().min(0).max(4));
@@ -147,12 +149,12 @@ const SAVED_REPLAY_ENTRY_SCHEMA_V5 = z
   .superRefine(validateReplayInvariants);
 
 /**
- * Esquema restringido únicamente para mostrar entradas históricas v1/v2/v3/v4
+ * Esquema restringido únicamente para mostrar entradas históricas v1/v2/v3/v4/v5/v6/v7
  * como legado incompatible (solo fantasma y eliminación; reproducción/exportación bloqueadas).
  */
 const LEGACY_REPLAY_ENTRY_SCHEMA = z.object({
   id: z.string().min(1).max(160),
-  version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(),
+  version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6), z.literal(7)]).optional(),
   createdAt: z.string().min(1).max(64).default('1970-01-01T00:00:00.000Z'),
   seed: z.string().min(1).max(32),
   chassisId: CHASSIS_SCHEMA.default('interceptor'),
@@ -253,6 +255,18 @@ export interface BootstrapSnapshotMetadata {
   routeChoicesByTick: Record<string, number>;
 }
 
+function normalizeReplayMode(mode?: ExpeditionMode): Exclude<ExpeditionMode, 'tutorial'> {
+  if (
+    mode === 'endless' ||
+    mode === 'time_trial' ||
+    mode === 'drift_challenge' ||
+    mode === 'slalom'
+  ) {
+    return mode;
+  }
+  return 'campaign';
+}
+
 /**
  * F-02: Adaptador de replay de FRACTURE.
  *
@@ -271,7 +285,7 @@ export class FractureReplayAdapter implements Simulation {
     this.sim = sim;
     this.meta = {
       ...meta,
-      expeditionMode: meta.expeditionMode === 'endless' ? 'endless' : 'campaign',
+      expeditionMode: normalizeReplayMode(meta.expeditionMode),
       activeMutators: [...meta.activeMutators],
       routeChoicesByTick: { ...meta.routeChoicesByTick },
     };
@@ -362,7 +376,7 @@ export class FractureReplayAdapter implements Simulation {
         seed: raw.seed,
         chassisId: raw.chassisId,
         weaponId: raw.weaponId,
-        expeditionMode: raw.expeditionMode === 'endless' ? 'endless' : 'campaign',
+        expeditionMode: normalizeReplayMode(raw.expeditionMode),
         activeMutators: Array.isArray(raw.activeMutators) ? [...raw.activeMutators] : [],
         routeChoicesByTick: raw.routeChoicesByTick ? { ...raw.routeChoicesByTick } : {},
       };
@@ -399,7 +413,7 @@ export class FractureReplaySession {
       seed: options.seed,
       chassisId: options.chassisId,
       weaponId: options.weaponId,
-      expeditionMode: options.expeditionMode === 'endless' ? 'endless' : 'campaign',
+      expeditionMode: normalizeReplayMode(options.expeditionMode),
       activeMutators: [...(options.activeMutators ?? [])],
       routeChoicesByTick: {},
     };
@@ -447,7 +461,7 @@ export class FractureReplaySession {
     if (!this.started || !this.recorder || !this.meta || this.expectedHashes.length === 0) return null;
 
     const compiled = this.recorder.compileReplay();
-    const resolvedMode: ExpeditionMode = sim.expeditionMode === 'endless' ? 'endless' : 'campaign';
+    const resolvedMode: ExpeditionMode = normalizeReplayMode(sim.expeditionMode);
     const fullMeta: BootstrapSnapshotMetadata = {
       ...this.meta,
       expeditionMode: resolvedMode,
@@ -531,7 +545,7 @@ export function encodeReplayCode(entry: SavedReplayEntry): string {
     seed: entry.seed.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 12) || 'FR-4026',
     chassisId: entry.chassisId,
     weaponId: entry.weaponId,
-    expeditionMode: entry.expeditionMode === 'endless' ? ('endless' as const) : ('campaign' as const),
+    expeditionMode: normalizeReplayMode(entry.expeditionMode),
     activeMutators: sanitizeMutatorIds(entry.activeMutators).slice(0, 4),
     score: Math.max(0, Math.round(entry.score)),
     sector: Math.max(1, Math.round(entry.sector)),
@@ -572,14 +586,31 @@ export function importReplayCode(raw: string): ImportReplayResult {
   if (trimmed.length > MAX_REPLAY_CODE_LENGTH) {
     return { ok: false, error: rm.errTooLarge };
   }
-  if (trimmed.startsWith('FR1-') || trimmed.startsWith('FR3-') || trimmed.startsWith('FR4-')) {
-    const legacyTag = trimmed.startsWith('FR4-') ? 'v4' : trimmed.startsWith('FR3-') ? 'v3' : 'v2';
+  if (
+    trimmed.startsWith('FR1-') ||
+    trimmed.startsWith('FR3-') ||
+    trimmed.startsWith('FR4-') ||
+    trimmed.startsWith('FR5-') ||
+    trimmed.startsWith('FR6-') ||
+    trimmed.startsWith('FR7-')
+  ) {
+    const legacyTag = trimmed.startsWith('FR7-')
+      ? 'v7'
+      : trimmed.startsWith('FR6-')
+        ? 'v6'
+        : trimmed.startsWith('FR5-')
+          ? 'v5'
+          : trimmed.startsWith('FR4-')
+            ? 'v4'
+            : trimmed.startsWith('FR3-')
+              ? 'v3'
+              : 'v2';
     return {
       ok: false,
       error: formatText(rm.errLegacyVersion, { version: legacyTag }),
     };
   }
-  const match = trimmed.match(/^FR5-([A-Za-z0-9_-]+)-([0-9a-fA-F]{8})$/);
+  const match = trimmed.match(/^FR8-([A-Za-z0-9_-]+)-([0-9a-fA-F]{8})$/);
   if (!match) {
     return { ok: false, error: rm.errBadFormat };
   }
@@ -598,7 +629,15 @@ export function importReplayCode(raw: string): ImportReplayResult {
 
   if (typeof parsedJson === 'object' && parsedJson !== null) {
     const rawVersion = (parsedJson as { v?: number }).v;
-    if (rawVersion === 1 || rawVersion === 2 || rawVersion === 3 || rawVersion === 4) {
+    if (
+      rawVersion === 1 ||
+      rawVersion === 2 ||
+      rawVersion === 3 ||
+      rawVersion === 4 ||
+      rawVersion === 5 ||
+      rawVersion === 6 ||
+      rawVersion === 7
+    ) {
       return {
         ok: false,
         error: formatText(rm.errLegacyVersion, { version: `v${rawVersion}` }),
@@ -715,7 +754,7 @@ export function createReplayPlayer(
     seed: entry.seed,
     chassisId: entry.chassisId,
     weaponId: entry.weaponId,
-    expeditionMode: entry.expeditionMode === 'endless' ? 'endless' : 'campaign',
+    expeditionMode: normalizeReplayMode(entry.expeditionMode),
     activeMutators: [...entry.activeMutators],
     routeChoicesByTick: { ...entry.routeChoicesByTick },
   };
@@ -808,19 +847,28 @@ function parseSavedReplays(raw: string | null): SavedReplayEntry[] {
           activeMutators: sanitizeMutatorIds(res.data.activeMutators),
         });
       } else {
-        console.warn('[fracture:replay] Dropped corrupt v5 replay record at index', i, res.error.issues);
+        console.warn('[fracture:replay] Dropped corrupt v8 replay record at index', i, res.error.issues);
       }
       continue;
     }
 
-    if (version === undefined || version === 1 || version === 2 || version === 3 || version === 4) {
+    if (
+      version === undefined ||
+      version === 1 ||
+      version === 2 ||
+      version === 3 ||
+      version === 4 ||
+      version === 5 ||
+      version === 6 ||
+      version === 7
+    ) {
       const res = LEGACY_REPLAY_ENTRY_SCHEMA.safeParse(item);
       if (res.success) {
-        const legacyVersion = (res.data.version ?? 1) as 1 | 2 | 3 | 4;
+        const legacyVersion = (res.data.version ?? 1) as 1 | 2 | 3 | 4 | 5 | 6 | 7;
         valid.push({
           ...res.data,
           version: legacyVersion,
-          expeditionMode: res.data.expeditionMode === 'endless' ? 'endless' : 'campaign',
+          expeditionMode: normalizeReplayMode(res.data.expeditionMode),
           activeMutators: sanitizeMutatorIds(res.data.activeMutators),
           inputs: res.data.inputs.map((inp) => ({ t: inp.t, b: inp.b })),
         });

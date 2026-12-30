@@ -17,6 +17,7 @@ import {
   getLocalizedChassis,
   getLocalizedWeapon,
   type ChassisId,
+  type ExpeditionMode,
   type FractureLocale,
   type FractureStoredProgress,
   type SavedReplayEntry,
@@ -37,7 +38,9 @@ interface GarageScreenProps {
   onRandomSeed: () => void;
   onToggleMuted: () => void;
   onToggleReducedMotion: () => void;
-  onLaunchRun: () => void;
+  onChangeSteerSensitivity: (value: number) => void;
+  onToggleCountersteerAssist: () => void;
+  onLaunchRun: (mode?: ExpeditionMode) => void;
   onImportReplayCode: (code: string) => void;
   onCopyReplayCode: (entry: SavedReplayEntry) => void;
   onPlayReplay: (entry: SavedReplayEntry) => void;
@@ -58,6 +61,8 @@ export function GarageScreen({
   onRandomSeed,
   onToggleMuted,
   onToggleReducedMotion,
+  onChangeSteerSensitivity,
+  onToggleCountersteerAssist,
   onLaunchRun,
   onImportReplayCode,
   onCopyReplayCode,
@@ -68,6 +73,7 @@ export function GarageScreen({
 }: GarageScreenProps) {
   const { locale, intlLocale, messages, fmt } = useMobileI18n();
   const [importText, setImportText] = useState('');
+  const [selectedMode, setSelectedMode] = useState<ExpeditionMode>('campaign');
   const mutators = getFractureMutators(locale);
   const multiplier = computeScoreMultiplier(progress.activeMutators);
 
@@ -84,9 +90,41 @@ export function GarageScreen({
             })}
           </Text>
         </View>
-        <Pressable onPress={onLaunchRun} style={styles.launchBtn}>
-          <Text style={styles.launchText}>{messages.garage.startCampaign}</Text>
+        <Pressable onPress={() => onLaunchRun(selectedMode)} style={styles.launchBtn}>
+          <Text style={styles.launchText}>
+            {selectedMode === 'campaign'
+              ? messages.garage.startCampaign
+              : messages.garage.launchSelectedMode}
+          </Text>
         </Pressable>
+      </View>
+
+      <View style={styles.rowWrap}>
+        {([
+          ['campaign', messages.garage.modeCampaign],
+          ['endless', messages.garage.modeEndless],
+          ['time_trial', messages.garage.modeTimeTrial],
+          ['drift_challenge', messages.garage.modeDriftChallenge],
+          ['slalom', messages.garage.modeSlalom],
+        ] as const).map(([modeId, modeLabel]) => {
+          const active = selectedMode === modeId;
+          return (
+            <Pressable
+              key={modeId}
+              onPress={() => setSelectedMode(modeId)}
+              style={[styles.smallBtn, active && { borderColor: MOBILE_COLORS.accent }]}
+            >
+              <Text
+                style={[
+                  styles.smallBtnText,
+                  active && { color: MOBILE_COLORS.accent, fontWeight: '700' },
+                ]}
+              >
+                {modeLabel}
+              </Text>
+            </Pressable>
+          );
+        })}
       </View>
 
       {statusMessage ? (
@@ -217,6 +255,41 @@ export function GarageScreen({
               trackColor={{ false: MOBILE_COLORS.border, true: MOBILE_COLORS.success }}
             />
           </View>
+          <View style={styles.toggleRow}>
+            <Text style={styles.toggleLabel}>{messages.garage.countersteerAssistTitle}</Text>
+            <Switch
+              value={Boolean(progress.touchCountersteerAssist)}
+              onValueChange={onToggleCountersteerAssist}
+              trackColor={{ false: MOBILE_COLORS.border, true: MOBILE_COLORS.success }}
+            />
+          </View>
+          <View style={styles.toggleRow}>
+            <Text style={styles.toggleLabel}>{messages.garage.steerSensitivityTitle}</Text>
+            <View style={{ flexDirection: 'row', gap: 6 }}>
+              {[0.8, 1.0, 1.2, 1.4].map((val) => {
+                const active = Math.abs((progress.steerSensitivity ?? 1.0) - val) < 0.05;
+                return (
+                  <Pressable
+                    key={val}
+                    onPress={() => onChangeSteerSensitivity(val)}
+                    style={[
+                      styles.smallBtn,
+                      active ? { borderColor: MOBILE_COLORS.accent } : null,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.smallBtnText,
+                        active ? { color: MOBILE_COLORS.accent } : null,
+                      ]}
+                    >
+                      {val.toFixed(1)}x
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
         </View>
       </View>
 
@@ -271,7 +344,7 @@ export function GarageScreen({
 
       {/* Replays */}
       <View style={styles.sectionBlock}>
-        <Text style={styles.sectionTitle}>{messages.common.replay} FR5</Text>
+        <Text style={styles.sectionTitle}>{messages.common.replay} FR8</Text>
         <View style={styles.inputRow}>
           <TextInput
             value={importText}
@@ -302,7 +375,7 @@ export function GarageScreen({
         ) : (
           <View style={styles.replayList}>
             {savedReplays.map((entry) => {
-              const isLegacy = (entry.version ?? 1) < 5;
+              const isLegacy = (entry.version ?? 1) < 8;
               return (
                 <View key={entry.id} style={styles.replayRow}>
                   <View style={{ flex: 1 }}>
@@ -311,7 +384,7 @@ export function GarageScreen({
                     </Text>
                     <Text style={styles.cardStats}>
                       {entry.chassisId} / {entry.weaponId} ·{' '}
-                      {isLegacy ? fmt(messages.garage.legacyTag, { version: entry.version ?? 1 }) : 'v5'}
+                      {isLegacy ? fmt(messages.garage.legacyTag, { version: entry.version ?? 1 }) : 'v8'}
                     </Text>
                   </View>
                   {!isLegacy ? (
@@ -320,7 +393,7 @@ export function GarageScreen({
                         <Text style={styles.smallBtnText}>{messages.garage.view}</Text>
                       </Pressable>
                       <Pressable onPress={() => onCopyReplayCode(entry)} style={styles.smallBtn}>
-                        <Text style={styles.smallBtnText}>FR5</Text>
+                        <Text style={styles.smallBtnText}>FR8</Text>
                       </Pressable>
                     </>
                   ) : null}

@@ -6,20 +6,35 @@ import {
   type FractureAudioSink,
   type RecipeSummary,
 } from './audioRecipes';
+import type { FractureEngineTelemetry } from './audioCues';
 import type { FractureEventPayload } from './types';
 
-export type { FractureAudioSink, RecipeSummary };
+export type { FractureAudioSink, FractureEngineTelemetry, RecipeSummary };
+
+const SURFACE_DRIFT_FILTER_HZ: Record<string, number> = {
+  asphalt: 1350,
+  sand: 760,
+  oil: 1850,
+  slag: 980,
+  brine: 1680,
+  scrap: 860,
+  coolant: 1750,
+};
 
 /**
  * Reproductor Web Audio alimentado por las recetas puras de audioRecipes.ts.
- * En Android con Expo / React Native, implementa FractureAudioSink usando
- * expo-audio o expo-av consumiendo mapEventToSoundCue y FRACTURE_RECIPES.
+ * Incluye capa de motor modulada por carga y capa continua de neumático/derrape
+ * modulada por ángulo de deslizamiento y superficie (4.9).
  */
 export class FractureAudioEngine implements FractureAudioSink {
   private ctx: AudioContext | null = null;
   private buffers = new Map<string, AudioBuffer>();
   private engineOsc: OscillatorNode | null = null;
+  private engineFilter: BiquadFilterNode | null = null;
   private engineGain: GainNode | null = null;
+  private driftNoise: AudioBufferSourceNode | null = null;
+  private driftFilter: BiquadFilterNode | null = null;
+  private driftGain: GainNode | null = null;
   private muted = false;
   private initialized = false;
   private disposed = false;
@@ -33,8 +48,13 @@ export class FractureAudioEngine implements FractureAudioSink {
 
   public setMuted(muted: boolean): void {
     this.muted = muted;
-    if (this.engineGain && this.ctx) {
-      this.engineGain.gain.setTargetAtTime(muted ? 0 : 0.025, this.ctx.currentTime, 0.05);
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    if (this.engineGain) {
+      this.engineGain.gain.setTargetAtTime(muted ? 0 : 0.025, now, 0.05);
+    }
+    if (this.driftGain && muted) {
+      this.driftGain.gain.setTargetAtTime(0, now, 0.05);
     }
   }
 
@@ -52,6 +72,7 @@ export class FractureAudioEngine implements FractureAudioSink {
     if (!this.initialized && this.ctx) {
       this.initialized = true;
       this.setupEngineHum();
+      this.setupDriftLayer();
       await this.preRenderRecipes();
     }
   }
@@ -65,13 +86,49 @@ export class FractureAudioEngine implements FractureAudioSink {
     osc.frequency.value = 52;
     filter.type = 'lowpass';
     filter.frequency.value = 180;
+    filter.Q.value = 1.4;
     gain.gain.value = 0;
     osc.connect(filter);
     filter.connect(gain);
     gain.connect(this.ctx.destination);
     osc.start();
     this.engineOsc = osc;
+    this.engineFilter = filter;
     this.engineGain = gain;
+  }
+
+  private setupDriftLayer(): void {
+    if (!this.ctx) return;
+    const sampleRate = this.ctx.sampleRate;
+    const length = sampleRate * 1.5;
+    const buffer = this.ctx.createBuffer(1, length, sampleRate);
+    const data = buffer.getChannelData(0);
+    // Ruido filtrado determinista simple para evitar artefactos bruscos en el bucle
+    let seed = 1337;
+    for (let i = 0; i < length; i++) {
+      seed = (seed * 16807) % 2147483647;
+      data[i] = (seed / 2147483647) * 2 - 1;
+    }
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = buffer;
+    noise.loop = true;
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = 1350;
+    filter.Q.value = 2.2;
+
+    const gain = this.ctx.createGain();
+    gain.gain.value = 0;
+
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.ctx.destination);
+    noise.start();
+
+    this.driftNoise = noise;
+    this.driftFilter = filter;
+    this.driftGain = gain;
   }
 
   private async preRenderRecipes(): Promise<void> {
@@ -91,17 +148,49 @@ export class FractureAudioEngine implements FractureAudioSink {
     );
   }
 
-  public updateEngine(speedRatio: number, isDrifting: boolean, isTurbo: boolean, playing: boolean): void {
+  public updateEngine(
+    speedRatio: number,
+    isDrifting: boolean,
+    isTurbo: boolean,
+    playing: boolean,
+    telemetry?: FractureEngineTelemetry,
+  ): void {
     if (!this.ctx || !this.engineOsc || !this.engineGain) return;
     const now = this.ctx.currentTime;
     if (!playing || this.muted) {
       this.engineGain.gain.setTargetAtTime(0, now, 0.08);
+      this.driftGain?.gain.setTargetAtTime(0, now, 0.06);
       return;
     }
-    const baseFreq = 46 + speedRatio * 54 + (isTurbo ? 28 : 0) + (isDrifting ? 14 : 0);
-    const targetGain = 0.022 + speedRatio * 0.025 + (isTurbo ? 0.015 : 0);
+    const load = Math.max(0, Math.min(1, telemetry?.throttleLoad ?? speedRatio));
+    const heavyBrake = Boolean(telemetry?.isHeavyBraking);
+    const slipRatio = Math.max(0, Math.min(1, telemetry?.slipRatio ?? (isDrifting ? 0.65 : 0)));
+    const surfHz = SURFACE_DRIFT_FILTER_HZ[telemetry?.surface ?? 'asphalt'] ?? 1350;
+
+    const baseFreq =
+      46 +
+      speedRatio * 52 +
+      load * 16 +
+      (isTurbo ? 28 : 0) +
+      (isDrifting ? 12 : 0) -
+      (heavyBrake ? 8 : 0);
+    const filterHz = 165 + speedRatio * 240 + load * 190 + (isTurbo ? 280 : 0);
+    const targetGain = 0.02 + speedRatio * 0.022 + load * 0.008 + (isTurbo ? 0.015 : 0);
+
     this.engineOsc.frequency.setTargetAtTime(baseFreq, now, 0.06);
+    this.engineFilter?.frequency.setTargetAtTime(filterHz, now, 0.07);
     this.engineGain.gain.setTargetAtTime(targetGain, now, 0.08);
+
+    if (this.driftGain && this.driftFilter) {
+      const scrub = Math.max(
+        isDrifting ? Math.max(0.28, slipRatio) : slipRatio * 0.85,
+        heavyBrake && speedRatio > 0.3 ? 0.32 : 0,
+      );
+      const driftTargetGain = scrub > 0.12 ? Math.min(0.055, scrub * (0.022 + speedRatio * 0.03)) : 0;
+      const driftTargetHz = surfHz * (0.85 + speedRatio * 0.3 + slipRatio * 0.15);
+      this.driftFilter.frequency.setTargetAtTime(driftTargetHz, now, 0.05);
+      this.driftGain.gain.setTargetAtTime(driftTargetGain, now, 0.05);
+    }
   }
 
   public handleEvent(event: FractureEventPayload): void {
@@ -133,8 +222,17 @@ export class FractureAudioEngine implements FractureAudioSink {
     } catch {
       // Ya detenido
     }
+    try {
+      this.driftNoise?.stop();
+    } catch {
+      // Ya detenido
+    }
     this.engineOsc = null;
+    this.engineFilter = null;
     this.engineGain = null;
+    this.driftNoise = null;
+    this.driftFilter = null;
+    this.driftGain = null;
     this.buffers.clear();
     if (this.ctx) {
       void this.ctx.close().catch(() => undefined);

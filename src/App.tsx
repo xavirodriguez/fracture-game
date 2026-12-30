@@ -51,6 +51,7 @@ import { loadProgress, saveProgress } from './fracture/storage';
 import type {
   AppView,
   ChassisId,
+  ExpeditionMode,
   FractureHudSnapshot,
   FractureInput,
   FractureStoredProgress,
@@ -109,6 +110,13 @@ export default function App() {
   const localeRef = useRef<FractureLocale>(activeLocale);
   localeRef.current = activeLocale;
   setCurrentLocale(activeLocale);
+
+  const steerErgonomicsRef = useRef({
+    steerSensitivity: progress.steerSensitivity ?? 1.0,
+    countersteerAssist: Boolean(progress.touchCountersteerAssist),
+  });
+  steerErgonomicsRef.current.steerSensitivity = progress.steerSensitivity ?? 1.0;
+  steerErgonomicsRef.current.countersteerAssist = Boolean(progress.touchCountersteerAssist);
 
   if (!simRef.current) {
     simRef.current = new FractureSimulation({
@@ -187,7 +195,7 @@ export default function App() {
     [runtime],
   );
 
-  const startExpedition = useCallback(() => {
+  const startExpedition = useCallback((mode: ExpeditionMode = 'campaign') => {
     const sim = simRef.current!;
     const audio = audioRef.current!;
     const cleanSeed = sanitizeSeed(seedInput);
@@ -225,7 +233,7 @@ export default function App() {
       seed: cleanSeed,
       chassisId: progress.selectedChassis,
       weaponId: progress.selectedWeapon,
-      expeditionMode: 'campaign' as const,
+      expeditionMode: mode,
       activeMutators: progress.activeMutators,
       reducedMotion: progress.reducedMotion,
       bestScore: progress.bestScore,
@@ -410,15 +418,15 @@ export default function App() {
   }, [runtime, syncProgress]);
 
   const handleExportLastReplayCode = useCallback(() => {
-    const target = lastSavedReplayRef.current ?? savedReplays.find((r) => r.version === 5);
-    if (!target || target.version !== 5) return;
+    const target = lastSavedReplayRef.current ?? savedReplays.find((r) => r.version === 8);
+    if (!target || target.version !== 8) return;
     const code = encodeReplayCode(target);
     copyTextWithFallback(code, getMessages(localeRef.current).replay.codeLabel);
   }, [copyTextWithFallback, savedReplays]);
 
   const handleExportReplayCode = useCallback((id: string) => {
     const target = savedReplays.find((r) => r.id === id);
-    if (!target || target.version !== 5) return;
+    if (!target || target.version !== 8) return;
     const code = encodeReplayCode(target);
     copyTextWithFallback(code, getMessages(localeRef.current).replay.codeLabel);
   }, [copyTextWithFallback, savedReplays]);
@@ -467,7 +475,7 @@ export default function App() {
 
   const handlePlayReplay = useCallback((id: string) => {
     const entry = savedReplays.find((r) => r.id === id);
-    if (!entry || (entry.version ?? 1) < 5) return;
+    if (!entry || (entry.version ?? 1) < 8) return;
     const sim = simRef.current!;
     clearInputs();
     activeGhostRef.current = null;
@@ -534,6 +542,15 @@ export default function App() {
 
   const handleToggleReducedMotion = useCallback(() => {
     syncProgress((p) => ({ ...p, reducedMotion: !p.reducedMotion }));
+  }, [syncProgress]);
+
+  const handleChangeSteerSensitivity = useCallback((value: number) => {
+    const safe = Math.max(0.7, Math.min(1.4, Math.round(value * 100) / 100));
+    syncProgress((p) => ({ ...p, steerSensitivity: safe }));
+  }, [syncProgress]);
+
+  const handleToggleCountersteerAssist = useCallback(() => {
+    syncProgress((p) => ({ ...p, touchCountersteerAssist: !p.touchCountersteerAssist }));
   }, [syncProgress]);
 
   const handleChangeLocale = useCallback((nextLocale: FractureLocale) => {
@@ -750,6 +767,10 @@ export default function App() {
         },
         playerX: sim.player.x,
         playerY: sim.player.y,
+        steerSensitivity: steerErgonomicsRef.current.steerSensitivity,
+        countersteerAssist: steerErgonomicsRef.current.countersteerAssist,
+        isDrifting: sim.player.isDrifting,
+        slipAngle: sim.player.slipAngle,
       });
 
       return inputRef.current;
@@ -763,7 +784,12 @@ export default function App() {
         fixedDt: FIXED_SIM_DT,
         renderer: {
           onEngineUpdate: (speedRatio, isDrifting, isTurbo, active) => {
-            audio.updateEngine(speedRatio, isDrifting, isTurbo, active);
+            audio.updateEngine(speedRatio, isDrifting, isTurbo, active, {
+              throttleLoad: Math.max(0, inputRef.current.throttle),
+              isHeavyBraking: sim.isHeavyBraking,
+              slipRatio: Math.min(1, Math.abs(sim.player.slipAngle) / 0.9),
+              surface: sim.currentSurface,
+            });
           },
           render: (_rawDt, currentInput) => {
             const canvas = canvasRef.current;
@@ -882,7 +908,7 @@ export default function App() {
             onAimStick={handleAimStick}
             onDriftChange={handleDriftChange}
             onTurboChange={handleTurboChange}
-            onStart={startExpedition}
+            onStart={() => startExpedition('campaign')}
             onStartTutorial={startTutorial}
             onSkipTutorial={skipTutorial}
             onContinueEndless={continueEndless}
@@ -915,6 +941,8 @@ export default function App() {
             onToggleMutator={handleToggleMutator}
             onChangeTouchMode={handleChangeTouchMode}
             onToggleReducedMotion={handleToggleReducedMotion}
+            onChangeSteerSensitivity={handleChangeSteerSensitivity}
+            onToggleCountersteerAssist={handleToggleCountersteerAssist}
             onChangeSeed={(v) => setSeedInput(v.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 12))}
             onRandomSeed={() => setSeedInput(generateRandomSeed())}
             onCopySeedLink={handleCopySeedLink}
@@ -923,7 +951,7 @@ export default function App() {
             onImportReplayCode={handleImportReplayCode}
             onToggleGhost={handleToggleGhost}
             onDeleteReplay={handleDeleteReplay}
-            onStartExpedition={startExpedition}
+            onStartExpedition={(mode) => startExpedition(mode)}
             onStartTutorial={startTutorial}
           />
         )}

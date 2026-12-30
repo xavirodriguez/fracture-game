@@ -1,7 +1,7 @@
 import { getBiomeById } from './biomes';
 import { getSlagSecondLaserOffset, raycastObstacles } from './geometry';
 import { SUN_DIR_X, SUN_DIR_Y, type BakedArenaAssets } from './proceduralTextures';
-import { computeAdaptiveViewScale } from './cameraMath';
+import { computeEffectiveViewScale } from './cameraMath';
 import { ARENA_HEIGHT, ARENA_WIDTH, type FractureSimulation } from './simulation';
 
 const MAX_LIGHTS = 12;
@@ -934,7 +934,7 @@ export class FractureWebGL2Lighting {
     const shakeAmt = sim.reducedMotion ? sim.camera.shake * 0.2 : sim.camera.shake;
     const shakeX = shakeAmt > 0.1 ? Math.sin(sim.tickCount * 1.9) * shakeAmt : 0;
     const shakeY = shakeAmt > 0.1 ? Math.cos(sim.tickCount * 2.3) * shakeAmt : 0;
-    const zoom = computeAdaptiveViewScale(cssW, cssH);
+    const zoom = computeEffectiveViewScale(cssW, cssH, sim.camera.zoom ?? 1);
     const useBloom = this.ensureTargets(gl, targetW, targetH);
 
     gl.disable(gl.BLEND);

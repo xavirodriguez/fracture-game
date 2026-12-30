@@ -91,7 +91,7 @@ export function raycastObstacles(
   y: number,
   angle: number,
   maxDist: number,
-  obstacles: readonly RectBounds[],
+  obstacles: readonly (RectBounds & { destroyed?: boolean })[],
   pad = 0,
 ): { x: number; y: number; dist: number; hit: boolean } {
   const ex = x + Math.cos(angle) * maxDist;
@@ -99,6 +99,7 @@ export function raycastObstacles(
   let bestT = 1;
   let hit = false;
   for (const obs of obstacles) {
+    if (obs.destroyed) continue;
     const t = intersectSegmentRectT(x, y, ex, ey, obs, pad);
     if (t !== null && t >= 0 && t < bestT) {
       bestT = t;
@@ -277,6 +278,41 @@ export function getEnemySilhouettePoints(
       { x: -r * 1.04, y: r * 0.44 },
       { x: -r * 1.04, y: -r * 0.44 },
       { x: -r * 0.68, y: -r * 0.72 },
+    ];
+  }
+  if (role === 'repairer') {
+    // Chasis de soporte compacto en cruz octogonal con bahía trasera
+    return [
+      { x: r * 0.95, y: -r * 0.34 },
+      { x: r * 1.08, y: 0 },
+      { x: r * 0.95, y: r * 0.34 },
+      { x: r * 0.42, y: r * 0.42 },
+      { x: r * 0.36, y: r * 1.04 },
+      { x: -r * 0.36, y: r * 1.04 },
+      { x: -r * 0.42, y: r * 0.42 },
+      { x: -r * 1.02, y: r * 0.32 },
+      { x: -r * 1.02, y: -r * 0.32 },
+      { x: -r * 0.42, y: -r * 0.42 },
+      { x: -r * 0.36, y: -r * 1.04 },
+      { x: r * 0.36, y: -r * 1.04 },
+      { x: r * 0.42, y: -r * 0.42 },
+    ];
+  }
+  if (role === 'hunter') {
+    // Interceptor de alas adelantadas y doble aleta agresiva
+    return [
+      { x: r * 1.48, y: -r * 0.24 },
+      { x: r * 1.12, y: 0 },
+      { x: r * 1.48, y: r * 0.24 },
+      { x: r * 0.56, y: r * 1.12 },
+      { x: r * 0.08, y: r * 0.58 },
+      { x: -r * 0.88, y: r * 0.82 },
+      { x: -r * 0.62, y: r * 0.28 },
+      { x: -r * 1.12, y: 0 },
+      { x: -r * 0.62, y: -r * 0.28 },
+      { x: -r * 0.88, y: -r * 0.82 },
+      { x: r * 0.08, y: -r * 0.58 },
+      { x: r * 0.56, y: -r * 1.12 },
     ];
   }
   // Artillería: plataforma circular muestreada

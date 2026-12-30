@@ -1,5 +1,6 @@
 import { SeededRandom } from '@arcadekernel/core';
 import { getBiomeById, type BiomeConfig, type BiomeId } from './biomes';
+import { generateSurfaceZones } from './driving';
 import { hashSeedToUint32 } from './seed';
 import { FRACTURE_PALETTE } from './palette';
 import { generateFracturePattern } from './voronoi';
@@ -153,7 +154,7 @@ function pointNearObstacle(x: number, y: number, margin: number, obstacles: Frac
 }
 
 /**
- * Construye charcos irregulares de aceite/refrigerante para reflexión planar selectiva.
+ * Construye charcos irregulares a partir de la fuente única autoritativa de superficies.
  */
 function generatePuddles(
   seedString: string,
@@ -162,34 +163,19 @@ function generatePuddles(
   obstacles: FractureObstacle[],
   biome: BiomeConfig,
 ): FracturePuddle[] {
-  const rng = new SeededRandom(hashSeedToUint32(seedString + '_PUDDLES'));
+  const zones = generateSurfaceZones(seedString, width, height, obstacles, biome.id);
   const puddles: FracturePuddle[] = [];
-  const pKind = biome.primaryPuddleKind;
-  const targets = [
-    { cx: width * 0.36, cy: height * 0.56, kind: pKind },
-    { cx: width * 0.64, cy: height * 0.44, kind: 'coolant' as const },
-    { cx: width * 0.5, cy: height * 0.28, kind: pKind },
-    { cx: width * 0.52, cy: height * 0.74, kind: pKind },
-  ];
-
-  for (const t of targets) {
-    const px = t.cx + rng.range(-75, 75);
-    const py = t.cy + rng.range(-55, 55);
-    if (pointNearObstacle(px, py, 65, obstacles)) continue;
-    const rx = rng.range(68, 108);
-    const ry = rng.range(46, 74);
-    const rot = rng.range(-0.6, 0.6);
-    const pts: Array<{ x: number; y: number }> = [];
-    const segs = 14;
-    for (let i = 0; i < segs; i++) {
-      const a = (Math.PI * 2 * i) / segs;
-      const wobble = 0.76 + rng.range(0, 0.38);
-      pts.push({
-        x: Math.cos(a) * rx * wobble,
-        y: Math.sin(a) * ry * wobble,
-      });
-    }
-    puddles.push({ x: px, y: py, rx, ry, rotation: rot, points: pts, kind: t.kind });
+  for (const z of zones) {
+    if (!z.isPuddle) continue;
+    puddles.push({
+      x: z.x,
+      y: z.y,
+      rx: z.rx,
+      ry: z.ry,
+      rotation: z.rotation,
+      points: z.points,
+      kind: z.kind as FracturePuddle['kind'],
+    });
   }
   return puddles;
 }
@@ -644,6 +630,7 @@ export function bakeArenaAssets(
 
   // 7. Ambient occlusion y soft directional shadows pre-cocinados para obstáculos estáticos
   for (const obs of obstacles) {
+    if (obs.kind === 'barricade') continue;
     drawStaticAmbientOcclusion(ctx, obs);
     drawSoftDirectionalCastShadow(ctx, obs, obs.kind === 'pillar' ? 68 : 48);
   }
@@ -655,6 +642,7 @@ export function bakeArenaAssets(
   const greebleRng = new SeededRandom(seed ^ 0x47524542);
   for (let oi = 0; oi < obstacles.length; oi++) {
     const obs = obstacles[oi];
+    if (obs.kind === 'barricade') continue;
     // Base inferior oscura del bioma
     ctx.fillStyle = biome.wallBaseHex;
     ctx.fillRect(obs.x, obs.y, obs.w, obs.h);

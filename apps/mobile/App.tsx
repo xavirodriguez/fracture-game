@@ -220,7 +220,12 @@ function FractureMobileApp() {
             setPicture(nextPic);
           },
           onEngineUpdate: (speedRatio, isDrifting, isTurbo, active) => {
-            audioRef.current?.updateEngine(speedRatio, isDrifting, isTurbo, active);
+            audioRef.current?.updateEngine(speedRatio, isDrifting, isTurbo, active, {
+              throttleLoad: Math.max(0, inputRef.current.throttle),
+              isHeavyBraking: sim.isHeavyBraking,
+              slipRatio: Math.min(1, Math.abs(sim.player.slipAngle) / 0.9),
+              surface: sim.currentSurface,
+            });
           },
         },
       },
@@ -230,6 +235,10 @@ function FractureMobileApp() {
             touch: touchStateRef.current,
             playerX: sim.player.x,
             playerY: sim.player.y,
+            steerSensitivity: progressRef.current.steerSensitivity ?? 1.0,
+            countersteerAssist: Boolean(progressRef.current.touchCountersteerAssist),
+            isDrifting: sim.player.isDrifting,
+            slipAngle: sim.player.slipAngle,
           }),
         getReplayBinding: () => replayBindingRef.current,
         onRecordStep: (s, inp) => replaySessionRef.current.recordStep(s, inp),
@@ -406,7 +415,7 @@ function FractureMobileApp() {
 
   const handlePlayReplay = useCallback((entry: SavedReplayEntry) => {
     const m = getMessages(localeRef.current).replay;
-    if ((entry.version ?? 1) < 5) {
+    if ((entry.version ?? 1) < 8) {
       setStatusMessage({
         ok: false,
         text: formatText(m.incompatiblePlay, { version: entry.version ?? 1 }),
@@ -427,7 +436,7 @@ function FractureMobileApp() {
   const handleCopyReplayCode = useCallback(
     async (entry: SavedReplayEntry) => {
       const m = getMessages(localeRef.current).replay;
-      if ((entry.version ?? 1) < 5) {
+      if ((entry.version ?? 1) < 8) {
         setStatusMessage({
           ok: false,
           text: formatText(m.incompatibleExport, { version: entry.version ?? 1 }),
@@ -628,7 +637,19 @@ function FractureMobileApp() {
                 return { ...prev, reducedMotion };
               })
             }
-            onLaunchRun={() => startRun('campaign')}
+            onChangeSteerSensitivity={(value: number) =>
+              persistProgress((prev) => ({
+                ...prev,
+                steerSensitivity: Math.max(0.7, Math.min(1.4, Math.round(value * 100) / 100)),
+              }))
+            }
+            onToggleCountersteerAssist={() =>
+              persistProgress((prev) => ({
+                ...prev,
+                touchCountersteerAssist: !prev.touchCountersteerAssist,
+              }))
+            }
+            onLaunchRun={(mode) => startRun(mode ?? 'campaign')}
             onImportReplayCode={(code) => void handleImportReplay(code)}
             onCopyReplayCode={(entry) => void handleCopyReplayCode(entry)}
             onPlayReplay={handlePlayReplay}
