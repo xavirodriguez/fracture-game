@@ -197,6 +197,18 @@ export function mapEventToHaptic(event: FractureEventPayload): HapticEvent | nul
       return 'pickup';
     case 'routeSelected':
       return 'ui_select';
+    case 'weatherChanged':
+      return event.weatherPhase === 'warning' ? 'impact_light' : null;
+    case 'synergyUnlocked':
+      return 'victory';
+    case 'synergyTriggered':
+      return event.synergyId === 'overcharged_ram' ? 'impact_medium' : 'graze';
+    case 'storyPropScanned':
+      return 'pickup';
+    case 'storyPropDestroyed':
+      return 'impact_medium';
+    case 'relicRecovered':
+      return 'victory';
     default:
       return null;
   }

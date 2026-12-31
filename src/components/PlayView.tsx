@@ -1,9 +1,11 @@
 import type { RefObject } from 'react';
 import { Volume2, VolumeX } from 'lucide-react';
+import { RadioTransmissionBanner } from './RadioTransmissionBanner';
 import { TouchControls } from './TouchControls';
 import { FractureBar, FractureButton, FractureToggle } from './ui/FractureUI';
 import type {
   FractureHudSnapshot,
+  NarrativeTransmission,
   ReplayVerificationResult,
 } from '../fracture/types';
 import {
@@ -45,6 +47,9 @@ interface PlayViewProps {
   onCopySeedLink: () => void;
   onToggleReplaySpeed: () => void;
   onExitReplay: () => void;
+  activeTransmission?: NarrativeTransmission | null;
+  onDismissTransmission?: () => void;
+  reducedMotion?: boolean;
 }
 
 function formatTime(sec: number): string {
@@ -83,6 +88,9 @@ export function PlayView({
   onCopySeedLink,
   onToggleReplaySpeed,
   onExitReplay,
+  activeTransmission = null,
+  onDismissTransmission = () => {},
+  reducedMotion = false,
 }: PlayViewProps) {
   const { locale, intlLocale, messages, fmt } = useI18n();
   const chassis = getLocalizedChassis(hud.chassisId, locale);
@@ -315,6 +323,16 @@ export function PlayView({
         </div>
       )}
 
+      {/* Transmisión narrativa por radio (no bloqueante, ausente en replays) */}
+      {(hud.phase === 'PLAYING' || hud.phase === 'VICTORY' || hud.phase === 'GAME_OVER') &&
+        activeTransmission && (
+          <RadioTransmissionBanner
+            transmission={activeTransmission}
+            reducedMotion={reducedMotion}
+            onDismiss={onDismissTransmission}
+          />
+        )}
+
       {/* Barra de control durante reproducción de replay */}
       {hud.phase === 'REPLAY' && (
         <div className="absolute bottom-0 left-0 right-0 flex flex-wrap items-center justify-between gap-4 px-4 sm:px-5 py-2.5 bg-[#0B0C0F]/92 border-t border-[#FF633D]/60 text-xs">
@@ -381,6 +399,34 @@ export function PlayView({
                 <span className="hidden xl:inline text-[#454A58]">|</span>
                 <span className="hidden xl:inline text-[#F4F3EF] truncate">
                   {hud.activeModules.map((m) => m.name).join(' · ')}
+                </span>
+              </>
+            )}
+            {hud.activeSynergies && hud.activeSynergies.length > 0 && (
+              <>
+                <span className="hidden lg:inline text-[#454A58]">|</span>
+                <span className="hidden lg:inline text-[#E8C15D] font-mono-tabular whitespace-nowrap">
+                  {messages.synergies.badgeLabel}: {hud.activeSynergies.map((id) => messages.synergies[id].name).join(' · ')}
+                </span>
+              </>
+            )}
+            {hud.weather && (
+              <>
+                <span className="text-[#454A58]">|</span>
+                <span className="text-[#E8C15D] font-mono-tabular whitespace-nowrap">
+                  {hud.weather.kind === 'crosswind'
+                    ? Math.cos(hud.weather.windAngle) >= 0
+                      ? '→ '
+                      : '← '
+                    : hud.weather.kind === 'rain'
+                      ? '/// '
+                      : '≈ '}
+                  {messages.weather[hud.weather.kind].name} ·{' '}
+                  {hud.weather.phase === 'warning'
+                    ? messages.weather.warningTag
+                    : hud.weather.phase === 'clearing'
+                      ? messages.weather.clearingTag
+                      : `${Math.max(0, Math.ceil(hud.weather.duration - hud.weather.timer))}s`}
                 </span>
               </>
             )}
@@ -589,6 +635,13 @@ export function PlayView({
                         <div className="text-[#9296A1]">{messages.choice.moduleLabel}</div>
                         <div className="font-semibold text-[#F4F3EF]">{choice.moduleName}</div>
                         <div className="text-[#9296A1]">{choice.moduleEffect}</div>
+                        {choice.completesSynergyId && (
+                          <div className="pt-1.5 text-[#E8C15D] font-mono-tabular font-semibold">
+                            {fmt(messages.synergies.completesPrefix, {
+                              name: messages.synergies[choice.completesSynergyId].name,
+                            })}
+                          </div>
+                        )}
                       </div>
                       <div className="pt-2 border-t border-[#2E323C] text-xs font-mono-tabular text-[#E8C15D]">
                         {choice.rewardSummary}

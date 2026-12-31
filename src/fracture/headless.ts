@@ -8,6 +8,8 @@
  */
 
 export * from './types';
+export * from './cosmetics';
+export * from './narrative';
 export * from './biomes';
 export * from './mutators';
 export * from './palette';
@@ -31,6 +33,7 @@ export {
   ARENA_HEIGHT,
   ARENA_WIDTH,
   FractureSimulation,
+  SYNERGY_CATALOG,
   type FractureDiagnosticHandler,
   type FractureDomainSnapshot,
   type FractureSimulationOptions,

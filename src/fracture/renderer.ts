@@ -1,5 +1,6 @@
 import { FrameTimeMeter, drawTrailRibbon } from '@arcadekernel/renderer-canvas';
 import { computeAdaptiveViewScale, computeEffectiveViewScale, screenToWorldPoint } from './cameraMath';
+import { DEFAULT_EQUIPPED_COSMETICS, getReticleStyle, getTrailStyle } from './cosmetics';
 import {
   drawBossArmorDetails,
   drawDetailedEnemyBody,
@@ -43,6 +44,7 @@ import { getBiomeById, type BiomeConfig } from './biomes';
 import type {
   ChassisId,
   EnemyRole,
+  EquippedCosmetics,
   FractureEnemy,
   FractureEventPayload,
   FractureInput,
@@ -106,6 +108,11 @@ export class FractureCanvasRenderer {
   public readonly frameMeter = new FrameTimeMeter();
   private baked: BakedArenaAssets | null = null;
   private bakedObsSignature = '';
+  private equippedCosmetics: EquippedCosmetics = { ...DEFAULT_EQUIPPED_COSMETICS };
+
+  public setEquippedCosmetics(next: EquippedCosmetics): void {
+    this.equippedCosmetics = { ...next };
+  }
 
   // Estado puramente visual de fractura Voronoi y FX de fidelidad (no altera la simulación ni hashes de replay)
   private craters: VoronoiCrater[] = [];
@@ -638,24 +645,26 @@ export class FractureCanvasRenderer {
     this.drawSkidHistory(ctx, sim);
 
     // 4. Estelas reales de @arcadekernel/renderer-canvas drawTrailRibbon
+    const trailStyle = getTrailStyle(this.equippedCosmetics.trail);
+    const customTrail = this.equippedCosmetics.trail !== 'tactical_rubber';
     if (sim.driftTrailLeft.count > 1) {
       drawTrailRibbon(ctx, sim.driftTrailLeft, {
-        color: FRACTURE_PALETTE.amber,
-        innerColor: FRACTURE_PALETTE.amberHot,
+        color: customTrail ? trailStyle.turboGlow : FRACTURE_PALETTE.amber,
+        innerColor: customTrail ? trailStyle.sparkColor : FRACTURE_PALETTE.amberHot,
         width: 4.5,
       });
     }
     if (sim.driftTrailRight.count > 1) {
       drawTrailRibbon(ctx, sim.driftTrailRight, {
-        color: FRACTURE_PALETTE.amber,
-        innerColor: FRACTURE_PALETTE.amberHot,
+        color: customTrail ? trailStyle.turboGlow : FRACTURE_PALETTE.amber,
+        innerColor: customTrail ? trailStyle.sparkColor : FRACTURE_PALETTE.amberHot,
         width: 4.5,
       });
     }
     if (sim.turboTrail.count > 1) {
       drawTrailRibbon(ctx, sim.turboTrail, {
-        color: FRACTURE_PALETTE.cyan,
-        innerColor: FRACTURE_PALETTE.cyanCore,
+        color: customTrail ? trailStyle.turboGlow : FRACTURE_PALETTE.cyan,
+        innerColor: customTrail ? trailStyle.turboCore : FRACTURE_PALETTE.cyanCore,
         width: 10,
       });
     }
@@ -665,6 +674,7 @@ export class FractureCanvasRenderer {
     this.drawSectorEventOverlay(ctx, sim);
     this.drawPickups(ctx, sim);
     this.drawMines(ctx, sim);
+    this.drawStoryProps(ctx, sim);
     this.drawBarrels(ctx, sim);
     // Re-dibujar techos de obstáculos con rim solar encima de huellas para mantener profundidad
     this.drawObstacleTops(ctx, sim);
@@ -698,6 +708,8 @@ export class FractureCanvasRenderer {
       ctx.fillStyle = sunGlow;
       ctx.fillRect(0, 0, width, height);
     }
+
+    this.drawWeatherOverlay(ctx, sim, width, height);
 
     if (sim.phase === 'PLAYING') {
       this.drawOffscreenIndicators(ctx, sim, width, height, viewScale);
@@ -1021,7 +1033,10 @@ export class FractureCanvasRenderer {
       } else if (seg.surface === 'sand') {
         ctx.strokeStyle = 'rgba(92, 74, 52, 0.72)';
       } else {
-        ctx.strokeStyle = FRACTURE_PALETTE.skidMark;
+        ctx.strokeStyle =
+          this.equippedCosmetics.trail !== 'tactical_rubber'
+            ? getTrailStyle(this.equippedCosmetics.trail).skidColor
+            : FRACTURE_PALETTE.skidMark;
       }
       ctx.beginPath();
       ctx.moveTo(seg.x1, seg.y1);
@@ -1174,6 +1189,181 @@ export class FractureCanvasRenderer {
     ctx.beginPath();
     ctx.ellipse(sx, sy, radius * (1.15 + stretch), radius * (0.92 - stretch * 0.14), moveAngle, 0, Math.PI * 2);
     ctx.fill();
+  }
+
+  private drawStoryProps(ctx: CanvasRenderingContext2D, sim: FractureSimulation): void {
+    const props = sim.storyProps;
+    if (!props || props.length === 0) return;
+    const pulse = sim.reducedMotion ? 0.5 : 0.5 + 0.5 * Math.sin(sim.presentationTick * 0.08);
+    for (const sp of props) {
+      ctx.save();
+      ctx.translate(sp.x, sp.y);
+
+      if (sp.destroyed) {
+        ctx.globalAlpha = 0.45;
+        ctx.fillStyle = '#2A2520';
+        ctx.strokeStyle = FRACTURE_PALETTE.inkDark;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(0, 0, sp.radius * 0.85, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.strokeStyle = '#57534E';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(-sp.radius * 0.5, -sp.radius * 0.35);
+        ctx.lineTo(sp.radius * 0.45, sp.radius * 0.4);
+        ctx.moveTo(sp.radius * 0.4, -sp.radius * 0.4);
+        ctx.lineTo(-sp.radius * 0.45, sp.radius * 0.35);
+        ctx.stroke();
+        ctx.restore();
+        continue;
+      }
+
+      // Shadow
+      ctx.fillStyle = 'rgba(14, 12, 10, 0.30)';
+      ctx.beginPath();
+      ctx.ellipse(4, 5, sp.radius * 1.08, sp.radius * 0.9, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Non-hue-only interaction ring (dashed when active, solid faded when scanned)
+      const ringColor = sp.scanned
+        ? 'rgba(148, 163, 184, 0.42)'
+        : sp.relicId
+          ? FRACTURE_PALETTE.cyan
+          : FRACTURE_PALETTE.amber;
+      const scanRadius = sp.radius + 32;
+      ctx.strokeStyle = ringColor;
+      ctx.globalAlpha = sp.scanned ? 0.35 : 0.36 + pulse * 0.24;
+      ctx.lineWidth = sp.scanned ? 1.2 : 1.8;
+      if (!sp.scanned) ctx.setLineDash([7, 5]);
+      ctx.beginPath();
+      ctx.arc(0, 0, scanRadius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+
+      // Scan progress arc
+      if (!sp.scanned && sp.scanProgress > 0.01) {
+        ctx.strokeStyle = FRACTURE_PALETTE.cyan;
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.arc(
+          0,
+          0,
+          scanRadius + 4,
+          -Math.PI / 2,
+          -Math.PI / 2 + Math.PI * 2 * Math.min(1, sp.scanProgress),
+        );
+        ctx.stroke();
+      }
+
+      // Flat silhouette per prop kind
+      ctx.save();
+      ctx.rotate(sp.angle);
+      const hitTint = sp.hitFlash > 0;
+
+      if (sp.kind === 'abandoned_wreck') {
+        ctx.fillStyle = hitTint ? FRACTURE_PALETTE.amberHot : '#4B443E';
+        ctx.strokeStyle = FRACTURE_PALETTE.inkDark;
+        ctx.lineWidth = 2.2;
+        ctx.fillRect(-sp.radius * 0.95, -sp.radius * 0.62, sp.radius * 1.9, sp.radius * 1.24);
+        ctx.strokeRect(-sp.radius * 0.95, -sp.radius * 0.62, sp.radius * 1.9, sp.radius * 1.24);
+        // Broken windshield stripe
+        ctx.fillStyle = sp.scanned ? '#475569' : '#78350F';
+        ctx.fillRect(sp.radius * 0.15, -sp.radius * 0.42, sp.radius * 0.45, sp.radius * 0.84);
+        // Exposed chassis bars
+        ctx.strokeStyle = '#92400E';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-sp.radius * 0.72, -sp.radius * 0.25);
+        ctx.lineTo(-sp.radius * 0.1, 0);
+        ctx.lineTo(-sp.radius * 0.68, sp.radius * 0.28);
+        ctx.stroke();
+      } else if (sp.kind === 'signal_relay') {
+        // Hexagonal base
+        ctx.fillStyle = hitTint ? FRACTURE_PALETTE.amberHot : '#334155';
+        ctx.strokeStyle = FRACTURE_PALETTE.inkDark;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        for (let i = 0; i < 6; i++) {
+          const a = (Math.PI / 3) * i;
+          const vx = Math.cos(a) * sp.radius;
+          const vy = Math.sin(a) * sp.radius;
+          if (i === 0) ctx.moveTo(vx, vy);
+          else ctx.lineTo(vx, vy);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Antenna dish bar
+        ctx.strokeStyle = sp.scanned ? '#64748B' : FRACTURE_PALETTE.cyan;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(-sp.radius * 0.52, 0);
+        ctx.lineTo(sp.radius * 0.52, 0);
+        ctx.moveTo(0, -sp.radius * 0.52);
+        ctx.lineTo(0, sp.radius * 0.52);
+        ctx.stroke();
+      } else if (sp.kind === 'warning_beacon') {
+        // Triangle frame
+        ctx.fillStyle = hitTint ? FRACTURE_PALETTE.amberHot : '#1E293B';
+        ctx.strokeStyle = sp.scanned ? '#64748B' : FRACTURE_PALETTE.amber;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(sp.radius, 0);
+        ctx.lineTo(-sp.radius * 0.82, sp.radius * 0.88);
+        ctx.lineTo(-sp.radius * 0.82, -sp.radius * 0.88);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Core indicator
+        ctx.fillStyle = sp.scanned ? '#64748B' : FRACTURE_PALETTE.amberHot;
+        ctx.beginPath();
+        ctx.arc(-sp.radius * 0.12, 0, sp.radius * 0.28, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        // black_box_cache: armored square crate with diagonal latch
+        const s = sp.radius * 0.82;
+        ctx.fillStyle = hitTint ? FRACTURE_PALETTE.amberHot : '#1C1917';
+        ctx.strokeStyle = sp.scanned ? '#64748B' : FRACTURE_PALETTE.cyan;
+        ctx.lineWidth = 2.2;
+        ctx.fillRect(-s, -s, s * 2, s * 2);
+        ctx.strokeRect(-s, -s, s * 2, s * 2);
+        ctx.fillStyle = sp.scanned ? '#475569' : FRACTURE_PALETTE.amber;
+        ctx.fillRect(-s * 0.65, -s * 0.2, s * 1.3, s * 0.4);
+      }
+      ctx.restore();
+
+      // Non-hue-only relic diamond badge above unscanned/intact relic props
+      if (!sp.scanned && sp.relicId) {
+        const badgeY = -sp.radius - 11 - (sim.reducedMotion ? 0 : pulse * 2.5);
+        ctx.fillStyle = FRACTURE_PALETTE.cyan;
+        ctx.strokeStyle = FRACTURE_PALETTE.inkDark;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(0, badgeY - 6);
+        ctx.lineTo(5, badgeY);
+        ctx.lineTo(0, badgeY + 6);
+        ctx.lineTo(-5, badgeY);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Check glyph when scanned
+      if (sp.scanned) {
+        ctx.strokeStyle = '#CBD5E1';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-5, 0);
+        ctx.lineTo(-1, 4);
+        ctx.lineTo(6, -5);
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    }
   }
 
   private drawBarrels(ctx: CanvasRenderingContext2D, sim: FractureSimulation): void {
@@ -1819,6 +2009,7 @@ export class FractureCanvasRenderer {
       this.playerVisual,
       bounce,
       (x, y, r, elev, vx, vy, drifting) => this.drawDynamicShadowAndAO(ctx, x, y, r, elev, vx, vy, drifting),
+      this.equippedCosmetics.livery,
     );
   }
 
@@ -2404,21 +2595,61 @@ export class FractureCanvasRenderer {
       (weaponId === 'mortar' ? 14 : weaponId === 'scatter' ? (isScatterWide ? 16 : 11) : weaponId === 'tesla' ? 11 : 10) +
       recoilBloom;
 
+    const retStyle = getReticleStyle(this.equippedCosmetics.reticle);
+    const useCustomReticle = this.equippedCosmetics.reticle !== 'standard';
     ctx.save();
     ctx.translate(wx, wy);
     ctx.strokeStyle = sim.driftBonusActive
       ? FRACTURE_PALETTE.cyanCore
-      : weaponId === 'mortar' || weaponId === 'scatter'
-        ? FRACTURE_UI_TOKENS.warning
-        : FRACTURE_UI_TOKENS.text;
+      : useCustomReticle
+        ? retStyle.color
+        : weaponId === 'mortar' || weaponId === 'scatter'
+          ? FRACTURE_UI_TOKENS.warning
+          : FRACTURE_UI_TOKENS.text;
+    ctx.fillStyle = retStyle.ringFill;
     ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.arc(0, 0, baseR, 0, Math.PI * 2);
-    ctx.moveTo(-baseR - 5, 0); ctx.lineTo(-baseR + 3, 0);
-    ctx.moveTo(baseR - 3, 0); ctx.lineTo(baseR + 5, 0);
-    ctx.moveTo(0, -baseR - 5); ctx.lineTo(0, -baseR + 3);
-    ctx.moveTo(0, baseR - 3); ctx.lineTo(0, baseR + 5);
-    ctx.stroke();
+    if (retStyle.shape === 'cyan_diamond') {
+      ctx.beginPath();
+      ctx.moveTo(0, -baseR - 2);
+      ctx.lineTo(baseR + 2, 0);
+      ctx.lineTo(0, baseR + 2);
+      ctx.lineTo(-baseR - 2, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, 0, 2, 0, Math.PI * 2);
+      ctx.fillStyle = ctx.strokeStyle;
+      ctx.fill();
+    } else if (retStyle.shape === 'industrial_cross') {
+      ctx.beginPath();
+      ctx.arc(0, 0, baseR * 0.78, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-baseR - 6, 0); ctx.lineTo(-4, 0);
+      ctx.moveTo(4, 0); ctx.lineTo(baseR + 6, 0);
+      ctx.moveTo(0, -baseR - 6); ctx.lineTo(0, -4);
+      ctx.moveTo(0, 4); ctx.lineTo(0, baseR + 6);
+      ctx.stroke();
+    } else if (retStyle.shape === 'mortar_ring') {
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.arc(0, 0, baseR + 2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.arc(0, 0, 3, 0, Math.PI * 2);
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.arc(0, 0, baseR, 0, Math.PI * 2);
+      ctx.moveTo(-baseR - 5, 0); ctx.lineTo(-baseR + 3, 0);
+      ctx.moveTo(baseR - 3, 0); ctx.lineTo(baseR + 5, 0);
+      ctx.moveTo(0, -baseR - 5); ctx.lineTo(0, -baseR + 3);
+      ctx.moveTo(0, baseR - 3); ctx.lineTo(0, baseR + 5);
+      ctx.stroke();
+    }
 
     // Arco de recarga en el retículo para armas lentas
     if (cooldownRatio > 0.02 && weaponId !== 'cannon') {
@@ -2426,6 +2657,82 @@ export class FractureCanvasRenderer {
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(0, 0, baseR + 4, -Math.PI * 0.5, -Math.PI * 0.5 + (1 - cooldownRatio) * Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  private drawWeatherOverlay(
+    ctx: CanvasRenderingContext2D,
+    sim: FractureSimulation,
+    w: number,
+    h: number,
+  ): void {
+    const weather = sim.weather;
+    if (!weather || weather.intensity <= 0.01) return;
+    const intensity = clamp(weather.intensity, 0, 1);
+    const t = sim.reducedMotion ? 0 : sim.tickCount * 0.016;
+
+    ctx.save();
+    if (weather.kind === 'sandstorm') {
+      const grad = ctx.createRadialGradient(
+        w * 0.5,
+        h * 0.5,
+        Math.min(w, h) * 0.25,
+        w * 0.5,
+        h * 0.5,
+        Math.max(w, h) * 0.72,
+      );
+      grad.addColorStop(0, `rgba(218, 165, 92, ${(intensity * 0.08).toFixed(3)})`);
+      grad.addColorStop(1, `rgba(196, 128, 52, ${(intensity * 0.34).toFixed(3)})`);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+
+      if (!sim.reducedMotion) {
+        ctx.strokeStyle = `rgba(242, 206, 146, ${(intensity * 0.26).toFixed(3)})`;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        for (let i = 0; i < 18; i++) {
+          const seed = i * 97.3;
+          const x = ((seed * 13 + t * 420) % (w + 160)) - 80;
+          const y = (seed * 29) % h;
+          ctx.moveTo(x, y);
+          ctx.lineTo(x + 48, y + 6);
+        }
+        ctx.stroke();
+      }
+    } else if (weather.kind === 'crosswind') {
+      const dir = Math.cos(weather.windAngle) >= 0 ? 1 : -1;
+      ctx.strokeStyle = `rgba(206, 232, 245, ${(intensity * 0.32).toFixed(3)})`;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      for (let i = 0; i < 14; i++) {
+        const base = i * 113.7;
+        const rawX = (base * 17 + t * 540 * dir) % (w + 140);
+        const x = rawX < -70 ? rawX + w + 140 : rawX;
+        const y = ((base * 41) % (h - 40)) + 20;
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + dir * 56, y);
+        ctx.moveTo(x + dir * 56, y);
+        ctx.lineTo(x + dir * 46, y - 4);
+        ctx.moveTo(x + dir * 56, y);
+        ctx.lineTo(x + dir * 46, y + 4);
+      }
+      ctx.stroke();
+    } else if (weather.kind === 'rain') {
+      ctx.fillStyle = `rgba(20, 42, 62, ${(intensity * 0.14).toFixed(3)})`;
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = `rgba(176, 224, 248, ${(intensity * 0.42).toFixed(3)})`;
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      const count = sim.reducedMotion ? 22 : 42;
+      for (let i = 0; i < count; i++) {
+        const base = i * 73.1;
+        const x = ((base * 19 + t * 240) % (w + 80)) - 40;
+        const y = ((base * 37 + t * 680) % (h + 80)) - 40;
+        ctx.moveTo(x, y);
+        ctx.lineTo(x - 10, y + 24);
+      }
       ctx.stroke();
     }
     ctx.restore();

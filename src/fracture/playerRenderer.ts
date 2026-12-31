@@ -1,8 +1,9 @@
+import { getLiveryStyle, getReticleStyle, getTrailStyle } from './cosmetics';
 import { drawBattleDamageOverlay, drawRivet } from './enemyRenderer';
 import { getChassisSilhouettePoints, getWorldSunLocalVector } from './geometry';
 import { FRACTURE_PALETTE, FRACTURE_UI_TOKENS } from './palette';
 import type { FractureSimulation } from './simulation';
-import type { ChassisId, WeaponId } from './types';
+import type { ChassisId, CosmeticItem, LiveryId, ReticleCosmeticId, TrailCosmeticId, WeaponId } from './types';
 
 function clamp(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v;
@@ -511,17 +512,22 @@ export function drawDetailedPlayer(
   state: PlayerVisualState,
   bounce: number,
   drawShadowFn: (x: number, y: number, r: number, elev: number, vx: number, vy: number, drifting: boolean) => void,
+  liveryId?: LiveryId,
 ): void {
   const p = sim.player;
   const hpRatio = clamp(p.hp / Math.max(1, p.maxHp), 0, 1);
+  const livery = getLiveryStyle(liveryId);
+  const useCustomLivery = Boolean(liveryId && liveryId !== 'industrial');
   const hullColor =
     p.hitFlash > 0
       ? FRACTURE_PALETTE.amberHot
-      : p.chassis.id === 'siege'
-        ? FRACTURE_PALETTE.hullSiege
-        : p.chassis.id === 'harpoon'
-          ? FRACTURE_PALETTE.hullHarpoon
-          : FRACTURE_PALETTE.hullInterceptor;
+      : useCustomLivery
+        ? livery.bodyMid
+        : p.chassis.id === 'siege'
+          ? FRACTURE_PALETTE.hullSiege
+          : p.chassis.id === 'harpoon'
+            ? FRACTURE_PALETTE.hullHarpoon
+            : FRACTURE_PALETTE.hullInterceptor;
 
   drawShadowFn(p.x, p.y, p.radius * 1.08, 12, p.vx, p.vy, p.isDrifting);
 
@@ -595,12 +601,12 @@ export function drawDetailedPlayer(
     ctx,
     p.radius,
     p.angle,
-    FRACTURE_PALETTE.hullHighlight,
+    useCustomLivery ? livery.bodyTop : FRACTURE_PALETTE.hullHighlight,
     hullColor,
-    FRACTURE_PALETTE.hullShadow,
+    useCustomLivery ? livery.bodyShadow : FRACTURE_PALETTE.hullShadow,
     p.hitFlash,
   );
-  ctx.strokeStyle = FRACTURE_PALETTE.inkDark;
+  ctx.strokeStyle = useCustomLivery ? livery.trimStroke : FRACTURE_PALETTE.inkDark;
   ctx.lineWidth = 2.6;
   traceChassisLocal(ctx, p.chassis.id, p.radius);
   ctx.fill();
@@ -794,6 +800,7 @@ export function drawVehiclePreview(
   width: number,
   height: number,
   active: boolean,
+  liveryId?: LiveryId,
 ): void {
   ctx.clearRect(0, 0, width, height);
   ctx.fillStyle = FRACTURE_UI_TOKENS.bg;
@@ -812,8 +819,11 @@ export function drawVehiclePreview(
   ctx.setLineDash([]);
 
   const r = chassisId === 'siege' ? 19 : chassisId === 'harpoon' ? 18 : 17;
-  const hullColor =
-    chassisId === 'siege'
+  const livery = getLiveryStyle(liveryId);
+  const useCustomLivery = Boolean(liveryId && liveryId !== 'industrial');
+  const hullColor = useCustomLivery
+    ? livery.bodyMid
+    : chassisId === 'siege'
       ? FRACTURE_PALETTE.hullSiege
       : chassisId === 'harpoon'
         ? FRACTURE_PALETTE.hullHarpoon
@@ -838,18 +848,159 @@ export function drawVehiclePreview(
     ctx.fillRect(-wx - 7, wy - 2.5, 14, 5.5);
   }
 
-  ctx.fillStyle = drawWorldHullGradient(ctx, r, 0, FRACTURE_PALETTE.hullHighlight, hullColor, FRACTURE_PALETTE.hullShadow, 0);
-  ctx.strokeStyle = active ? FRACTURE_PALETTE.cyan : FRACTURE_PALETTE.trimSteel;
+  ctx.fillStyle = drawWorldHullGradient(
+    ctx,
+    r,
+    0,
+    useCustomLivery ? livery.bodyTop : FRACTURE_PALETTE.hullHighlight,
+    hullColor,
+    useCustomLivery ? livery.bodyShadow : FRACTURE_PALETTE.hullShadow,
+    0,
+  );
+  ctx.strokeStyle = active ? (useCustomLivery ? livery.accent : FRACTURE_PALETTE.cyan) : FRACTURE_PALETTE.trimSteel;
   ctx.lineWidth = 1.6;
   traceChassisLocal(ctx, chassisId, r);
   ctx.fill();
   ctx.stroke();
 
-  ctx.fillStyle = active ? FRACTURE_PALETTE.cyanCore : FRACTURE_PALETTE.cyan;
+  ctx.fillStyle = useCustomLivery ? livery.accent : active ? FRACTURE_PALETTE.cyanCore : FRACTURE_PALETTE.cyan;
   ctx.fillRect(-r * 0.72, -2.5, r * 1.4, 5);
 
   const previewState = createPlayerVisualState();
   drawTurretAndWeapon(ctx, weaponId, previewState, 0, active, 0, 0, 0, true);
+  ctx.restore();
+}
+
+/**
+ * Dibuja la vista previa aislada de un cosmético (librea, estela o mira) en el Garaje.
+ */
+export function drawCosmeticPreview(
+  ctx: CanvasRenderingContext2D,
+  item: CosmeticItem,
+  chassisId: ChassisId,
+  weaponId: WeaponId,
+  width: number,
+  height: number,
+): void {
+  if (item.category === 'livery') {
+    drawVehiclePreview(ctx, chassisId, weaponId, width, height, true, item.id as LiveryId);
+    return;
+  }
+
+  ctx.clearRect(0, 0, width, height);
+  ctx.fillStyle = FRACTURE_UI_TOKENS.bg;
+  ctx.fillRect(0, 0, width, height);
+  ctx.strokeStyle = FRACTURE_UI_TOKENS.border;
+  ctx.lineWidth = 1;
+  ctx.setLineDash([3, 3]);
+  ctx.beginPath();
+  ctx.moveTo(0, height * 0.5);
+  ctx.lineTo(width, height * 0.5);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  if (item.category === 'trail') {
+    const trail = getTrailStyle(item.id as TrailCosmeticId);
+    ctx.save();
+    ctx.lineCap = 'round';
+    // Skid streaks
+    ctx.strokeStyle = trail.skidColor;
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(12, height * 0.66);
+    ctx.quadraticCurveTo(width * 0.45, height * 0.68, width * 0.78, height * 0.36);
+    ctx.moveTo(12, height * 0.5);
+    ctx.quadraticCurveTo(width * 0.42, height * 0.52, width * 0.76, height * 0.24);
+    ctx.stroke();
+
+    // Glowing turbo ribbon
+    ctx.strokeStyle = trail.turboGlow;
+    ctx.lineWidth = 7;
+    ctx.globalAlpha = 0.85;
+    ctx.beginPath();
+    ctx.moveTo(10, height * 0.58);
+    ctx.quadraticCurveTo(width * 0.44, height * 0.6, width * 0.84, height * 0.3);
+    ctx.stroke();
+
+    ctx.strokeStyle = trail.turboCore;
+    ctx.lineWidth = 2.6;
+    ctx.globalAlpha = 1;
+    ctx.beginPath();
+    ctx.moveTo(14, height * 0.58);
+    ctx.quadraticCurveTo(width * 0.44, height * 0.6, width * 0.84, height * 0.3);
+    ctx.stroke();
+
+    // Sparks
+    ctx.fillStyle = trail.sparkColor;
+    for (const [sx, sy] of [
+      [width * 0.32, height * 0.44],
+      [width * 0.56, height * 0.62],
+      [width * 0.7, height * 0.28],
+    ]) {
+      ctx.beginPath();
+      ctx.arc(sx, sy, 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+    return;
+  }
+
+  // Reticle preview
+  const ret = getReticleStyle(item.id as ReticleCosmeticId);
+  const cx = width * 0.5;
+  const cy = height * 0.5;
+  const r = Math.min(width, height) * 0.26;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.fillStyle = ret.ringFill;
+  ctx.strokeStyle = ret.color;
+  ctx.lineWidth = 2;
+  if (ret.shape === 'cyan_diamond') {
+    ctx.beginPath();
+    ctx.moveTo(0, -r - 2);
+    ctx.lineTo(r + 2, 0);
+    ctx.lineTo(0, r + 2);
+    ctx.lineTo(-r - 2, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, 0, 2.5, 0, Math.PI * 2);
+    ctx.fillStyle = ret.color;
+    ctx.fill();
+  } else if (ret.shape === 'industrial_cross') {
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.75, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-r - 6, 0); ctx.lineTo(-4, 0);
+    ctx.moveTo(4, 0); ctx.lineTo(r + 6, 0);
+    ctx.moveTo(0, -r - 6); ctx.lineTo(0, -4);
+    ctx.moveTo(0, 4); ctx.lineTo(0, r + 6);
+    ctx.stroke();
+  } else if (ret.shape === 'mortar_ring') {
+    ctx.setLineDash([7, 5]);
+    ctx.beginPath();
+    ctx.arc(0, 0, r + 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.arc(0, 0, 4, 0, Math.PI * 2);
+    ctx.stroke();
+  } else {
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-r - 5, 0); ctx.lineTo(-r + 3, 0);
+    ctx.moveTo(r - 3, 0); ctx.lineTo(r + 5, 0);
+    ctx.moveTo(0, -r - 5); ctx.lineTo(0, -r + 3);
+    ctx.moveTo(0, r - 3); ctx.lineTo(0, r + 5);
+    ctx.stroke();
+  }
   ctx.restore();
 }
 

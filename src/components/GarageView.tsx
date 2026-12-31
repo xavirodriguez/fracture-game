@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { Copy, Link2, Play, RefreshCw, Trash2, Upload } from 'lucide-react';
-import { drawVehiclePreview, drawWeaponPreview } from '../fracture/playerRenderer';
+import { drawCosmeticPreview, drawVehiclePreview, drawWeaponPreview } from '../fracture/playerRenderer';
+import {
+  getCosmeticsByCategory,
+  getEquippedCosmetics,
+  sanitizeUnlockedCosmetics,
+} from '../fracture/cosmetics';
 import {
   SUPPORTED_LOCALES,
   getLocalizedChassis,
@@ -15,13 +20,19 @@ import {
   CHASSIS_LIST,
   WEAPON_LIST,
   type ChassisId,
+  type CosmeticCategory,
+  type CosmeticItem,
   type ExpeditionMode,
   type FractureStoredProgress,
+  type LiveryId,
+  type OperationId,
+  type RelicId,
   type SavedReplayEntry,
   type TouchControlsMode,
   type WeaponId,
 } from '../fracture/types';
 import { useI18n } from '../i18n/I18nContext';
+import { ArchiveSection } from './ArchiveSection';
 import { FractureBar, FractureButton } from './ui/FractureUI';
 
 interface GarageViewProps {
@@ -36,6 +47,8 @@ interface GarageViewProps {
   shareFeedback: { ok: boolean; text: string } | null;
   onSelectChassis: (id: ChassisId) => void;
   onSelectWeapon: (id: WeaponId) => void;
+  onPurchaseCosmetic: (id: string) => void;
+  onEquipCosmetic: (id: string) => void;
   onToggleMutator: (id: string) => void;
   onChangeTouchMode: (mode: TouchControlsMode) => void;
   onToggleReducedMotion: () => void;
@@ -51,16 +64,22 @@ interface GarageViewProps {
   onDeleteReplay: (id: string) => void;
   onStartExpedition: (mode: ExpeditionMode) => void;
   onStartTutorial: () => void;
+  onResolveDilemma: (dilemmaId: string, optionIndex: 0 | 1) => void;
+  onSelectOperation?: (opId: OperationId | null) => void;
+  onClaimRelic?: (relicId: RelicId) => void;
+  isOperationLocked?: boolean;
 }
 
 function VehiclePreviewCanvas({
   chassisId,
   weaponId,
   active,
+  liveryId,
 }: {
   chassisId: ChassisId;
   weaponId: WeaponId;
   active: boolean;
+  liveryId?: LiveryId;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   useEffect(() => {
@@ -75,9 +94,9 @@ function VehiclePreviewCanvas({
     if (!ctx) return;
     ctx.save();
     ctx.scale(dpr, dpr);
-    drawVehiclePreview(ctx, chassisId, weaponId, w, h, active);
+    drawVehiclePreview(ctx, chassisId, weaponId, w, h, active, liveryId);
     ctx.restore();
-  }, [chassisId, weaponId, active]);
+  }, [chassisId, weaponId, active, liveryId]);
 
   return (
     <canvas
@@ -117,6 +136,42 @@ function WeaponPreviewCanvas({ weaponId, active }: { weaponId: WeaponId; active:
   );
 }
 
+function CosmeticPreviewCanvas({
+  item,
+  chassisId,
+  weaponId,
+}: {
+  item: CosmeticItem;
+  chassisId: ChassisId;
+  weaponId: WeaponId;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const dpr = Math.min(2, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
+    const w = 128;
+    const h = 68;
+    canvas.width = w * dpr;
+    canvas.height = h * dpr;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.save();
+    ctx.scale(dpr, dpr);
+    drawCosmeticPreview(ctx, item, chassisId, weaponId, w, h);
+    ctx.restore();
+  }, [item, chassisId, weaponId]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      style={{ width: 128, height: 68 }}
+      className="w-32 h-[68px] shrink-0 border border-[#2E323C]"
+      aria-hidden="true"
+    />
+  );
+}
+
 function StatBar({ label, value, active }: { label: string; value: number; active: boolean }) {
   return (
     <div className="space-y-1">
@@ -141,6 +196,8 @@ export function GarageView({
   shareFeedback,
   onSelectChassis,
   onSelectWeapon,
+  onPurchaseCosmetic,
+  onEquipCosmetic,
   onToggleMutator,
   onChangeTouchMode,
   onToggleReducedMotion,
@@ -156,10 +213,18 @@ export function GarageView({
   onDeleteReplay,
   onStartExpedition,
   onStartTutorial,
+  onResolveDilemma,
+  onSelectOperation,
+  onClaimRelic,
+  isOperationLocked = false,
 }: GarageViewProps) {
   const { locale, intlLocale, messages, setLocale, fmt } = useI18n();
   const [importDraft, setImportDraft] = useState('');
   const [selectedMode, setSelectedMode] = useState<ExpeditionMode>('campaign');
+  const [cosmeticTab, setCosmeticTab] = useState<CosmeticCategory>('livery');
+  const unlockedCosmetics = sanitizeUnlockedCosmetics(progress.unlockedCosmetics);
+  const equippedCosmetics = getEquippedCosmetics(progress);
+  const cosmeticItems = getCosmeticsByCategory(cosmeticTab);
   const mutators = getFractureMutators(locale);
   const scoreMul = computeScoreMultiplier(activeMutators);
   const achievements = computePilotAchievements(progress, locale);
@@ -296,6 +361,121 @@ export function GarageView({
                     </div>
                   </div>
                 </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Personalización cosmética con chatarra (solo visual) */}
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-3">
+            <div className="space-y-1">
+              <h2 className="font-display text-2xl font-bold tracking-tight text-[#F4F3EF]">
+                {messages.cosmetics.heading}
+              </h2>
+              <p className="text-xs text-[#9296A1]">{messages.cosmetics.subtitle}</p>
+            </div>
+            <span className="text-xs font-mono-tabular font-bold text-[#E8C15D]">
+              {fmt(messages.cosmetics.scrapBalance, {
+                scrap: progress.totalScrap.toLocaleString(intlLocale),
+              })}
+            </span>
+          </div>
+
+          <div
+            role="tablist"
+            aria-label={messages.cosmetics.heading}
+            className="flex flex-wrap gap-2 border-b border-[#2E323C] pb-3"
+          >
+            {(['livery', 'trail', 'reticle'] as const).map((cat) => {
+              const active = cosmeticTab === cat;
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setCosmeticTab(cat)}
+                  className={`px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer fracture-focus border ${
+                    active
+                      ? 'bg-[#22252D] text-[#F4F3EF] border-[#FF633D]'
+                      : 'bg-transparent text-[#9296A1] border-[#2E323C] hover:text-[#F4F3EF] hover:border-[#454A58]'
+                  }`}
+                >
+                  {messages.cosmetics.categories[cat]}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {cosmeticItems.map((item) => {
+              const owned = unlockedCosmetics.includes(item.id);
+              const isEquipped = equippedCosmetics[item.category] === item.id;
+              const canAfford = progress.totalScrap >= item.price;
+              const itemLoc = messages.cosmetics.items[item.id];
+              return (
+                <div
+                  key={item.id}
+                  className={`flex items-center justify-between gap-4 p-3.5 border transition-colors ${
+                    isEquipped
+                      ? 'bg-[#22252D]/85 border-[#FF633D]'
+                      : 'bg-[#17191F]/70 border-[#2E323C]'
+                  }`}
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <CosmeticPreviewCanvas
+                      item={item}
+                      chassisId={selectedChassis}
+                      weaponId={selectedWeapon}
+                    />
+                    <div className="space-y-1 min-w-0">
+                      <div className="font-display text-lg font-bold text-[#F4F3EF] truncate">
+                        {itemLoc.name}
+                      </div>
+                      <div className="text-xs text-[#9296A1] leading-snug">{itemLoc.note}</div>
+                      <div className="text-xs font-mono-tabular text-[#E8C15D]">
+                        {item.isBase
+                          ? messages.cosmetics.freeLabel
+                          : owned
+                            ? messages.cosmetics.owned
+                            : fmt(messages.cosmetics.priceScrap, { price: item.price })}
+                        {isEquipped ? ` · ${messages.cosmetics.equipped}` : ''}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="shrink-0">
+                    {isEquipped ? (
+                      <span className="text-xs font-mono-tabular font-bold text-[#3DDC97] whitespace-nowrap">
+                        {messages.cosmetics.equipped}
+                      </span>
+                    ) : owned ? (
+                      <FractureButton
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => onEquipCosmetic(item.id)}
+                      >
+                        {messages.cosmetics.equip}
+                      </FractureButton>
+                    ) : (
+                      <FractureButton
+                        variant={canAfford ? 'primary' : 'secondary'}
+                        size="sm"
+                        disabled={!canAfford}
+                        title={
+                          canAfford
+                            ? undefined
+                            : fmt(messages.cosmetics.needScrap, {
+                                missing: item.price - progress.totalScrap,
+                              })
+                        }
+                        onClick={() => onPurchaseCosmetic(item.id)}
+                      >
+                        {messages.cosmetics.buy}
+                      </FractureButton>
+                    )}
+                  </div>
+                </div>
               );
             })}
           </div>
@@ -488,7 +668,7 @@ export function GarageView({
               {savedReplays.map((rep) => {
                 const isGhost = activeGhostId === rep.id;
                 const verified = rep.divergenceTick === -1;
-                const isLegacy = (rep.version ?? 1) < 8;
+                const isLegacy = (rep.version ?? 1) < 10;
                 return (
                   <div
                     key={rep.id}
@@ -770,6 +950,14 @@ export function GarageView({
             </div>
           </div>
         </section>
+
+        <ArchiveSection
+          progress={progress}
+          onResolveDilemma={onResolveDilemma}
+          onSelectOperation={onSelectOperation}
+          onClaimRelic={onClaimRelic}
+          isOperationLocked={isOperationLocked}
+        />
       </div>
     </div>
   );

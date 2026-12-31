@@ -1,6 +1,13 @@
 import { BIOME_ORDER, type BiomeId } from './biomes';
+import {
+  DEFAULT_EQUIPPED_COSMETICS,
+  DEFAULT_UNLOCKED_COSMETICS,
+  sanitizeEquippedCosmetics,
+  sanitizeUnlockedCosmetics,
+} from './cosmetics';
 import { DEFAULT_LOCALE, sanitizeLocale } from './i18n';
 import { sanitizeMutatorIds } from './mutators';
+import { createDefaultNarrativeState, sanitizeNarrativeState } from './narrative';
 import {
   createWebLocalStorageAdapter,
   type AsyncKeyValueStorage,
@@ -86,6 +93,9 @@ export const DEFAULT_PROGRESS: FractureStoredProgress = {
   locale: DEFAULT_LOCALE,
   steerSensitivity: 1.0,
   touchCountersteerAssist: false,
+  unlockedCosmetics: [...DEFAULT_UNLOCKED_COSMETICS],
+  equippedCosmetics: { ...DEFAULT_EQUIPPED_COSMETICS },
+  narrative: createDefaultNarrativeState(),
 };
 
 function sanitizeSetArray<T extends string>(raw: unknown, allowed: ReadonlySet<T>, fallback: T[] = []): T[] {
@@ -110,6 +120,7 @@ export function sanitizeProgress(
   const parsed = raw as Partial<FractureStoredProgress>;
   const visited = sanitizeSetArray(parsed.biomesVisited, VALID_BIOMES, ['patio_ocre']);
   if (visited.length === 0) visited.push('patio_ocre');
+    const unlockedCosmetics = sanitizeUnlockedCosmetics(parsed.unlockedCosmetics);
   return {
     bestScore: typeof parsed.bestScore === 'number' && Number.isFinite(parsed.bestScore) ? Math.max(0, Math.floor(parsed.bestScore)) : 0,
     bestTimeSec: typeof parsed.bestTimeSec === 'number' && Number.isFinite(parsed.bestTimeSec) ? Math.max(0, parsed.bestTimeSec) : 0,
@@ -139,6 +150,9 @@ export function sanitizeProgress(
         ? Math.max(0.7, Math.min(1.4, Math.round(parsed.steerSensitivity * 100) / 100))
         : 1.0,
     touchCountersteerAssist: Boolean(parsed.touchCountersteerAssist),
+    unlockedCosmetics,
+    equippedCosmetics: sanitizeEquippedCosmetics(parsed.equippedCosmetics, unlockedCosmetics),
+    narrative: sanitizeNarrativeState(parsed.narrative),
   };
 }
 

@@ -9,17 +9,32 @@ import {
   View,
 } from 'react-native';
 import {
+  CHAPTER_IDS,
   CHASSIS_LIST,
+  FACTION_IDS,
+  NARRATIVE_LOG_CATALOG,
+  OPERATION_CATALOG,
+  RELIC_CATALOG,
   SUPPORTED_LOCALES,
   WEAPON_LIST,
+  WORLD_FLAG_IDS,
   computeScoreMultiplier,
+  getCosmeticsByCategory,
+  getDilemmaById,
+  getEquippedCosmetics,
+  getFactionStanding,
   getFractureMutators,
   getLocalizedChassis,
   getLocalizedWeapon,
+  getNarrativeState,
+  sanitizeUnlockedCosmetics,
   type ChassisId,
+  type CosmeticCategory,
   type ExpeditionMode,
   type FractureLocale,
   type FractureStoredProgress,
+  type OperationId,
+  type RelicId,
   type SavedReplayEntry,
   type WeaponId,
 } from '../fractureCore';
@@ -33,6 +48,8 @@ interface GarageScreenProps {
   statusMessage: { ok: boolean; text: string } | null;
   onSelectChassis: (id: ChassisId) => void;
   onSelectWeapon: (id: WeaponId) => void;
+  onPurchaseCosmetic: (id: string) => void;
+  onEquipCosmetic: (id: string) => void;
   onToggleMutator: (id: string) => void;
   onSeedChange: (seed: string) => void;
   onRandomSeed: () => void;
@@ -47,6 +64,10 @@ interface GarageScreenProps {
   onDeleteReplay: (id: string) => void;
   onCopySeedLink: () => void;
   onChangeLocale: (locale: FractureLocale) => void;
+  onResolveDilemma: (dilemmaId: string, optionIndex: 0 | 1) => void;
+  onSelectOperation?: (opId: OperationId | null) => void;
+  onClaimRelic?: (relicId: RelicId) => void;
+  isOperationLocked?: boolean;
 }
 
 export function GarageScreen({
@@ -56,6 +77,8 @@ export function GarageScreen({
   statusMessage,
   onSelectChassis,
   onSelectWeapon,
+  onPurchaseCosmetic,
+  onEquipCosmetic,
   onToggleMutator,
   onSeedChange,
   onRandomSeed,
@@ -70,10 +93,21 @@ export function GarageScreen({
   onDeleteReplay,
   onCopySeedLink,
   onChangeLocale,
+  onResolveDilemma,
+  onSelectOperation,
+  onClaimRelic,
+  isOperationLocked = false,
 }: GarageScreenProps) {
   const { locale, intlLocale, messages, fmt } = useMobileI18n();
   const [importText, setImportText] = useState('');
   const [selectedMode, setSelectedMode] = useState<ExpeditionMode>('campaign');
+  const [cosmeticTab, setCosmeticTab] = useState<CosmeticCategory>('livery');
+  const [archiveTab, setArchiveTab] = useState<
+    'chapters' | 'operations' | 'factions' | 'logs' | 'relics' | 'consequences' | 'dilemma'
+  >('chapters');
+  const unlockedCosmetics = sanitizeUnlockedCosmetics(progress.unlockedCosmetics);
+  const equippedCosmetics = getEquippedCosmetics(progress);
+  const cosmeticItems = getCosmeticsByCategory(cosmeticTab);
   const mutators = getFractureMutators(locale);
   const multiplier = computeScoreMultiplier(progress.activeMutators);
 
@@ -192,6 +226,80 @@ export function GarageScreen({
                 {messages.garage.damage} {wp.damage} · {messages.garage.cadenceShort} {wp.stats.cadence}
               </Text>
             </Pressable>
+          );
+        })}
+      </View>
+
+      {/* Personalización cosmética con chatarra (solo visual) */}
+      <Text style={styles.sectionTitle}>
+        {messages.cosmetics.heading} · {fmt(messages.cosmetics.scrapBalance, { scrap: progress.totalScrap })}
+      </Text>
+      <View style={styles.rowWrap}>
+        {(['livery', 'trail', 'reticle'] as const).map((cat) => {
+          const active = cosmeticTab === cat;
+          return (
+            <Pressable
+              key={cat}
+              onPress={() => setCosmeticTab(cat)}
+              style={[styles.smallBtn, active && { borderColor: MOBILE_COLORS.accent }]}
+            >
+              <Text
+                style={[
+                  styles.smallBtnText,
+                  active && { color: MOBILE_COLORS.accent, fontWeight: '700' },
+                ]}
+              >
+                {messages.cosmetics.categories[cat]}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      <View style={styles.ledger}>
+        {cosmeticItems.map((item) => {
+          const owned = unlockedCosmetics.includes(item.id);
+          const isEquipped = equippedCosmetics[item.category] === item.id;
+          const canAfford = progress.totalScrap >= item.price;
+          const itemLoc = messages.cosmetics.items[item.id];
+          return (
+            <View key={item.id} style={[styles.ledgerRow, isEquipped && styles.ledgerRowActive]}>
+              <View style={[styles.ledgerLeft, { flexDirection: 'row', alignItems: 'center', gap: 10 }]}>
+                <View style={{ width: 22, height: 22, backgroundColor: item.swatchPrimary, borderWidth: 2, borderColor: item.swatchAccent }} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.cardCode}>{itemLoc.name}</Text>
+                  <Text style={styles.cardSub}>
+                    {item.isBase
+                      ? messages.cosmetics.freeLabel
+                      : owned
+                        ? messages.cosmetics.owned
+                        : fmt(messages.cosmetics.priceScrap, { price: item.price })}
+                  </Text>
+                </View>
+              </View>
+              {isEquipped ? (
+                <Text style={[styles.cardStats, { color: MOBILE_COLORS.success }]}>
+                  {messages.cosmetics.equipped}
+                </Text>
+              ) : owned ? (
+                <Pressable onPress={() => onEquipCosmetic(item.id)} style={styles.smallBtn}>
+                  <Text style={styles.smallBtnText}>{messages.cosmetics.equip}</Text>
+                </Pressable>
+              ) : (
+                <Pressable
+                  disabled={!canAfford}
+                  onPress={() => onPurchaseCosmetic(item.id)}
+                  style={[
+                    styles.smallBtn,
+                    canAfford && { borderColor: MOBILE_COLORS.accent },
+                    !canAfford && { opacity: 0.45 },
+                  ]}
+                >
+                  <Text style={[styles.smallBtnText, canAfford && { color: MOBILE_COLORS.accent }]}>
+                    {messages.cosmetics.buy}
+                  </Text>
+                </Pressable>
+              )}
+            </View>
           );
         })}
       </View>
@@ -344,7 +452,7 @@ export function GarageScreen({
 
       {/* Replays */}
       <View style={styles.sectionBlock}>
-        <Text style={styles.sectionTitle}>{messages.common.replay} FR8</Text>
+        <Text style={styles.sectionTitle}>{messages.common.replay} FR10</Text>
         <View style={styles.inputRow}>
           <TextInput
             value={importText}
@@ -375,7 +483,7 @@ export function GarageScreen({
         ) : (
           <View style={styles.replayList}>
             {savedReplays.map((entry) => {
-              const isLegacy = (entry.version ?? 1) < 8;
+              const isLegacy = (entry.version ?? 1) < 10;
               return (
                 <View key={entry.id} style={styles.replayRow}>
                   <View style={{ flex: 1 }}>
@@ -384,7 +492,7 @@ export function GarageScreen({
                     </Text>
                     <Text style={styles.cardStats}>
                       {entry.chassisId} / {entry.weaponId} ·{' '}
-                      {isLegacy ? fmt(messages.garage.legacyTag, { version: entry.version ?? 1 }) : 'v8'}
+                      {isLegacy ? fmt(messages.garage.legacyTag, { version: entry.version ?? 1 }) : 'v10'}
                     </Text>
                   </View>
                   {!isLegacy ? (
@@ -393,7 +501,7 @@ export function GarageScreen({
                         <Text style={styles.smallBtnText}>{messages.garage.view}</Text>
                       </Pressable>
                       <Pressable onPress={() => onCopyReplayCode(entry)} style={styles.smallBtn}>
-                        <Text style={styles.smallBtnText}>FR8</Text>
+                        <Text style={styles.smallBtnText}>FR10</Text>
                       </Pressable>
                     </>
                   ) : null}
@@ -406,6 +514,223 @@ export function GarageScreen({
           </View>
         )}
       </View>
+
+      {/* Arquivo narrativo (misterio central, 6 capítulos, 4 faccións, rexistros e dilema) */}
+      {(() => {
+        const nm = messages.narrative;
+        const narr = getNarrativeState(progress);
+        const pendingDef = getDilemmaById(narr.pendingDilemmaId);
+        return (
+          <View style={styles.sectionBlock}>
+            <View style={styles.sectionHeader}>
+              <Text style={styles.heading}>{nm.archiveHeading}</Text>
+              <Text style={styles.cardStats}>
+                {fmt(nm.progressChapters, {
+                  count: narr.unlockedChapters.length,
+                  total: CHAPTER_IDS.length,
+                })}{' '}
+                ·{' '}
+                {fmt(nm.progressLogs, {
+                  count: narr.unlockedLogs.length,
+                  total: NARRATIVE_LOG_CATALOG.length,
+                })}
+              </Text>
+            </View>
+            <Text style={styles.headerSub}>
+              {nm.protagonistName} · {nm.protagonistRole}
+            </Text>
+            <Text style={styles.cardStats}>{nm.mysteryQuestion}</Text>
+            <View style={[styles.langRow, { flexWrap: 'wrap' }]}>
+              {(['chapters', 'operations', 'factions', 'logs', 'relics', 'consequences', 'dilemma'] as const).map((t) => {
+                const active = archiveTab === t;
+                const label =
+                  t === 'dilemma' && pendingDef ? `${nm.tabs[t]} (1)` : nm.tabs[t];
+                return (
+                  <Pressable
+                    key={t}
+                    onPress={() => setArchiveTab(t)}
+                    style={[styles.smallBtn, active && styles.langBtnActive]}
+                  >
+                    <Text style={[styles.smallBtnText, active && styles.langBtnTextActive]}>
+                      {label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            {archiveTab === 'chapters' ? (
+              <View style={styles.replayList}>
+                {CHAPTER_IDS.map((chId) => {
+                  const unlocked = narr.unlockedChapters.includes(chId);
+                  const copy = nm.chapters[chId];
+                  return (
+                    <View key={chId} style={styles.replayRow}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.replayTitle}>{copy.title}</Text>
+                        <Text style={styles.cardStats}>
+                          {unlocked ? copy.summary : copy.unlockHint}
+                        </Text>
+                      </View>
+                      <Text style={styles.cardStats}>
+                        {unlocked ? nm.chapterUnlocked : nm.chapterLocked}
+                      </Text>
+                    </View>
+                  );
+                })}
+              </View>
+            ) : archiveTab === 'operations' ? (
+              <View style={styles.replayList}>
+                {OPERATION_CATALOG.map((op) => {
+                  const copy = nm.operations[op.id];
+                  const isCompleted = narr.completedOperationIds.includes(op.id);
+                  const isActive = narr.activeOperationId === op.id;
+                  const stepCounts = narr.operationStepProgress[op.id] ?? op.steps.map(() => 0);
+                  return (
+                    <View key={op.id} style={styles.replayRow}>
+                      <View style={{ flex: 1, gap: 3 }}>
+                        <Text style={styles.replayTitle}>{copy.title}</Text>
+                        <Text style={styles.cardStats}>{copy.summary}</Text>
+                        <Text style={styles.cardStats}>
+                          {op.steps
+                            .map((s, idx) => `${copy.steps[idx]} (${stepCounts[idx] ?? 0}/${s.target})`)
+                            .join(' · ')}
+                        </Text>
+                      </View>
+                      {isCompleted ? (
+                        <Text style={styles.cardStats}>{nm.opLabels.completed}</Text>
+                      ) : (
+                        <Pressable
+                          disabled={isOperationLocked || !onSelectOperation}
+                          onPress={() => onSelectOperation?.(isActive ? null : op.id)}
+                          style={styles.smallBtn}
+                        >
+                          <Text style={styles.smallBtnText}>
+                            {isOperationLocked
+                              ? nm.opLabels.lockedPlaying
+                              : isActive
+                                ? nm.opLabels.deselect
+                                : nm.opLabels.select}
+                          </Text>
+                        </Pressable>
+                      )}
+                    </View>
+                  );
+                })}
+              </View>
+            ) : archiveTab === 'factions' ? (
+              <View style={styles.replayList}>
+                {FACTION_IDS.map((fId) => {
+                  const rep = narr.factionReputation[fId];
+                  const standing = getFactionStanding(rep);
+                  const copy = nm.factions[fId];
+                  return (
+                    <View key={fId} style={styles.replayRow}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.replayTitle}>
+                          {copy.name} · {nm.standings[standing]} ({rep > 0 ? `+${rep}` : rep})
+                        </Text>
+                        <Text style={styles.cardStats}>
+                          {copy.philosophy} · {copy.tension}
+                        </Text>
+                      </View>
+                    </View>
+                  );
+                })}
+              </View>
+            ) : archiveTab === 'logs' ? (
+              <View style={styles.replayList}>
+                {NARRATIVE_LOG_CATALOG.map((item) => {
+                  const unlocked = narr.unlockedLogs.includes(item.id);
+                  const copy = nm.logs[item.id];
+                  return (
+                    <View key={item.id} style={styles.replayRow}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.replayTitle}>{copy.title}</Text>
+                        <Text style={styles.cardStats}>
+                          {unlocked ? copy.body : nm.logLocked}
+                        </Text>
+                      </View>
+                    </View>
+                  );
+                })}
+              </View>
+            ) : archiveTab === 'relics' ? (
+              <View style={styles.replayList}>
+                <Text style={styles.cardStats}>
+                  {fmt(nm.relicLabels.propsCount, { count: narr.storyPropsInteracted })}
+                </Text>
+                {RELIC_CATALOG.map((relic) => {
+                  const copy = nm.relics[relic.id];
+                  const recovered = narr.recoveredRelics.includes(relic.id);
+                  const claimed = narr.claimedRelicRewards.includes(relic.id);
+                  return (
+                    <View key={relic.id} style={styles.replayRow}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.replayTitle}>{copy.name}</Text>
+                        <Text style={styles.cardStats}>
+                          {recovered ? copy.lore : nm.logLocked}
+                        </Text>
+                      </View>
+                      {!recovered ? (
+                        <Text style={styles.cardStats}>{nm.relicLabels.locked}</Text>
+                      ) : claimed ? (
+                        <Text style={styles.cardStats}>{nm.relicLabels.claimed}</Text>
+                      ) : (
+                        <Pressable
+                          disabled={!onClaimRelic}
+                          onPress={() => onClaimRelic?.(relic.id)}
+                          style={styles.smallBtn}
+                        >
+                          <Text style={styles.smallBtnText}>
+                            {fmt(nm.relicLabels.claim, { scrap: relic.rewardScrap })}
+                          </Text>
+                        </Pressable>
+                      )}
+                    </View>
+                  );
+                })}
+              </View>
+            ) : archiveTab === 'consequences' ? (
+              <View style={styles.replayList}>
+                {WORLD_FLAG_IDS.map((flagId) => {
+                  const active = narr.worldFlags.includes(flagId);
+                  const copy = nm.worldFlags[flagId];
+                  return (
+                    <View key={flagId} style={styles.replayRow}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.replayTitle}>{copy.title}</Text>
+                        <Text style={styles.cardStats}>{copy.desc}</Text>
+                      </View>
+                      <Text style={styles.cardStats}>
+                        {active ? nm.flagLabels.activeTag : nm.flagLabels.inactiveTag}
+                      </Text>
+                    </View>
+                  );
+                })}
+              </View>
+            ) : !pendingDef ? (
+              <Text style={styles.cardStats}>{nm.noPendingDilemma}</Text>
+            ) : (
+              <View style={{ gap: 8 }}>
+                <Text style={styles.replayTitle}>{nm.dilemmas[pendingDef.id].title}</Text>
+                <Text style={styles.cardStats}>{nm.dilemmas[pendingDef.id].prompt}</Text>
+                {([0, 1] as const).map((idx) => (
+                  <Pressable
+                    key={idx}
+                    onPress={() => onResolveDilemma(pendingDef.id, idx)}
+                    style={idx === 0 ? styles.launchBtn : styles.outlineBtn}
+                  >
+                    <Text style={idx === 0 ? styles.launchText : styles.outlineBtnText}>
+                      {nm.dilemmas[pendingDef.id].options[idx].label}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            )}
+          </View>
+        );
+      })()}
     </ScrollView>
   );
 }

@@ -8,6 +8,7 @@ import { TopBar } from './components/TopBar';
 import type { DeterministicReplayPlayer } from '@arcadekernel/core';
 import { FractureAudioEngine } from './fracture/audio';
 import { screenToWorldPoint } from './fracture/cameraMath';
+import { equipCosmetic, getEquippedCosmetics, purchaseCosmetic } from './fracture/cosmetics';
 import { FIXED_SIM_DT } from './fracture/gameLoop';
 import {
   formatText,
@@ -47,6 +48,13 @@ import { FractureCanvasRenderer } from './fracture/renderer';
 import { generateRandomSeed, sanitizeSeed } from './fracture/seed';
 import { FractureSimulation } from './fracture/simulation';
 import { FractureWebGL2Lighting } from './fracture/webglLighting';
+import {
+  claimRelicReward,
+  getNarrativeState,
+  resolveNarrativeDilemma,
+  resolveTransmissionForEvent,
+  selectNarrativeOperation,
+} from './fracture/narrative';
 import { loadProgress, saveProgress } from './fracture/storage';
 import type {
   AppView,
@@ -55,6 +63,9 @@ import type {
   FractureHudSnapshot,
   FractureInput,
   FractureStoredProgress,
+  NarrativeTransmission,
+  OperationId,
+  RelicId,
   ReplayVerificationResult,
   SavedReplayEntry,
   TouchControlsMode,
@@ -84,6 +95,8 @@ export default function App() {
   const [exportedCode, setExportedCode] = useState<string | null>(null);
   const [shareNotice, setShareNotice] = useState<string | null>(null);
   const [shareFeedback, setShareFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [activeTransmission, setActiveTransmission] = useState<NarrativeTransmission | null>(null);
+  const transmissionTimerRef = useRef<number | null>(null);
   const [activeView, setActiveView] = useState<AppView>('play');
   const [seedInput, setSeedInput] = useState<string>(() =>
     getInitialSeed(runtime, loadProgress(runtime.storage).lastSeed),
@@ -107,6 +120,8 @@ export default function App() {
   const lastSavedReplayRef = useRef<SavedReplayEntry | null>(null);
 
   const activeLocale = sanitizeLocale(progress.locale);
+  const progressRef = useRef<FractureStoredProgress>(progress);
+  progressRef.current = progress;
   const localeRef = useRef<FractureLocale>(activeLocale);
   localeRef.current = activeLocale;
   setCurrentLocale(activeLocale);
@@ -157,6 +172,137 @@ export default function App() {
         const next = updater(prev);
         saveProgress(next, runtime.storage);
         return next;
+      });
+    },
+    [runtime],
+  );
+
+  useEffect(() => {
+    rendererRef.current?.setEquippedCosmetics(getEquippedCosmetics(progress));
+  }, [progress.equippedCosmetics, progress.unlockedCosmetics]);
+
+  const handlePurchaseCosmetic = useCallback(
+    (id: string) => {
+      const m = getMessages(localeRef.current).cosmetics;
+      setProgress((prev) => {
+        const res = purchaseCosmetic(prev, id);
+        if (!res.ok) {
+          if (res.reason === 'insufficient-scrap') {
+            setShareFeedback({ ok: false, text: m.needScrap.replace('{missing}', '') });
+          }
+          return prev;
+        }
+        const saved = saveProgress(res.progress, runtime.storage);
+        if (!saved.ok) {
+          setShareFeedback({ ok: false, text: m.saveFailed });
+          return prev;
+        }
+        return res.progress;
+      });
+    },
+    [runtime],
+  );
+
+  const handleEquipCosmetic = useCallback(
+    (id: string) => {
+      const m = getMessages(localeRef.current).cosmetics;
+      setProgress((prev) => {
+        const res = equipCosmetic(prev, id);
+        if (!res.ok) return prev;
+        const saved = saveProgress(res.progress, runtime.storage);
+        if (!saved.ok) {
+          setShareFeedback({ ok: false, text: m.saveFailed });
+          return prev;
+        }
+        return res.progress;
+      });
+    },
+    [runtime],
+  );
+
+  const activeTransmissionRef = useRef<NarrativeTransmission | null>(null);
+
+  const dismissTransmission = useCallback(() => {
+    if (transmissionTimerRef.current !== null && typeof window !== 'undefined') {
+      window.clearTimeout(transmissionTimerRef.current);
+      transmissionTimerRef.current = null;
+    }
+    activeTransmissionRef.current = null;
+    setActiveTransmission(null);
+  }, []);
+
+  const showTransmission = useCallback((tx: NarrativeTransmission) => {
+    const cur = activeTransmissionRef.current;
+    if (cur && (cur.priority ?? 2) > (tx.priority ?? 2)) {
+      return;
+    }
+    if (transmissionTimerRef.current !== null && typeof window !== 'undefined') {
+      window.clearTimeout(transmissionTimerRef.current);
+      transmissionTimerRef.current = null;
+    }
+    activeTransmissionRef.current = tx;
+    setActiveTransmission(tx);
+    if (typeof window !== 'undefined') {
+      transmissionTimerRef.current = window.setTimeout(() => {
+        activeTransmissionRef.current = null;
+        setActiveTransmission(null);
+        transmissionTimerRef.current = null;
+      }, tx.durationMs);
+    }
+  }, []);
+
+  const handleResolveDilemma = useCallback(
+    (dilemmaId: string, optionIndex: 0 | 1) => {
+      const m = getMessages(localeRef.current).narrative;
+      setProgress((prev) => {
+        const res = resolveNarrativeDilemma(prev, dilemmaId, optionIndex);
+        if (!res.ok) return prev;
+        const saved = saveProgress(res.progress, runtime.storage);
+        if (!saved.ok) {
+          setShareFeedback({ ok: false, text: m.dilemmaSaveFailed });
+          return prev;
+        }
+        progressRef.current = res.progress;
+        setShareFeedback({ ok: true, text: m.dilemmaResolvedNote });
+        return res.progress;
+      });
+    },
+    [runtime],
+  );
+
+  const handleSelectOperation = useCallback(
+    (opId: OperationId | null) => {
+      if (simRef.current?.phase === 'PLAYING') return;
+      const m = getMessages(localeRef.current).narrative;
+      setProgress((prev) => {
+        const res = selectNarrativeOperation(prev, opId);
+        if (!res.ok) return prev;
+        const saved = saveProgress(res.progress, runtime.storage);
+        if (!saved.ok) {
+          setShareFeedback({ ok: false, text: m.dilemmaSaveFailed });
+          return prev;
+        }
+        progressRef.current = res.progress;
+        return res.progress;
+      });
+    },
+    [runtime],
+  );
+
+  const handleClaimRelic = useCallback(
+    (relicId: RelicId) => {
+      const m = getMessages(localeRef.current).narrative;
+      setProgress((prev) => {
+        const res = claimRelicReward(prev, relicId);
+        if (!res.ok) return prev;
+        const saved = saveProgress(res.progress, runtime.storage);
+        if (!saved.ok) {
+          setShareFeedback({ ok: false, text: m.relicLabels.saveFailed });
+          return prev;
+        }
+        progressRef.current = res.progress;
+        setShareFeedback({ ok: true, text: `+${res.scrapAwarded}` });
+        return res.progress;
       });
     },
     [runtime],
@@ -418,15 +564,15 @@ export default function App() {
   }, [runtime, syncProgress]);
 
   const handleExportLastReplayCode = useCallback(() => {
-    const target = lastSavedReplayRef.current ?? savedReplays.find((r) => r.version === 8);
-    if (!target || target.version !== 8) return;
+    const target = lastSavedReplayRef.current ?? savedReplays.find((r) => r.version === 9);
+    if (!target || target.version !== 9) return;
     const code = encodeReplayCode(target);
     copyTextWithFallback(code, getMessages(localeRef.current).replay.codeLabel);
   }, [copyTextWithFallback, savedReplays]);
 
   const handleExportReplayCode = useCallback((id: string) => {
     const target = savedReplays.find((r) => r.id === id);
-    if (!target || target.version !== 8) return;
+    if (!target || target.version !== 9) return;
     const code = encodeReplayCode(target);
     copyTextWithFallback(code, getMessages(localeRef.current).replay.codeLabel);
   }, [copyTextWithFallback, savedReplays]);
@@ -475,7 +621,7 @@ export default function App() {
 
   const handlePlayReplay = useCallback((id: string) => {
     const entry = savedReplays.find((r) => r.id === id);
-    if (!entry || (entry.version ?? 1) < 8) return;
+    if (!entry || (entry.version ?? 1) < 10) return;
     const sim = simRef.current!;
     clearInputs();
     activeGhostRef.current = null;
@@ -626,22 +772,32 @@ export default function App() {
       }
       if (sim.phase === 'REPLAY') return;
 
-      syncProgress((prev) =>
-        reduceProgressForEvent(prev, payload, {
-          score: sim.score,
-          elapsedSec: sim.elapsedSec,
-          wave: sim.wave,
-          scrap: sim.scrap,
-          chainDetonations: sim.chainDetonations,
-          expeditionMode: sim.expeditionMode,
-        }),
-      );
+      const runMetrics = {
+        score: sim.score,
+        elapsedSec: sim.elapsedSec,
+        wave: sim.wave,
+        scrap: sim.scrap,
+        chainDetonations: sim.chainDetonations,
+        expeditionMode: sim.expeditionMode,
+      };
+      const predicted = reduceProgressForEvent(progressRef.current, payload, runMetrics);
+      progressRef.current = predicted;
+      syncProgress((prev) => {
+        const next = reduceProgressForEvent(prev, payload, runMetrics);
+        progressRef.current = next;
+        return next;
+      });
+
+      if (sim.expeditionMode !== 'tutorial') {
+        const tx = resolveTransmissionForEvent(payload, getNarrativeState(predicted));
+        if (tx) showTransmission(tx);
+      }
     });
 
     return () => {
       if (typeof unsub === 'function') unsub();
     };
-  }, [runtime, syncProgress]);
+  }, [runtime, syncProgress, showTransmission]);
 
   // Limpieza final de audio y contexto WebGL2 al desmontar la aplicación
   useEffect(() => {
@@ -650,6 +806,9 @@ export default function App() {
     return () => {
       audio?.dispose();
       glLight?.dispose();
+      if (transmissionTimerRef.current !== null && typeof window !== 'undefined') {
+        window.clearTimeout(transmissionTimerRef.current);
+      }
     };
   }, []);
 
@@ -922,6 +1081,9 @@ export default function App() {
             onCopySeedLink={handleCopySeedLink}
             onToggleReplaySpeed={handleToggleReplaySpeed}
             onExitReplay={handleExitReplay}
+            activeTransmission={activeTransmission}
+            onDismissTransmission={dismissTransmission}
+            reducedMotion={progress.reducedMotion}
           />
         )}
 
@@ -938,6 +1100,8 @@ export default function App() {
             shareFeedback={shareFeedback}
             onSelectChassis={handleSelectChassis}
             onSelectWeapon={handleSelectWeapon}
+            onPurchaseCosmetic={handlePurchaseCosmetic}
+            onEquipCosmetic={handleEquipCosmetic}
             onToggleMutator={handleToggleMutator}
             onChangeTouchMode={handleChangeTouchMode}
             onToggleReducedMotion={handleToggleReducedMotion}
@@ -953,6 +1117,10 @@ export default function App() {
             onDeleteReplay={handleDeleteReplay}
             onStartExpedition={(mode) => startExpedition(mode)}
             onStartTutorial={startTutorial}
+            onResolveDilemma={handleResolveDilemma}
+            onSelectOperation={handleSelectOperation}
+            onClaimRelic={handleClaimRelic}
+            isOperationLocked={hud.phase === 'PLAYING'}
           />
         )}
 

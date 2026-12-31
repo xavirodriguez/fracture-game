@@ -1,5 +1,14 @@
 import type { BiomeId } from './biomes';
-import type { BossKind, ChassisId, FractureHudSnapshot, RouteChoiceOption, SectorModuleId, WeaponId } from './types';
+import type {
+  BossKind,
+  ChassisId,
+  CosmeticCategory,
+  CosmeticId,
+  FractureHudSnapshot,
+  RouteChoiceOption,
+  SectorModuleId,
+  WeaponId,
+} from './types';
 
 export type FractureLocale = 'gl' | 'en';
 
@@ -453,6 +462,187 @@ export interface FractureMessages {
   safeRoutes: Array<{ name: string; desc: string }>;
   contractTexts: Record<string, LocalizedContractText>;
   eceTexts: Record<string, LocalizedEceText>;
+  cosmetics: {
+    heading: string;
+    subtitle: string;
+    scrapBalance: string;
+    categories: Record<CosmeticCategory, string>;
+    buy: string;
+    equip: string;
+    equipped: string;
+    owned: string;
+    freeLabel: string;
+    priceScrap: string;
+    needScrap: string;
+    saveFailed: string;
+    items: Record<CosmeticId, { name: string; note: string }>;
+  };
+  weather: {
+    warningNotice: string;
+    warningTag: string;
+    activeTag: string;
+    clearingTag: string;
+    sandstorm: { name: string; hint: string };
+    crosswind: { name: string; hint: string };
+    rain: { name: string; hint: string };
+  };
+  synergies: {
+    badgeLabel: string;
+    completesPrefix: string;
+    activeHeading: string;
+    unlockedNotice: string;
+    voltaic_drift: { name: string; effect: string };
+    overcharged_ram: { name: string; effect: string };
+    scrap_storm: { name: string; effect: string };
+    storm_magnet: { name: string; effect: string };
+  };
+  narrative: {
+    archiveHeading: string;
+    archiveSubtitle: string;
+    tabs: {
+      chapters: string;
+      operations: string;
+      factions: string;
+      logs: string;
+      relics: string;
+      consequences: string;
+      dilemma: string;
+    };
+    protagonistName: string;
+    protagonistRole: string;
+    protagonistMotivation: string;
+    mysteryLabel: string;
+    mysteryQuestion: string;
+    regionalMysteryLabel: string;
+    progressChapters: string;
+    progressLogs: string;
+    chapterUnlocked: string;
+    chapterLocked: string;
+    logLocked: string;
+    logGroupFaction: string;
+    standings: {
+      hostile: string;
+      cautious: string;
+      neutral: string;
+      allied: string;
+    };
+    reputationLabel: string;
+    philosophyLabel: string;
+    interestLabel: string;
+    tensionLabel: string;
+    lastDecisionLabel: string;
+    noDecisionYet: string;
+    noPendingDilemma: string;
+    dilemmaPromptLabel: string;
+    dilemmaResolvedNote: string;
+    dilemmaSaveFailed: string;
+    radioDismiss: string;
+    radioTag: string;
+    replayMutedNote: string;
+    epilogueHeading: string;
+    chapters: Record<
+      'chapter_1' | 'chapter_2' | 'chapter_3' | 'chapter_4' | 'chapter_5' | 'chapter_6',
+      { title: string; summary: string; unlockHint: string }
+    >;
+    factions: Record<
+      'directorate' | 'iron_nomads' | 'salvagers_union' | 'remnants',
+      { name: string; philosophy: string; interest: string; tension: string }
+    >;
+    regionalMysteries: Record<'patio_ocre' | 'fundicion_ceniza' | 'salar_industrial', string>;
+    logs: Record<
+      | 'patio_manifest'
+      | 'patio_convoy_ping'
+      | 'patio_dredger_box'
+      | 'foundry_ignition'
+      | 'foundry_armor_order'
+      | 'foundry_sovereign_tape'
+      | 'salt_carrier_wave'
+      | 'salt_quarantine_seal'
+      | 'salt_master_archive'
+      | 'fac_directorate_memo'
+      | 'fac_nomads_chart'
+      | 'fac_salvagers_spec'
+      | 'fac_remnants_oath',
+      { title: string; body: string }
+    >;
+    dilemmas: Record<
+      'dilemma_first_event' | 'dilemma_dredger_box' | 'dilemma_sovereign_ledger' | 'dilemma_salt_truth',
+      {
+        title: string;
+        prompt: string;
+        options: [{ label: string; consequence: string }, { label: string; consequence: string }];
+      }
+    >;
+    bosses: Record<
+      'dredger_mk3' | 'slag_sovereign' | 'voltaic_guardian',
+      { speaker: string; preTitle: string; preLine: string; postTitle: string; postLine: string }
+    >;
+    biomes: {
+      fundicion_ceniza: { radioTitle: string; radioLine: string };
+      salar_industrial: { radioTitle: string; radioLine: string };
+    };
+    event: {
+      radioTitle: string;
+      convoyIntercepted: string;
+      ambushCleared: string;
+      signalLost: string;
+    };
+    ending: {
+      title: string;
+      directorate: string;
+      iron_nomads: string;
+      salvagers_union: string;
+      remnants: string;
+    };
+    cast: Record<'sora' | 'brask' | 'maren' | 'kael' | 'custodian', { name: string; role: string }>;
+    opLabels: {
+      heading: string;
+      active: string;
+      completed: string;
+      select: string;
+      deselect: string;
+      lockedPlaying: string;
+      reward: string;
+      noneActive: string;
+    };
+    operations: Record<
+      'op_last_convoy' | 'op_unsigned_fire' | 'op_salt_echo',
+      { title: string; summary: string; steps: string[] }
+    >;
+    relicLabels: {
+      radioTitle: string;
+      recovered: string;
+      locked: string;
+      claim: string;
+      claimed: string;
+      saveFailed: string;
+      propsCount: string;
+    };
+    relics: Record<
+      'black_box' | 'military_log' | 'industrial_blueprint' | 'experimental_core' | 'unknown_tech',
+      { name: string; lore: string; radioLine: string }
+    >;
+    flagLabels: {
+      heading: string;
+      noneActive: string;
+      activeTag: string;
+      inactiveTag: string;
+    };
+    worldFlags: Record<
+      | 'convoy_disrupted'
+      | 'foundry_sabotaged'
+      | 'salt_beacon_decoded'
+      | 'dredger_cleared'
+      | 'sovereign_fallen'
+      | 'warden_opened'
+      | 'trusted_contact',
+      { title: string; desc: string }
+    >;
+    props: Record<
+      'abandoned_wreck' | 'signal_relay' | 'warning_beacon' | 'black_box_cache',
+      { label: string; scanLine: string; destroyLine: string }
+    >;
+  };
 }
 
 export const MESSAGES: Record<FractureLocale, FractureMessages> = {
@@ -590,12 +780,12 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
     },
     replay: {
       saveAndVerify: 'Gardar e verificar replay',
-      saveCompactBtn: 'Gardar FR8',
+      saveCompactBtn: 'Gardar FR10',
       verifiedOk: 'Replay verificado · 0 diverxencias',
       divergenceAt: 'Diverxencia no tick {tick}',
       portableCodeLabel: 'Código portable de replay',
-      savedCompactNotice: 'Replay gardado (modo compacto) e código FR8 xerado.',
-      savedNotice: 'Replay gardado e código FR8 xerado.',
+      savedCompactNotice: 'Replay gardado (modo compacto) e código FR10 xerado.',
+      savedNotice: 'Replay gardado e código FR10 xerado.',
       codeLabel: 'Código de replay',
       copiedToClipboard: '{label} copiado ao portapapeis.',
       manualFieldReady: '{label} listo no campo de selección manual.',
@@ -605,21 +795,21 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
       codeCopyFail: 'Non se puido copiar o código.',
       saveVerifyFail: 'Non se puido verificar o replay determinista desta partida.',
       saveStorageFail: 'Erro ao gardar o replay no almacenamento local.',
-      saveOkMobile: 'Replay FR8 verificado e gardado.',
+      saveOkMobile: 'Replay FR10 verificado e gardado.',
       importedVerified: 'Replay importado e verificado (0 diverxencias) · Semente {seed} · Pantasma activada.',
       importedDivergence: 'Replay importado con aviso de diverxencia no tick {tick}.',
       importedMobile: 'Replay {seed} importado ({status}).',
       importedUnverified: 'sen verificar',
-      incompatiblePlay: 'Replay v{version} incompatible coa física e condución v8.',
-      incompatibleExport: 'Replay v{version} incompatible coa exportación FR8.',
+      incompatiblePlay: 'Replay v{version} incompatible coa física e condución v10.',
+      incompatibleExport: 'Replay v{version} incompatible coa exportación FR10.',
       replayLabelWeb: 'Semente {seed} · {score} pts · Hash {hash}',
       errEmpty: 'Introduce un código de replay válido.',
       errTooLarge: 'O código supera o tamaño máximo permitido.',
-      errLegacyVersion: 'Este código pertence á versión {version} e non é compatible coa física e condución v8.',
-      errBadFormat: 'Formato non válido. O código debe ser FR8-<datos>-<checksum>.',
+      errLegacyVersion: 'Este código pertence á versión {version} e non é compatible coa física e condución v10.',
+      errBadFormat: 'Formato non válido. O código debe ser FR10-<datos>-<checksum>.',
       errBadChecksum: 'Código alterado ou corrupto: o checksum non coincide.',
       errDecodeFail: 'Non se puido decodificar a carga útil do replay.',
-      errSchemaFail: 'O replay non cumpre o esquema de validación v8.',
+      errSchemaFail: 'O replay non cumpre o esquema de validación v10.',
     },
     garage: {
       heading: 'Garaxe e preparación',
@@ -672,20 +862,20 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
       replaysHeading: 'Replays gardados e pantasma',
       replaysSavedCount: '{count}/5 gardados',
       noReplaysWeb: 'Aínda non hai replays gardados. Ao rematar unha expedición, preme "Gardar e verificar replay" para validar o seu determinismo e competir contra a túa pantasma.',
-      noReplaysMobile: 'Aínda non hai replays gardados. Remata unha expedición ou importa un código FR8-.',
+      noReplaysMobile: 'Aínda non hai replays gardados. Remata unha expedición ou importa un código FR10-.',
       legacyIncompatible: 'Legado v{version} · Incompatible',
-      verifiedTag: 'v8 · 0 diverxencias',
-      divergenceTag: 'v8 · Div. tick {tick}',
+      verifiedTag: 'v10 · 0 diverxencias',
+      divergenceTag: 'v10 · Div. tick {tick}',
       play: 'Reproducir',
       view: 'Ver',
       ghostActive: 'Pantasma activa',
       enableGhost: 'Activar pantasma',
       deleteReplayAria: 'Eliminar replay',
       lastExportedLabel: 'Último código portable exportado (selección manual dispoñible)',
-      importHeading: 'Importar código de replay (FR8-...)',
-      importDesc: 'Valida o formato v8, o checksum e volve simular a partida antes de gardala e activar a súa pantasma.',
-      importPlaceholder: 'Pega aquí un código FR8-...',
-      importPlaceholderMobile: 'Pega código FR8-...',
+      importHeading: 'Importar código de replay (FR10-...)',
+      importDesc: 'Valida o formato v10, o checksum e volve simular a partida antes de gardala e activar a súa pantasma.',
+      importPlaceholder: 'Pega aquí un código FR10-...',
+      importPlaceholderMobile: 'Pega código FR10-...',
       validateAndImport: 'Validar e importar',
       importBtn: 'Importar',
       controlsHeading: 'Controis, idioma e accesibilidade',
@@ -753,8 +943,8 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
           detail: 'FractureSimulation e FractureLoopCoordinator corren sen DOM nin React no bucle crítico.',
         },
         {
-          id: 'REPLAY-FR8',
-          title: 'Replays deterministas v8',
+          id: 'REPLAY-FR10',
+          title: 'Replays deterministas v10',
           detail: 'Codificación Base64URL pura (encoding.ts) e entradas cuantizadas (inputFusion.ts).',
         },
         {
@@ -832,7 +1022,7 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
       extraHeading: 'Titorial, replays e accesibilidade',
       extraBullets: [
         'Desde a pantalla inicial ou Garaxe podes lanzar o Titorial rápido (4 pasos) para practicar condución, derrape, disparo e cadeas de barrís, con opción de omitir en calquera momento.',
-        'Cada replay verificado pode exportarse como código portable FR8-... con checksum e validación estrita, ou compartir a semente mediante ?seed=.',
+        'Cada replay verificado pode exportarse como código portable FR10-... con checksum e validación estrita, ou compartir a semente mediante ?seed=.',
         'A cámara aplica zoom adaptativo e o minimapa recolócase automaticamente en pantallas estreitas para non estorbar aos controis táctiles.',
         'O axuste de Movemento reducido (respectando tamén a preferencia do sistema) atenúa sacudidas, escintileos, transicións e ondas nos charcos.',
       ],
@@ -855,10 +1045,10 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
           ],
         },
         {
-          title: 'Paridade e replays FR8',
+          title: 'Paridade e replays FR10',
           items: [
             'Toda partida usa paso fixo de 60 Hz e entradas cuantizadas compatibles coa versión Web.',
-            'Comparte códigos FR8-... desde o Garaxe para verificar 0 diverxencias entre móbil e escritorio.',
+            'Comparte códigos FR10-... desde o Garaxe para verificar 0 diverxencias entre móbil e escritorio.',
             'O botón Atrás de Android pausa ou reanuda a partida; saír a segundo plano pausa automaticamente.',
           ],
         },
@@ -1199,6 +1389,477 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
         proposal: 'Avaliar un StorageAdapter lixeiro versionado con esquema Zod sobre localStorage/AsyncStorage.',
       },
     },
+    cosmetics: {
+      heading: 'Personalización',
+      subtitle: 'Acabados puramente visuais desbloqueables con chatarra acumulada.',
+      scrapBalance: 'Chatarra dispoñible · {scrap}',
+      categories: {
+        livery: 'Libreas',
+        trail: 'Estelas',
+        reticle: 'Miras',
+      },
+      buy: 'Comprar',
+      equip: 'Equipar',
+      equipped: 'Equipado',
+      owned: 'En propiedade',
+      freeLabel: 'Base',
+      priceScrap: '{price} chatarra',
+      needScrap: 'Faltan {missing} chatarra',
+      saveFailed: 'Non se puido gardar o cambio de cosmético.',
+      items: {
+        industrial: { name: 'Industrial base', note: 'Chasis claro estándar con acento laranxa' },
+        amber_oxide: { name: 'Óxido ámbar', note: 'Cobertura fundida de cantera e bronce' },
+        voltaic_frost: { name: 'Xeo voltaico', note: 'Esmalte frío de subestación con acento ciano' },
+        charcoal_night: { name: 'Noite de carbón', note: 'Acero mate escuro con contraste carmesí' },
+        tactical_rubber: { name: 'Goma táctica', note: 'Rodadas sobrias e chispa ámbar clásica' },
+        solar_ember: { name: 'Brasa solar', note: 'Estela cálida de incandescencia continua' },
+        cyan_arc: { name: 'Arco ciano', note: 'Trazos ionizados de derrape e turbo' },
+        acid_emerald: { name: 'Esmeralda ácida', note: 'Rastro reactivo de alta visibilidade' },
+        standard: { name: 'Mira estándar', note: 'Anel táctico laranxa equilibrado' },
+        industrial_cross: { name: 'Cruz industrial', note: 'Retícula ámbar de eixos finos' },
+        cyan_diamond: { name: 'Rombo ciano', note: 'Vértices eléctricos para tiro preciso' },
+        mortar_ring: { name: 'Anel de morteiro', note: 'Corona segmentada de lectura ampla' },
+      },
+    },
+    weather: {
+      warningNotice: 'Alerta climática · {name}',
+      warningTag: 'AVISO',
+      activeTag: 'ACTIVO',
+      clearingTag: 'AMAINANDO',
+      sandstorm: { name: 'Tormenta de area', hint: '+12% arrastre suave' },
+      crosswind: { name: 'Vento lateral', hint: 'Empuxe segundo masa' },
+      rain: { name: 'Choiva', hint: 'Menor agarre en curva' },
+    },
+    synergies: {
+      badgeLabel: 'Sinerxia',
+      completesPrefix: 'Completa sinerxia · {name}',
+      activeHeading: 'Sinerxias activas',
+      unlockedNotice: 'Sinerxia activada · {name}',
+      voltaic_drift: {
+        name: 'Derrape voltaico',
+        effect: 'Saída limpa de derrape deixa un pulso eléctrico detrás',
+      },
+      overcharged_ram: {
+        name: 'Embestida sobrecargada',
+        effect: 'Embestir con turbo emite onda expansiva curta',
+      },
+      scrap_storm: {
+        name: 'Tormenta de chatarra',
+        effect: 'Cada 3º tiro a alta velocidade gaña +1 perforación',
+      },
+      storm_magnet: {
+        name: 'Imán de tormenta',
+        effect: 'Zonas eléctricas atraen chatarra e ralentizan pequenos',
+      },
+    },
+    narrative: {
+      archiveHeading: 'Arquivo',
+      archiveSubtitle: 'Rexistros fragmentados, faccións do val e sinais da túa antiga escolta.',
+      tabs: {
+        chapters: 'Capítulos',
+        operations: 'Operacións',
+        factions: 'Faccións',
+        logs: 'Rexistros',
+        relics: 'Reliquias',
+        consequences: 'Consecuencias',
+        dilemma: 'Dilema',
+      },
+      protagonistName: 'Vela',
+      protagonistRole: 'Antigo escolta de convoi · recuperador independente',
+      protagonistMotivation:
+        'Un transpondedor incompleto da túa escuadra desaparecida segue captando eco baixo o val.',
+      mysteryLabel: 'Misterio central',
+      mysteryQuestion:
+        'Quen mantén acesas as instalacións automatizadas da Fractura e por que tragan cada convoi que entra?',
+      regionalMysteryLabel: 'Enigma rexional',
+      progressChapters: '{count}/{total} capítulos',
+      progressLogs: '{count}/{total} rexistros',
+      chapterUnlocked: 'Aberto',
+      chapterLocked: 'Pechado',
+      logLocked: 'Rexistro cifrado pendente de recuperación',
+      logGroupFaction: 'Rexistros de facción',
+      standings: {
+        hostile: 'Hostil',
+        cautious: 'Cautelosa',
+        neutral: 'Neutral',
+        allied: 'Aliada',
+      },
+      reputationLabel: 'Afinidade',
+      philosophyLabel: 'Filosofía',
+      interestLabel: 'Interese',
+      tensionLabel: 'Custo moral',
+      lastDecisionLabel: 'Última decisión',
+      noDecisionYet: 'Sen contacto rexistrado',
+      noPendingDilemma: 'Non hai dilemas pendentes. Completa un evento de sector ou vence a un xefe.',
+      dilemmaPromptLabel: 'Decisión de facción pendente',
+      dilemmaResolvedNote: 'Decisión rexistrada no arquivo',
+      dilemmaSaveFailed: 'Non se puido gardar a decisión. Reintentao.',
+      radioDismiss: 'Pechar',
+      radioTag: 'Radio',
+      replayMutedNote: 'Os replays non desbloquean historia nin reputación.',
+      epilogueHeading: 'Epílogo activo · {faction}',
+      chapters: {
+        chapter_1: {
+          title: '1. Eco no Patio',
+          summary: 'A primeira incursión atopa manifestos de carga datados despois da evacuación oficial.',
+          unlockHint: 'Completa ou remata unha expedición no Patio Ocre',
+        },
+        chapter_2: {
+          title: '2. Tráfico na Ruta',
+          summary: 'Unha facción organizada intervén a túa radio tras o primeiro choque nunha ruta de abastecemento.',
+          unlockHint: 'Resolve un evento de sector ou chega ao sector 2',
+        },
+        chapter_3: {
+          title: '3. O Forno Esperto',
+          summary: 'A Fundición Cinza segue forxando blindaxe baixo unha orde sen sinatura.',
+          unlockHint: 'Entra na Fundición Cinza ou vence ao primeiro xefe',
+        },
+        chapter_4: {
+          title: '4. A Frecuencia Fantasma',
+          summary: 'Baixo o Salar Industrial latexa un protocolo de corentena anterior ao colapso.',
+          unlockHint: 'Visita o Salar Industrial ou reúne 4 rexistros',
+        },
+        chapter_5: {
+          title: '5. Quen Garda a Chave',
+          summary: 'O comandante da fundición admite que o blindaxe non era contra os nómades.',
+          unlockHint: 'Derrota a 2 xefes distintos ou resolve 3 dilemas',
+        },
+        chapter_6: {
+          title: '6. A Fractura Real',
+          summary: 'A máquina non atacou á xente: mantén pechado un perigo que todas as faccións queren abrir.',
+          unlockHint: 'Derrota aos 3 xefes distintos ou completa a campaña',
+        },
+      },
+      factions: {
+        directorate: {
+          name: 'The Directorate',
+          philosophy: 'Orde e control',
+          interest: 'Sellar as instalacións e monopolizar a enerxía do val.',
+          tension: 'Sacrifica asentamentos enteiros para conter o risco.',
+        },
+        iron_nomads: {
+          name: 'Iron Nomads',
+          philosophy: 'Liberdade e supervivencia',
+          interest: 'Manter abertas as rutas comerciais e os corredores de combustible.',
+          tension: 'Cobra peaxes brutais e desmantela barreiras de seguridade.',
+        },
+        salvagers_union: {
+          name: 'Salvagers Union',
+          philosophy: 'Recuperación tecnolóxica',
+          interest: 'Extraer núcleos, planos e armas antes de que se perdan.',
+          tension: 'A súa cobiza esperta máquinas que arrasan sectores enteiros.',
+        },
+        remnants: {
+          name: 'The Remnants',
+          philosophy: 'Preservación',
+          interest: 'Custodiar a memoria e os restos intactos da civilización anterior.',
+          tension: 'Prefire deixar caer aos vivos antes que profanar as ruínas.',
+        },
+      },
+      regionalMysteries: {
+        patio_ocre: 'Por que os manifestos do patio teñen datas posteriores á evacuación?',
+        fundicion_ceniza: 'Quen volveu acender os fornos autónomos e para quen forxan?',
+        salar_industrial: 'Que repite a transmisión cifrada baixo a costra de salmuera?',
+      },
+      logs: {
+        patio_manifest: {
+          title: 'Manifesto 04-B',
+          body: 'Tres días despois da orde de abandono, alguén asinou a saída de doce tanques de fuel cara ao sur.',
+        },
+        patio_convoy_ping: {
+          title: 'Bucle de baliza',
+          body: 'Un convoi sen matrícula pide paso pola ruta norte. A mesma voz responde con estática metálica.',
+        },
+        patio_dredger_box: {
+          title: 'Caixa negra Mk-III',
+          body: 'O dragador seguiu excavando porque ninguén revogou o código de evacuación da escuadra de Vela.',
+        },
+        foundry_ignition: {
+          title: 'Rexistro de ignición',
+          body: 'Os queimadores non se reactivaron sós: recibiron un pulso manual desde a estación de mando.',
+        },
+        foundry_armor_order: {
+          title: 'Orde de blindaxe',
+          body: 'Cada placa saída do forno leva grosor extra contra descargas voltaicas, non contra munición nómada.',
+        },
+        foundry_sovereign_tape: {
+          title: 'Cinta do Soberano',
+          body: '«Non construímos isto para reinar. Construímolo para aguantar cando o Salar rompa o selo.»',
+        },
+        salt_carrier_wave: {
+          title: 'Onda portadora K-9',
+          body: 'A frecuencia do salar repite tres coordenadas e unha advertencia: non desactivar os relés.',
+        },
+        salt_quarantine_seal: {
+          title: 'Selo de corentena',
+          body: 'O complexo non colapsou por erro. Illárono desde dentro para frear unha reaccion en cadea.',
+        },
+        salt_master_archive: {
+          title: 'Arquivo mestre',
+          body: 'Os convois perdidos entraron buscando botín e activaron o peche automático. Vela só seguiu o eco.',
+        },
+        fac_directorate_memo: {
+          title: 'Circular de contención',
+          body: 'Directorate autoriza pechar as rutas externas aínda que queden corredores illados.',
+        },
+        fac_nomads_chart: {
+          title: 'Carta de rutas grises',
+          body: 'Os Iron Nomads coñecen un desvío polo perímetro seco que evita os sensores de Directorate.',
+        },
+        fac_salvagers_spec: {
+          title: 'Esquema de recuperación',
+          body: 'Salvagers Union marcou tres núcleos activos cos que alimentar unha rede enteira fóra do val.',
+        },
+        fac_remnants_oath: {
+          title: 'Xuramento da cinza',
+          body: 'Os Remnants prometen non borrar os nomes da antiga instalación nin entregar a chave mestra.',
+        },
+      },
+      dilemmas: {
+        dilemma_first_event: {
+          title: 'Manifesto interceptado',
+          prompt: 'O convoi levaba rutas sen cifrar. Dúas faccións reclaman o disco antes de que o sinal se apague.',
+          options: [
+            {
+              label: 'Entregar a The Directorate',
+              consequence: '+25 Directorate · -10 Iron Nomads · rexistro exclusivo',
+            },
+            {
+              label: 'Filtrar a Iron Nomads',
+              consequence: '+25 Iron Nomads · -10 Directorate · rexistro exclusivo',
+            },
+          ],
+        },
+        dilemma_dredger_box: {
+          title: 'Caixa negra do Dragador',
+          prompt: 'O núcleo do Mk-III garda datos industriais e o último aviso da túa escuadra.',
+          options: [
+            {
+              label: 'Vender a Salvagers Union',
+              consequence: '+25 Salvagers Union · -10 The Remnants · rexistro exclusivo',
+            },
+            {
+              label: 'Custodiar con The Remnants',
+              consequence: '+25 The Remnants · -10 Salvagers Union · rexistro exclusivo',
+            },
+          ],
+        },
+        dilemma_sovereign_ledger: {
+          title: 'Libro da Fundición',
+          prompt: 'As listas de blindaxe poden abrir rutas seguras ou reactivar maquinaria antiga.',
+          options: [
+            {
+              label: 'Compartir con Iron Nomads',
+              consequence: '+22 Iron Nomads · -8 Directorate · rexistro exclusivo',
+            },
+            {
+              label: 'Ceder a Salvagers Union',
+              consequence: '+22 Salvagers Union · -8 The Remnants · rexistro exclusivo',
+            },
+          ],
+        },
+        dilemma_salt_truth: {
+          title: 'A chave do Salar',
+          prompt: 'Despois de K-9, alguén debe decidir se a corentena se reforza ou se preserva intacta.',
+          options: [
+            {
+              label: 'Entregar control a Directorate',
+              consequence: '+28 Directorate · -10 Iron Nomads · rexistro exclusivo',
+            },
+            {
+              label: 'Selar cos Remnants',
+              consequence: '+28 The Remnants · -10 Salvagers Union · rexistro exclusivo',
+            },
+          ],
+        },
+      },
+      bosses: {
+        dredger_mk3: {
+          speaker: 'Núcleo Dragador Mk-III',
+          preTitle: 'Directiva obsoleta · Patio Ocre',
+          preLine: '«Perímetro sen evacuar. Repito: ninguén sae ata completar a escavación.»',
+          postTitle: 'Caixa negra recuperada',
+          postLine: '«Última gravación: a escuadra de Vela desviouse cara á fundición buscando refuxio.»',
+        },
+        slag_sovereign: {
+          speaker: 'Soberano de Escoria Mk-V',
+          preTitle: 'Comandante da fundición · Fundición Cinza',
+          preLine: '«Outro recadeiro de fóra? Esta chatarra non se apaga mentres eu respire.»',
+          postTitle: 'Transmisión final',
+          postLine: '«As placas eran para frear o que dorme baixo o sal. Agora toca a vosa quenda.»',
+        },
+        voltaic_guardian: {
+          speaker: 'Gardiá Voltaica K-9',
+          preTitle: 'Protocolo de corentena · Salar Industrial',
+          preLine: '«Risco non contido. Cada intruso acelera unha segunda Fractura.»',
+          postTitle: 'Arquivo mestre aberto',
+          postLine: '«Custodia transferida. O selo xa non depende da máquina, senón de quen manda no val.»',
+        },
+      },
+      biomes: {
+        fundicion_ceniza: {
+          radioTitle: 'Sinal de Salvagers Union',
+          radioLine: '«Os fornos seguen quentes. Alguén leva anos fabricando aí dentro sen render contas.»',
+        },
+        salar_industrial: {
+          radioTitle: 'Aviso de The Remnants',
+          radioLine: '«Baixo a salmuera hai máis ca ferruxe. Escoita o relé antes de premer o gatillo.»',
+        },
+      },
+      event: {
+        radioTitle: 'Interceptación de ruta',
+        convoyIntercepted: '«Convoi asegurado. As faccións xa saben que tes as súas frecuencias.»',
+        ambushCleared: '«Emboscada despejada. Aínda queda eco metálico nos repetidores do sector.»',
+        signalLost: '«O sinal perdeu forza tras o paso do convoi, pero deixou rastro no arquivo.»',
+      },
+      ending: {
+        title: 'Fin do protocolo · Vela',
+        directorate: 'Directorate volve levantar as barreiras. O val cala, pero o prezo págase fóra.',
+        iron_nomads: 'Os Iron Nomads abren as rutas de par en par. Liberdade de paso, risco permanente.',
+        salvagers_union: 'Salvagers Union acende a nova rede industrial con pezas que ninguén comprendía do todo.',
+        remnants: 'The Remnants pechan os arquivos con respecto. A memoria queda intacta baixo o sal.',
+      },
+      cast: {
+        sora: { name: 'Sora', role: 'Operadora de radio' },
+        brask: { name: 'Brask', role: 'Xefe de taller' },
+        maren: { name: 'Maren', role: 'Contacto nómada' },
+        kael: { name: 'Kael', role: 'Piloto retirado' },
+        custodian: { name: 'Custodio', role: 'Voz antagonista' },
+      },
+      opLabels: {
+        heading: 'Operacións narrativas',
+        active: 'Activa',
+        completed: 'Completada',
+        select: 'Seleccionar',
+        deselect: 'Quitar',
+        lockedPlaying: 'Bloqueada en expedición',
+        reward: '+{scrap} chatarra · reliquia',
+        noneActive: 'Ningunha operación activa.',
+      },
+      operations: {
+        op_last_convoy: {
+          title: 'O derradeiro convoi',
+          summary: 'Maren rastrexou un convoi perdido no Patio Ocre antes de que se perdese o seu sinal.',
+          steps: [
+            'Resolve un evento de sector',
+            'Escanea ou destrúe un resto no sector',
+            'Supera a primeira oleada',
+          ],
+        },
+        op_unsigned_fire: {
+          title: 'Lume sen sinatura',
+          summary: 'Brask detectou relés que acenden a Fundición Cinza sen orde oficial.',
+          steps: [
+            'Entra na Fundición Cinza',
+            'Escanea ou destrúe 2 relés ou restos',
+            'Enfronta ou vence ao Soberano de Escoria',
+          ],
+        },
+        op_salt_echo: {
+          title: 'Ecos baixo o sal',
+          summary: 'Kael escoita unha baliza de corentena no Salar Industrial que pide silencio.',
+          steps: [
+            'Entra no Salar Industrial',
+            'Escanea ou destrúe unha baliza de aviso',
+            'Resolve un evento ou enfronta a K-9',
+          ],
+        },
+      },
+      relicLabels: {
+        radioTitle: 'Reliquia recuperada',
+        recovered: 'Recuperada',
+        locked: 'Sen atopar',
+        claim: 'Reclamar +{scrap}',
+        claimed: 'Reclamada',
+        saveFailed: 'Non se puido reclamar a recompensa.',
+        propsCount: '{count} restos examinados',
+      },
+      relics: {
+        black_box: {
+          name: 'Caixa negra',
+          lore: 'Gravación de cabina que confirma o desvío manual do convoi cara aos fornos.',
+          radioLine: '«Caixa negra asegurada. Vela tiña razón: o desvío foi orde humana.»',
+        },
+        military_log: {
+          name: 'Bitácora militar',
+          lore: 'Rexistro táctico anterior á evacuación que menciona un selo baixo a salmuera.',
+          radioLine: '«Teño a bitácora. O bloqueo do val empezou antes da primeira brecha.»',
+        },
+        industrial_blueprint: {
+          name: 'Plano industrial',
+          lore: 'Esquema de blindaxe illante pensado para resistir descargas voltaicas prolongadas.',
+          radioLine: '«Ese plano non é para guerra de estradas. Está deseñado contra arcos K-9.»',
+        },
+        experimental_core: {
+          name: 'Núcleo experimental',
+          lore: 'Estabilizador térmico que mantén vivo o perímetro autónomo sen combustión.',
+          radioLine: '«Non o abras sen blindaxe. Ese núcleo aínda latexa coa rede antiga.»',
+        },
+        unknown_tech: {
+          name: 'Tecnoloxía descoñecida',
+          lore: 'Peza resonante sen marca de fabricante que contesta ás frecuencias de radio.',
+          radioLine: '«Non pertence a ningunha facción. Deixádea onde estaba antes de espertala.»',
+        },
+      },
+      flagLabels: {
+        heading: 'Consecuencias persistentes',
+        noneActive: 'Aínda non deixaches pegada permanente no val.',
+        activeTag: 'Activa',
+        inactiveTag: 'Pendente',
+      },
+      worldFlags: {
+        convoy_disrupted: {
+          title: 'Ruta alterada',
+          desc: 'Os convois da zona xa desvían a súa frecuencia tras a túa interceptación.',
+        },
+        foundry_sabotaged: {
+          title: 'Forno intervido',
+          desc: 'Brask aproveita os relés alterados para seguir a produción da Fundición.',
+        },
+        salt_beacon_decoded: {
+          title: 'Baliza descifrada',
+          desc: 'A portadora do Salar agora inclúe advertencias para futuras expedicións.',
+        },
+        dredger_cleared: {
+          title: 'Patio despexado',
+          desc: 'O Dragador Mk-III deixou de bloquear a saída norte do Patio Ocre.',
+        },
+        sovereign_fallen: {
+          title: 'Soberano caído',
+          desc: 'As ordes de blindaxe da Fundición xa non teñen comandante que as firme.',
+        },
+        warden_opened: {
+          title: 'Selo aberto',
+          desc: 'O protocolo de K-9 pasou de automático a decisión directa das faccións.',
+        },
+        trusted_contact: {
+          title: 'Contacto de confianza',
+          desc: 'Maren retransmite avisos directos pola radio dos corredores.',
+        },
+      },
+      props: {
+        abandoned_wreck: {
+          label: 'Vehículo abandonado',
+          scanLine: '«Restos da escuadra anterior. O chasis aínda garda telemetría útil.»',
+          destroyLine: '«Chatarra solta entre o óxido. Oxalá non perdesemos a súa cinta.»',
+        },
+        signal_relay: {
+          label: 'Relé de sinal',
+          scanLine: '«Relé sincronizado. O eco da fundición chega moito máis limpo agora.»',
+          destroyLine: '«Relé anulado. Quen escoitase desde o outro lado quedou a cegas.»',
+        },
+        warning_beacon: {
+          label: 'Baliza de aviso',
+          scanLine: '«Baliza lida. Non era un chamamento de auxilio: era unha fronteira.»',
+          destroyLine: '«Baliza silenciada. Alguén no salar acaba de notar o baleiro.»',
+        },
+        black_box_cache: {
+          label: 'Depósito de caixa negra',
+          scanLine: '«Contedor aberto en limpo. Os datos van directos ao arquivo.»',
+          destroyLine: '«Pechadura reventada. Parte do rexistro sobreviviu ao impacto.»',
+        },
+      },
+    },
   },
   en: {
     meta: {
@@ -1334,12 +1995,12 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
     },
     replay: {
       saveAndVerify: 'Save & verify replay',
-      saveCompactBtn: 'Save FR8',
+      saveCompactBtn: 'Save FR10',
       verifiedOk: 'Replay verified · 0 divergences',
       divergenceAt: 'Divergence at tick {tick}',
       portableCodeLabel: 'Portable replay code',
-      savedCompactNotice: 'Replay saved (compact mode) and FR8 code generated.',
-      savedNotice: 'Replay saved and FR8 code generated.',
+      savedCompactNotice: 'Replay saved (compact mode) and FR10 code generated.',
+      savedNotice: 'Replay saved and FR10 code generated.',
       codeLabel: 'Replay code',
       copiedToClipboard: '{label} copied to clipboard.',
       manualFieldReady: '{label} ready in the manual selection field.',
@@ -1349,21 +2010,21 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
       codeCopyFail: 'Could not copy code.',
       saveVerifyFail: 'Could not verify the deterministic replay for this run.',
       saveStorageFail: 'Failed to save replay to local storage.',
-      saveOkMobile: 'FR8 replay verified and saved.',
+      saveOkMobile: 'FR10 replay verified and saved.',
       importedVerified: 'Replay imported and verified (0 divergences) · Seed {seed} · Ghost enabled.',
       importedDivergence: 'Replay imported with divergence warning at tick {tick}.',
       importedMobile: 'Replay {seed} imported ({status}).',
       importedUnverified: 'unverified',
-      incompatiblePlay: 'Replay v{version} is incompatible with v8 physics and driving.',
-      incompatibleExport: 'Replay v{version} is incompatible with FR8 export.',
+      incompatiblePlay: 'Replay v{version} is incompatible with v10 physics and driving.',
+      incompatibleExport: 'Replay v{version} is incompatible with FR10 export.',
       replayLabelWeb: 'Seed {seed} · {score} pts · Hash {hash}',
       errEmpty: 'Enter a valid replay code.',
       errTooLarge: 'The code exceeds the maximum allowed length.',
-      errLegacyVersion: 'This code belongs to version {version} and is incompatible with v8 physics and driving.',
-      errBadFormat: 'Invalid format. Code must be FR8-<data>-<checksum>.',
+      errLegacyVersion: 'This code belongs to version {version} and is incompatible with v10 physics and driving.',
+      errBadFormat: 'Invalid format. Code must be FR10-<data>-<checksum>.',
       errBadChecksum: 'Tampered or corrupt code: checksum mismatch.',
       errDecodeFail: 'Could not decode replay payload.',
-      errSchemaFail: 'Replay does not match the v8 validation schema.',
+      errSchemaFail: 'Replay does not match the v10 validation schema.',
     },
     garage: {
       heading: 'Garage & loadout',
@@ -1416,20 +2077,20 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
       replaysHeading: 'Saved replays & ghost',
       replaysSavedCount: '{count}/5 saved',
       noReplaysWeb: 'No saved replays yet. After completing a run, press "Save & verify replay" to validate determinism and race your ghost.',
-      noReplaysMobile: 'No saved replays yet. Finish a run or import an FR8- code.',
+      noReplaysMobile: 'No saved replays yet. Finish a run or import an FR10- code.',
       legacyIncompatible: 'Legacy v{version} · Incompatible',
-      verifiedTag: 'v8 · 0 divergences',
-      divergenceTag: 'v8 · Div. tick {tick}',
+      verifiedTag: 'v10 · 0 divergences',
+      divergenceTag: 'v10 · Div. tick {tick}',
       play: 'Play',
       view: 'Watch',
       ghostActive: 'Ghost active',
       enableGhost: 'Enable ghost',
       deleteReplayAria: 'Delete replay',
       lastExportedLabel: 'Last exported portable code (manual selection available)',
-      importHeading: 'Import replay code (FR8-...)',
-      importDesc: 'Validates v8 format, checksum, and re-simulates the run before saving it and activating its ghost.',
-      importPlaceholder: 'Paste an FR8-... code here',
-      importPlaceholderMobile: 'Paste FR8-... code',
+      importHeading: 'Import replay code (FR10-...)',
+      importDesc: 'Validates v10 format, checksum, and re-simulates the run before saving it and activating its ghost.',
+      importPlaceholder: 'Paste an FR10-... code here',
+      importPlaceholderMobile: 'Paste FR10-... code',
       validateAndImport: 'Validate & import',
       importBtn: 'Import',
       controlsHeading: 'Controls, language & accessibility',
@@ -1497,8 +2158,8 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
           detail: 'FractureSimulation and FractureLoopCoordinator run without DOM or React on the hot loop.',
         },
         {
-          id: 'REPLAY-FR8',
-          title: 'Deterministic v8 replays',
+          id: 'REPLAY-FR10',
+          title: 'Deterministic v10 replays',
           detail: 'Pure Base64URL encoding (encoding.ts) and quantized inputs (inputFusion.ts).',
         },
         {
@@ -1576,7 +2237,7 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
       extraHeading: 'Tutorial, replays & accessibility',
       extraBullets: [
         'Launch the Quick Tutorial (4 steps) from the title screen or Garage to practice driving, drifting, firing, and barrel chains — skippable anytime.',
-        'Every verified replay can be exported as a portable FR8-... code with strict checksum validation, or share seeds via ?seed=.',
+        'Every verified replay can be exported as a portable FR10-... code with strict checksum validation, or share seeds via ?seed=.',
         'Adaptive camera zoom and automatic minimap repositioning keep narrow screens clear of touch controls.',
         'Reduced motion (also respecting system preference) softens camera shake, flashes, transitions, and puddle ripples.',
       ],
@@ -1599,10 +2260,10 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
           ],
         },
         {
-          title: 'Parity & FR8 replays',
+          title: 'Parity & FR10 replays',
           items: [
             'Every run uses a fixed 60 Hz step and quantized inputs compatible with the Web build.',
-            'Share FR8-... codes from the Garage to verify 0 divergences between mobile and desktop.',
+            'Share FR10-... codes from the Garage to verify 0 divergences between mobile and desktop.',
             'Android Back pauses or resumes the run; backgrounding auto-pauses.',
           ],
         },
@@ -1941,6 +2602,477 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
         status: 'Under analysis',
         evidence: 'No @arcadekernel/persistence package exists on npm or in the audited monorepo.',
         proposal: 'Evaluate a lightweight versioned StorageAdapter with Zod schema over localStorage/AsyncStorage.',
+      },
+    },
+    cosmetics: {
+      heading: 'Customization',
+      subtitle: 'Visual-only finishes unlocked directly with total scrap.',
+      scrapBalance: 'Available scrap · {scrap}',
+      categories: {
+        livery: 'Liveries',
+        trail: 'Trails',
+        reticle: 'Reticles',
+      },
+      buy: 'Buy',
+      equip: 'Equip',
+      equipped: 'Equipped',
+      owned: 'Owned',
+      freeLabel: 'Base',
+      priceScrap: '{price} scrap',
+      needScrap: 'Need {missing} more scrap',
+      saveFailed: 'Could not save cosmetic selection.',
+      items: {
+        industrial: { name: 'Industrial base', note: 'Light standard chassis with orange accent' },
+        amber_oxide: { name: 'Amber oxide', note: 'Quarry-baked bronze and warm steel plates' },
+        voltaic_frost: { name: 'Voltaic frost', note: 'Cool substation coat with cyan trim' },
+        charcoal_night: { name: 'Charcoal night', note: 'Matte dark steel with crimson highlights' },
+        tactical_rubber: { name: 'Tactical rubber', note: 'Restrained tread marks and amber spark' },
+        solar_ember: { name: 'Solar ember', note: 'Warm incandescent drift and boost trail' },
+        cyan_arc: { name: 'Cyan arc', note: 'Ionized drift streaks and turbo core' },
+        acid_emerald: { name: 'Acid emerald', note: 'High-visibility reactive emerald wake' },
+        standard: { name: 'Standard reticle', note: 'Balanced tactical orange aim ring' },
+        industrial_cross: { name: 'Industrial cross', note: 'Fine-axis amber crosshair frame' },
+        cyan_diamond: { name: 'Cyan diamond', note: 'Electric diamond pips for precision aim' },
+        mortar_ring: { name: 'Mortar ring', note: 'Segmented wide-read emerald collar' },
+      },
+    },
+    weather: {
+      warningNotice: 'Weather alert · {name}',
+      warningTag: 'WARN',
+      activeTag: 'ACTIVE',
+      clearingTag: 'CLEARING',
+      sandstorm: { name: 'Sandstorm', hint: '+12% mild drag' },
+      crosswind: { name: 'Crosswind', hint: 'Mass-scaled push' },
+      rain: { name: 'Rain', hint: 'Reduced corner grip' },
+    },
+    synergies: {
+      badgeLabel: 'Synergy',
+      completesPrefix: 'Completes synergy · {name}',
+      activeHeading: 'Active synergies',
+      unlockedNotice: 'Synergy unlocked · {name}',
+      voltaic_drift: {
+        name: 'Voltaic drift',
+        effect: 'Clean drift exits leave a short electric pulse behind',
+      },
+      overcharged_ram: {
+        name: 'Overcharged ram',
+        effect: 'Turbo ramming emits a short knockback shockwave',
+      },
+      scrap_storm: {
+        name: 'Scrap storm',
+        effect: 'Every 3rd shot at high speed gains +1 pierce',
+      },
+      storm_magnet: {
+        name: 'Storm magnet',
+        effect: 'Electric zones pull scrap and slow small enemies',
+      },
+    },
+    narrative: {
+      archiveHeading: 'Archive',
+      archiveSubtitle: 'Fragmented field logs, valley factions, and echoes from your lost escort.',
+      tabs: {
+        chapters: 'Chapters',
+        operations: 'Operations',
+        factions: 'Factions',
+        logs: 'Logs',
+        relics: 'Relics',
+        consequences: 'Consequences',
+        dilemma: 'Dilemma',
+      },
+      protagonistName: 'Vela',
+      protagonistRole: 'Former convoy escort · independent salvager',
+      protagonistMotivation:
+        'An incomplete transponder from your vanished squad still catches faint echoes beneath the valley.',
+      mysteryLabel: 'Central mystery',
+      mysteryQuestion:
+        'Who keeps the Fracture facilities running—and why do they swallow every convoy that approaches?',
+      regionalMysteryLabel: 'Regional mystery',
+      progressChapters: '{count}/{total} chapters',
+      progressLogs: '{count}/{total} logs',
+      chapterUnlocked: 'Open',
+      chapterLocked: 'Locked',
+      logLocked: 'Encrypted log awaiting recovery',
+      logGroupFaction: 'Faction logs',
+      standings: {
+        hostile: 'Hostile',
+        cautious: 'Cautious',
+        neutral: 'Neutral',
+        allied: 'Allied',
+      },
+      reputationLabel: 'Standing',
+      philosophyLabel: 'Philosophy',
+      interestLabel: 'Interest',
+      tensionLabel: 'Moral cost',
+      lastDecisionLabel: 'Last decision',
+      noDecisionYet: 'No recorded contact',
+      noPendingDilemma: 'No pending dilemmas. Resolve a sector event or defeat a boss.',
+      dilemmaPromptLabel: 'Pending faction decision',
+      dilemmaResolvedNote: 'Decision logged in archive',
+      dilemmaSaveFailed: 'Could not save decision. Try again.',
+      radioDismiss: 'Close',
+      radioTag: 'Radio',
+      replayMutedNote: 'Replays do not unlock story progress or reputation.',
+      epilogueHeading: 'Active epilogue · {faction}',
+      chapters: {
+        chapter_1: {
+          title: '1. Echo in the Yard',
+          summary: 'Your first run turns up cargo manifests stamped days after the official evacuation.',
+          unlockHint: 'Finish or fall in an expedition in Ochre Yard',
+        },
+        chapter_2: {
+          title: '2. Traffic on the Route',
+          summary: 'An organized faction cuts into your radio after the first clash along a supply corridor.',
+          unlockHint: 'Resolve a sector event or reach sector 2',
+        },
+        chapter_3: {
+          title: '3. The Awake Furnace',
+          summary: 'Ash Foundry keeps forging armor plates under an unsigned directive.',
+          unlockHint: 'Enter Ash Foundry or defeat the first boss',
+        },
+        chapter_4: {
+          title: '4. The Ghost Frequency',
+          summary: 'Beneath Salt Basin pulses a pre-collapse quarantine protocol still on repeat.',
+          unlockHint: 'Visit Salt Basin or gather 4 field logs',
+        },
+        chapter_5: {
+          title: '5. Keeper of the Key',
+          summary: 'The foundry commander admits the heavy armor was never built for nomad raids.',
+          unlockHint: 'Defeat 2 distinct bosses or resolve 3 dilemmas',
+        },
+        chapter_6: {
+          title: '6. The Real Fracture',
+          summary: 'The machines never waged war: they guard a quarantine every faction wants to crack.',
+          unlockHint: 'Defeat all 3 distinct bosses or complete the campaign',
+        },
+      },
+      factions: {
+        directorate: {
+          name: 'The Directorate',
+          philosophy: 'Order and control',
+          interest: 'Seal facilities and monopolize the valley power grid.',
+          tension: 'Sacrifices entire settlements to contain any threat.',
+        },
+        iron_nomads: {
+          name: 'Iron Nomads',
+          philosophy: 'Freedom and survival',
+          interest: 'Keep trade routes and fuel corridors open for independent crews.',
+          tension: 'Enforces harsh tolls and strips down security barriers.',
+        },
+        salvagers_union: {
+          name: 'Salvagers Union',
+          philosophy: 'Tech recovery',
+          interest: 'Pull cores, blueprints, and weapons before they vanish.',
+          tension: 'Their greed wakes dormant machines across whole sectors.',
+        },
+        remnants: {
+          name: 'The Remnants',
+          philosophy: 'Preservation',
+          interest: 'Guard the ruins and memory of the earlier civilization untouched.',
+          tension: 'Would let the living fall rather than disturb the past.',
+        },
+      },
+      regionalMysteries: {
+        patio_ocre: 'Why are the yard manifests dated after the evacuation order?',
+        fundicion_ceniza: 'Who relit the autonomous furnaces—and who receives the armor?',
+        salar_industrial: 'What repeats the encrypted carrier wave under the brine crust?',
+      },
+      logs: {
+        patio_manifest: {
+          title: 'Manifest 04-B',
+          body: 'Three days past the shutdown decree, someone signed off twelve fuel tankers heading south.',
+        },
+        patio_convoy_ping: {
+          title: 'Beacon loop',
+          body: 'An unmarked convoy requests clearance on the north lane. The same metallic voice answers.',
+        },
+        patio_dredger_box: {
+          title: 'Mk-III black box',
+          body: 'The dredger kept digging because nobody revoked the evacuation code tied to Vela’s squad.',
+        },
+        foundry_ignition: {
+          title: 'Ignition log',
+          body: 'The burners never restarted by accident: a manual pulse fired from the command deck.',
+        },
+        foundry_armor_order: {
+          title: 'Armor work order',
+          body: 'Every plate out of the smelter carries extra insulation against voltaic arcs, not nomad fire.',
+        },
+        foundry_sovereign_tape: {
+          title: 'Sovereign tape',
+          body: '“We didn’t build this to rule. We built it to hold when the Salt breaks its seal.”',
+        },
+        salt_carrier_wave: {
+          title: 'K-9 carrier wave',
+          body: 'The basin frequency repeats three coordinates and one warning: do not drop the relays.',
+        },
+        salt_quarantine_seal: {
+          title: 'Quarantine seal',
+          body: 'The complex never failed by mistake. It locked itself from inside to stop a chain collapse.',
+        },
+        salt_master_archive: {
+          title: 'Master archive',
+          body: 'Lost convoys pushed in for salvage and tripped the lockdown. Vela only followed their echo.',
+        },
+        fac_directorate_memo: {
+          title: 'Containment memo',
+          body: 'Directorate authorizes closing outer roads even when whole corridors remain stranded.',
+        },
+        fac_nomads_chart: {
+          title: 'Grey route chart',
+          body: 'Iron Nomads mapped a dry perimeter bypass beyond Directorate sensor sweep.',
+        },
+        fac_salvagers_spec: {
+          title: 'Recovery schematic',
+          body: 'Salvagers Union marked three live cores strong enough to power a network outside the valley.',
+        },
+        fac_remnants_oath: {
+          title: 'Oath of ash',
+          body: 'The Remnants vow to keep the old names intact and deny the master key to every claimant.',
+        },
+      },
+      dilemmas: {
+        dilemma_first_event: {
+          title: 'Intercepted manifest',
+          prompt: 'The convoy carried unencrypted route keys. Two factions demand the drive before it fades.',
+          options: [
+            {
+              label: 'Hand to The Directorate',
+              consequence: '+25 Directorate · -10 Iron Nomads · exclusive log',
+            },
+            {
+              label: 'Leak to Iron Nomads',
+              consequence: '+25 Iron Nomads · -10 Directorate · exclusive log',
+            },
+          ],
+        },
+        dilemma_dredger_box: {
+          title: 'Dredger black box',
+          prompt: 'The Mk-III core stores industrial specs alongside your squad’s final warning.',
+          options: [
+            {
+              label: 'Sell to Salvagers Union',
+              consequence: '+25 Salvagers Union · -10 The Remnants · exclusive log',
+            },
+            {
+              label: 'Entrust to The Remnants',
+              consequence: '+25 The Remnants · -10 Salvagers Union · exclusive log',
+            },
+          ],
+        },
+        dilemma_sovereign_ledger: {
+          title: 'Foundry ledger',
+          prompt: 'The armor manifests can open safe corridors or wake ancient industrial rigs.',
+          options: [
+            {
+              label: 'Share with Iron Nomads',
+              consequence: '+22 Iron Nomads · -8 Directorate · exclusive log',
+            },
+            {
+              label: 'Pass to Salvagers Union',
+              consequence: '+22 Salvagers Union · -8 The Remnants · exclusive log',
+            },
+          ],
+        },
+        dilemma_salt_truth: {
+          title: 'Key to the Salt',
+          prompt: 'With K-9 down, someone must decide whether the quarantine gets reinforced or preserved.',
+          options: [
+            {
+              label: 'Grant control to Directorate',
+              consequence: '+28 Directorate · -10 Iron Nomads · exclusive log',
+            },
+            {
+              label: 'Seal with The Remnants',
+              consequence: '+28 The Remnants · -10 Salvagers Union · exclusive log',
+            },
+          ],
+        },
+      },
+      bosses: {
+        dredger_mk3: {
+          speaker: 'Dredger Core Mk-III',
+          preTitle: 'Obsolete directive · Ochre Yard',
+          preLine: '“Perimeter un-evacuated. Repeat: no exit until excavation completes.”',
+          postTitle: 'Black box recovered',
+          postLine: '“Last log: Vela’s squad diverted toward the foundry looking for shelter.”',
+        },
+        slag_sovereign: {
+          speaker: 'Slag Sovereign Mk-V',
+          preTitle: 'Foundry commander · Ash Foundry',
+          preLine: '“Another runner from outside? These furnaces stay lit as long as I breathe.”',
+          postTitle: 'Final broadcast',
+          postLine: '“Those plates weren’t meant for nomads. Wait until the Salt cracks open.”',
+        },
+        voltaic_guardian: {
+          speaker: 'Voltaic Warden K-9',
+          preTitle: 'Quarantine protocol · Salt Basin',
+          preLine: '“Hazard uncontained. Every intruder speeds up a second Fracture.”',
+          postTitle: 'Master archive opened',
+          postLine: '“Custody transferred. The seal no longer rests on a machine—it rests on the valley.”',
+        },
+      },
+      biomes: {
+        fundicion_ceniza: {
+          radioTitle: 'Salvagers Union ping',
+          radioLine: '“The smelters are still hot. Someone has been forging in there off the books.”',
+        },
+        salar_industrial: {
+          radioTitle: 'The Remnants warning',
+          radioLine: '“More than rust sleeps under the brine. Hear the relay before pulling the trigger.”',
+        },
+      },
+      event: {
+        radioTitle: 'Route intercept',
+        convoyIntercepted: '“Convoy secured. The factions know you hold their frequencies now.”',
+        ambushCleared: '“Ambush cleared. Metallic echo still rides the sector repeaters.”',
+        signalLost: '“The signal faded after the convoy passed, leaving a trace in the archive.”',
+      },
+      ending: {
+        title: 'Protocol closed · Vela',
+        directorate: 'Directorate raises the barriers again. The valley falls quiet at a heavy cost outside.',
+        iron_nomads: 'Iron Nomads throw the corridors wide open. Free passage, constant risk.',
+        salvagers_union: 'Salvagers Union lights a new industrial grid from tech nobody fully understands.',
+        remnants: 'The Remnants seal the archives in silence. Memory endures intact beneath the salt.',
+      },
+      cast: {
+        sora: { name: 'Sora', role: 'Radio operator' },
+        brask: { name: 'Brask', role: 'Workshop chief' },
+        maren: { name: 'Maren', role: 'Nomad contact' },
+        kael: { name: 'Kael', role: 'Former pilot' },
+        custodian: { name: 'Custodian', role: 'Antagonist voice' },
+      },
+      opLabels: {
+        heading: 'Narrative operations',
+        active: 'Active',
+        completed: 'Completed',
+        select: 'Select',
+        deselect: 'Clear',
+        lockedPlaying: 'Locked during expedition',
+        reward: '+{scrap} scrap · relic',
+        noneActive: 'No active operation.',
+      },
+      operations: {
+        op_last_convoy: {
+          title: 'The Last Convoy',
+          summary: 'Maren tracked a missing convoy across Ochre Yard right before its signal vanished.',
+          steps: [
+            'Resolve a sector event',
+            'Scan or destroy a wreck/cache',
+            'Clear the opening wave',
+          ],
+        },
+        op_unsigned_fire: {
+          title: 'Unsigned Fire',
+          summary: 'Brask traced live relays lighting Ash Foundry with no official directive.',
+          steps: [
+            'Enter Ash Foundry',
+            'Scan or destroy 2 relays or wrecks',
+            'Face or defeat Slag Sovereign',
+          ],
+        },
+        op_salt_echo: {
+          title: 'Echoes Under Salt',
+          summary: 'Kael hears a quarantine beacon beneath Salt Basin begging for silence.',
+          steps: [
+            'Enter Salt Basin',
+            'Scan or destroy a warning beacon',
+            'Resolve an event or face K-9',
+          ],
+        },
+      },
+      relicLabels: {
+        radioTitle: 'Relic recovered',
+        recovered: 'Recovered',
+        locked: 'Missing',
+        claim: 'Claim +{scrap}',
+        claimed: 'Claimed',
+        saveFailed: 'Could not claim relic reward.',
+        propsCount: '{count} sites examined',
+      },
+      relics: {
+        black_box: {
+          name: 'Black box',
+          lore: 'Cockpit tape proving the convoy was manually diverted toward the furnaces.',
+          radioLine: '“Black box secured. Vela was right—someone routed them in on purpose.”',
+        },
+        military_log: {
+          name: 'Military log',
+          lore: 'Pre-evacuation tactical file citing a quarantine seal under the brine crust.',
+          radioLine: '“Log extracted. The valley lockdown started before the first breach.”',
+        },
+        industrial_blueprint: {
+          name: 'Industrial blueprint',
+          lore: 'Insulated armor schematics engineered against sustained voltaic discharges.',
+          radioLine: '“This plate isn’t for road wars. It was forged against K-9 arcs.”',
+        },
+        experimental_core: {
+          name: 'Experimental core',
+          lore: 'Thermal stabilizer keeping the autonomous perimeter alive without fuel.',
+          radioLine: '“Keep it sealed. That core is still humming on the old grid.”',
+        },
+        unknown_tech: {
+          name: 'Unknown tech',
+          lore: 'Unmarked resonant assembly answering live radio carrier waves.',
+          radioLine: '“No faction stamped this. Put it back before it wakes up.”',
+        },
+      },
+      flagLabels: {
+        heading: 'Persistent consequences',
+        noneActive: 'No permanent footprint recorded in the valley yet.',
+        activeTag: 'Active',
+        inactiveTag: 'Pending',
+      },
+      worldFlags: {
+        convoy_disrupted: {
+          title: 'Disrupted route',
+          desc: 'Local convoys now shift frequencies after your interception.',
+        },
+        foundry_sabotaged: {
+          title: 'Tapped furnace',
+          desc: 'Brask monitors the altered relays to trace Ash Foundry output.',
+        },
+        salt_beacon_decoded: {
+          title: 'Decoded beacon',
+          desc: 'The Salt Basin carrier wave now broadcasts warnings to future runs.',
+        },
+        dredger_cleared: {
+          title: 'Yard cleared',
+          desc: 'Dredger Mk-III no longer locks the northern Ochre Yard exit.',
+        },
+        sovereign_fallen: {
+          title: 'Sovereign fallen',
+          desc: 'Foundry armor orders no longer carry a commander’s signature.',
+        },
+        warden_opened: {
+          title: 'Seal opened',
+          desc: 'K-9 quarantine moved from automated lockdown to faction control.',
+        },
+        trusted_contact: {
+          title: 'Trusted contact',
+          desc: 'Maren relays direct warnings along corridor radio frequencies.',
+        },
+      },
+      props: {
+        abandoned_wreck: {
+          label: 'Abandoned wreck',
+          scanLine: '“Remains of an earlier crew. The chassis still holds live telemetry.”',
+          destroyLine: '“Loose scrap in the rust. Hope we didn’t lose their tape.”',
+        },
+        signal_relay: {
+          label: 'Signal relay',
+          scanLine: '“Relay synced. The foundry echo reads a lot cleaner now.”',
+          destroyLine: '“Relay dropped. Whoever was listening just went blind.”',
+        },
+        warning_beacon: {
+          label: 'Warning beacon',
+          scanLine: '“Beacon read. That wasn’t a distress call—it was a border.”',
+          destroyLine: '“Beacon silenced. Something in the salt noticed the gap.”',
+        },
+        black_box_cache: {
+          label: 'Black box cache',
+          scanLine: '“Cache opened clean. Data routed straight to the archive.”',
+          destroyLine: '“Latch blown open. Enough of the log survived the hit.”',
+        },
       },
     },
   },

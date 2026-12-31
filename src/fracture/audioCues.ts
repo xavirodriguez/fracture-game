@@ -170,6 +170,28 @@ export function mapEventToSoundCue(
     case 'campaignVictory':
     case 'tutorialCompleted':
       return { recipeId: 'victory', gain: 0.5, rate: 1.0 };
+    case 'weatherChanged':
+      return {
+        recipeId: 'telegraph',
+        gain: event.weatherPhase === 'warning' ? 0.34 : 0.22,
+        rate: event.weatherKind === 'crosswind' ? 0.92 : event.weatherKind === 'rain' ? 1.18 : 0.78,
+      };
+    case 'weatherEnded':
+      return { recipeId: 'pickup', gain: 0.18, rate: 0.94 };
+    case 'synergyUnlocked':
+      return { recipeId: 'victory', gain: 0.42, rate: 1.16 };
+    case 'synergyTriggered':
+      return {
+        recipeId: event.synergyId === 'overcharged_ram' ? 'explosion' : 'deflect',
+        gain: 0.3,
+        rate: event.synergyId === 'scrap_storm' ? 1.32 : 1.12,
+      };
+    case 'storyPropScanned':
+      return { recipeId: 'pickup', gain: 0.3, rate: 1.24 };
+    case 'storyPropDestroyed':
+      return { recipeId: 'explosion', gain: 0.38, rate: 0.96 };
+    case 'relicRecovered':
+      return { recipeId: 'victory', gain: 0.44, rate: 1.18 };
     case 'biomeChanged':
       return { recipeId: 'pickup', gain: 0.36, rate: 0.72 };
     default:

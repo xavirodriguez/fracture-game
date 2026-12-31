@@ -10,6 +10,7 @@ import { Canvas, Picture, type SkPicture } from '@shopify/react-native-skia';
 import {
   getLocalizedRiskTier,
   type FractureHudSnapshot,
+  type NarrativeTransmission,
   type RouteChoiceOption,
 } from '../fractureCore';
 import { useMobileI18n } from '../i18n';
@@ -40,6 +41,8 @@ export interface PlayScreenProps {
   onAimStick: (aimDx: number, aimDy: number, firing: boolean, active: boolean) => void;
   onDriftChange: (active: boolean) => void;
   onTurboChange: (active: boolean) => void;
+  activeTransmission?: NarrativeTransmission | null;
+  onDismissTransmission?: () => void;
 }
 
 const SkiaGameViewport = React.memo(function SkiaGameViewport({
@@ -85,6 +88,8 @@ export function PlayScreen({
   onAimStick,
   onDriftChange,
   onTurboChange,
+  activeTransmission = null,
+  onDismissTransmission,
 }: PlayScreenProps) {
   const { locale, intlLocale, messages, fmt } = useMobileI18n();
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -191,6 +196,34 @@ export function PlayScreen({
         </View>
       ) : null}
 
+      {/* Alerta climática compacta no intrusiva */}
+      {hud.weather && (hud.phase === 'PLAYING' || hud.phase === 'REPLAY') ? (
+        <View style={[styles.bossBarWrap, { top: Math.max(52, topInset + 48) + (hud.boss ? 42 : 0) }]}>
+          <View style={styles.bossHeader}>
+            <Text style={[styles.bossName, { color: MOBILE_COLORS.warning }]}>
+              {hud.weather.kind === 'crosswind'
+                ? Math.cos(hud.weather.windAngle) >= 0
+                  ? '→ '
+                  : '← '
+                : hud.weather.kind === 'rain'
+                  ? '/// '
+                  : '≈ '}
+              {messages.weather[hud.weather.kind].name} ·{' '}
+              {hud.weather.phase === 'warning'
+                ? messages.weather.warningTag
+                : hud.weather.phase === 'clearing'
+                  ? messages.weather.clearingTag
+                  : messages.weather.activeTag}
+            </Text>
+            <Text style={styles.bossHpText}>
+              {hud.weather.phase === 'active'
+                ? `${Math.max(0, Math.ceil(hud.weather.duration - hud.weather.timer))}s`
+                : messages.weather[hud.weather.kind].hint}
+            </Text>
+          </View>
+        </View>
+      ) : null}
+
       {/* Barra de jefe con marcas de 3 fases */}
       {hud.boss && (hud.phase === 'PLAYING' || hud.phase === 'REPLAY') ? (
         <View style={[styles.bossBarWrap, { top: Math.max(52, topInset + 48) }]}>
@@ -221,6 +254,85 @@ export function PlayScreen({
             <View style={[styles.bossTick, { left: '33.3%' }]} />
             <View style={[styles.bossTick, { left: '66.6%' }]} />
           </View>
+        </View>
+      ) : null}
+
+      {/* Transmisión narrativa por radio (no bloqueante, ausente en replays) */}
+      {(hud.phase === 'PLAYING' || hud.phase === 'VICTORY' || hud.phase === 'GAME_OVER') &&
+      activeTransmission ? (
+        <View
+          style={[
+            styles.bossBarWrap,
+            {
+              top: Math.max(52, topInset + (hud.boss ? 100 : 48)),
+              backgroundColor: 'rgba(14,15,18,0.92)',
+              borderWidth: 1,
+              borderColor: MOBILE_COLORS.border,
+              padding: 8,
+            },
+          ]}
+        >
+          <View style={styles.bossHeader}>
+            <Text style={[styles.bossName, { color: MOBILE_COLORS.accent }]} numberOfLines={1}>
+              {activeTransmission.speaker === 'dredger_mk3' ||
+              activeTransmission.speaker === 'slag_sovereign' ||
+              activeTransmission.speaker === 'voltaic_guardian'
+                ? messages.narrative.bosses[activeTransmission.speaker].speaker
+                : activeTransmission.speaker === 'vela'
+                  ? messages.narrative.protagonistName
+                  : activeTransmission.speaker === 'sora' ||
+                      activeTransmission.speaker === 'brask' ||
+                      activeTransmission.speaker === 'maren' ||
+                      activeTransmission.speaker === 'kael' ||
+                      activeTransmission.speaker === 'custodian'
+                    ? messages.narrative.cast[activeTransmission.speaker].name
+                    : messages.narrative.factions[activeTransmission.speaker].name}{' '}
+              ·{' '}
+              {activeTransmission.speaker === 'sora' ||
+              activeTransmission.speaker === 'brask' ||
+              activeTransmission.speaker === 'maren' ||
+              activeTransmission.speaker === 'kael' ||
+              activeTransmission.speaker === 'custodian'
+                ? messages.narrative.cast[activeTransmission.speaker].role
+                : messages.narrative.radioTag}
+            </Text>
+            <Pressable onPress={onDismissTransmission} hitSlop={8}>
+              <Text style={styles.bossHpText}>×</Text>
+            </Pressable>
+          </View>
+          <Text style={[styles.bossHpText, { color: MOBILE_COLORS.textPrimary, marginTop: 2 }]} numberOfLines={2}>
+            {activeTransmission.channel === 'boss_pre' &&
+            (activeTransmission.speaker === 'dredger_mk3' ||
+              activeTransmission.speaker === 'slag_sovereign' ||
+              activeTransmission.speaker === 'voltaic_guardian')
+              ? messages.narrative.bosses[activeTransmission.speaker].preLine
+              : activeTransmission.channel === 'boss_post' &&
+                  (activeTransmission.speaker === 'dredger_mk3' ||
+                    activeTransmission.speaker === 'slag_sovereign' ||
+                    activeTransmission.speaker === 'voltaic_guardian')
+                ? messages.narrative.bosses[activeTransmission.speaker].postLine
+                : activeTransmission.channel === 'ending' && activeTransmission.epilogueFaction
+                  ? messages.narrative.ending[activeTransmission.epilogueFaction]
+                  : activeTransmission.channel === 'relic' && activeTransmission.relicId
+                    ? messages.narrative.relics[activeTransmission.relicId].radioLine
+                    : activeTransmission.channel === 'prop' && activeTransmission.propKind
+                      ? activeTransmission.bodyKey.endsWith('destroyLine')
+                        ? messages.narrative.props[activeTransmission.propKind].destroyLine
+                        : messages.narrative.props[activeTransmission.propKind].scanLine
+                      : activeTransmission.channel === 'operation' && activeTransmission.operationId
+                        ? messages.narrative.operations[activeTransmission.operationId].summary
+                        : activeTransmission.channel === 'biome'
+                          ? messages.narrative.biomes[
+                              activeTransmission.id.replace('biome_', '') as
+                                | 'fundicion_ceniza'
+                                | 'salar_industrial'
+                            ]?.radioLine ?? ''
+                          : activeTransmission.bodyKey === 'event.convoyIntercepted'
+                            ? messages.narrative.event.convoyIntercepted
+                            : activeTransmission.bodyKey === 'event.ambushCleared'
+                              ? messages.narrative.event.ambushCleared
+                              : messages.narrative.event.signalLost}
+          </Text>
         </View>
       ) : null}
 
@@ -334,6 +446,13 @@ export function PlayScreen({
                     </View>
                     <Text style={styles.routeMod}>{route.moduleName}</Text>
                     <Text style={styles.routeDesc}>{route.moduleEffect}</Text>
+                    {route.completesSynergyId ? (
+                      <Text style={[styles.routeTier, { color: MOBILE_COLORS.warning, marginTop: 4 }]}>
+                        {fmt(messages.synergies.completesPrefix, {
+                          name: messages.synergies[route.completesSynergyId].name,
+                        })}
+                      </Text>
+                    ) : null}
                   </Pressable>
                 );
               })}

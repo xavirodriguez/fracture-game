@@ -27,20 +27,28 @@ import {
   createReplayPlayer,
   deleteSavedReplayAsync,
   encodeReplayCode,
+  equipCosmetic,
   formatText,
   fuseControlInput,
   generateRandomSeed,
+  getEquippedCosmetics,
   getMessages,
+  claimRelicReward,
+  getNarrativeState,
   importReplayCode,
   loadProgressAsync,
   loadSavedReplaysAsync,
   mapEventToHaptic,
+  purchaseCosmetic,
   reduceProgressForEvent,
   resetTouchState,
+  resolveNarrativeDilemma,
+  resolveTransmissionForEvent,
   sanitizeLocale,
   sanitizeSeed,
   saveProgressAsync,
   saveReplayEntryAsync,
+  selectNarrativeOperation,
   setCurrentLocale,
   type AppView,
   type ChassisId,
@@ -49,6 +57,9 @@ import {
   type FractureInput,
   type FractureLocale,
   type FractureStoredProgress,
+  type NarrativeTransmission,
+  type OperationId,
+  type RelicId,
   type ReplayPlaybackBinding,
   type SavedReplayEntry,
   type TouchControlState,
@@ -79,6 +90,8 @@ function FractureMobileApp() {
   const [statusMessage, setStatusMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [canSaveReplay, setCanSaveReplay] = useState(false);
   const [picture, setPicture] = useState<SkPicture | null>(null);
+  const [activeTransmission, setActiveTransmission] = useState<NarrativeTransmission | null>(null);
+  const transmissionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const viewportRef = useRef({ width: 960, height: 540 });
   const simRef = useRef<FractureSimulation | null>(null);
@@ -141,12 +154,32 @@ function FractureMobileApp() {
       if (haptic) {
         runtime.haptics.trigger(haptic);
       }
+      if (sim.phase === 'REPLAY') return;
+      const predicted = reduceProgressForEvent(progressRef.current, event, sim);
+      progressRef.current = predicted;
       persistProgress((prev) => reduceProgressForEvent(prev, event, sim));
+      if (sim.expeditionMode !== 'tutorial') {
+        const tx = resolveTransmissionForEvent(event, getNarrativeState(predicted));
+        if (tx) {
+          setActiveTransmission((cur) => {
+            if (cur && (cur.priority ?? 2) > (tx.priority ?? 2)) return cur;
+            if (transmissionTimerRef.current) clearTimeout(transmissionTimerRef.current);
+            transmissionTimerRef.current = setTimeout(() => {
+              setActiveTransmission(null);
+              transmissionTimerRef.current = null;
+            }, tx.durationMs);
+            return tx;
+          });
+        }
+      }
       if (event.type === 'gameOver' || event.type === 'campaignVictory') {
         setCanSaveReplay(sim.expeditionMode !== 'tutorial' && sim.simulationTick > 10);
       }
     });
-    return unsub;
+    return () => {
+      unsub();
+      if (transmissionTimerRef.current) clearTimeout(transmissionTimerRef.current);
+    };
   }, [persistProgress, runtime]);
 
   // Lock landscape orientation & hydrate async storage + deep links on startup
@@ -413,9 +446,49 @@ function FractureMobileApp() {
     [runtime],
   );
 
+  useEffect(() => {
+    rendererRef.current?.setEquippedCosmetics(getEquippedCosmetics(progress));
+  }, [progress.equippedCosmetics, progress.unlockedCosmetics]);
+
+  const handlePurchaseCosmetic = useCallback(
+    (id: string) => {
+      const m = getMessages(localeRef.current).cosmetics;
+      setProgress((prev) => {
+        const res = purchaseCosmetic(prev, id);
+        if (!res.ok) return prev;
+        void saveProgressAsync(res.progress, runtime.storage).then((saved) => {
+          if (!saved.ok) {
+            setProgress(prev);
+            setStatusMessage({ ok: false, text: m.saveFailed });
+          }
+        });
+        return res.progress;
+      });
+    },
+    [runtime],
+  );
+
+  const handleEquipCosmetic = useCallback(
+    (id: string) => {
+      const m = getMessages(localeRef.current).cosmetics;
+      setProgress((prev) => {
+        const res = equipCosmetic(prev, id);
+        if (!res.ok) return prev;
+        void saveProgressAsync(res.progress, runtime.storage).then((saved) => {
+          if (!saved.ok) {
+            setProgress(prev);
+            setStatusMessage({ ok: false, text: m.saveFailed });
+          }
+        });
+        return res.progress;
+      });
+    },
+    [runtime],
+  );
+
   const handlePlayReplay = useCallback((entry: SavedReplayEntry) => {
     const m = getMessages(localeRef.current).replay;
-    if ((entry.version ?? 1) < 8) {
+    if ((entry.version ?? 1) < 10) {
       setStatusMessage({
         ok: false,
         text: formatText(m.incompatiblePlay, { version: entry.version ?? 1 }),
@@ -436,7 +509,7 @@ function FractureMobileApp() {
   const handleCopyReplayCode = useCallback(
     async (entry: SavedReplayEntry) => {
       const m = getMessages(localeRef.current).replay;
-      if ((entry.version ?? 1) < 8) {
+      if ((entry.version ?? 1) < 10) {
         setStatusMessage({
           ok: false,
           text: formatText(m.incompatibleExport, { version: entry.version ?? 1 }),
@@ -605,6 +678,14 @@ function FractureMobileApp() {
             onAimStick={handleAimStick}
             onDriftChange={handleDriftChange}
             onTurboChange={handleTurboChange}
+            activeTransmission={activeTransmission}
+            onDismissTransmission={() => {
+              if (transmissionTimerRef.current) {
+                clearTimeout(transmissionTimerRef.current);
+                transmissionTimerRef.current = null;
+              }
+              setActiveTransmission(null);
+            }}
           />
         ) : activeView === 'garage' ? (
           <GarageScreen
@@ -618,6 +699,8 @@ function FractureMobileApp() {
             onSelectWeapon={(id: WeaponId) =>
               persistProgress((prev) => ({ ...prev, selectedWeapon: id }))
             }
+            onPurchaseCosmetic={handlePurchaseCosmetic}
+            onEquipCosmetic={handleEquipCosmetic}
             onToggleMutator={(id: string) =>
               persistProgress((prev) => ({
                 ...prev,
@@ -658,6 +741,26 @@ function FractureMobileApp() {
             }
             onCopySeedLink={() => void handleCopySeedLink()}
             onChangeLocale={handleChangeLocale}
+            onResolveDilemma={(dilemmaId, optionIndex) => {
+              const res = resolveNarrativeDilemma(progressRef.current, dilemmaId, optionIndex);
+              if (!res.ok) return;
+              const nm = getMessages(localeRef.current).narrative;
+              persistProgress(() => res.progress);
+              setStatusMessage({ ok: true, text: nm.dilemmaResolvedNote });
+            }}
+            onSelectOperation={(opId: OperationId | null) => {
+              if (simRef.current?.phase === 'PLAYING') return;
+              const res = selectNarrativeOperation(progressRef.current, opId);
+              if (!res.ok) return;
+              persistProgress(() => res.progress);
+            }}
+            onClaimRelic={(relicId: RelicId) => {
+              const res = claimRelicReward(progressRef.current, relicId);
+              if (!res.ok) return;
+              persistProgress(() => res.progress);
+              setStatusMessage({ ok: true, text: `+${res.scrapAwarded}` });
+            }}
+            isOperationLocked={hud.phase === 'PLAYING'}
           />
         ) : activeView === 'contracts' ? (
           <ContractsScreen replayCount={savedReplays.length} />

@@ -32,12 +32,12 @@ import type {
 } from './types';
 
 export const REPLAY_STORAGE_KEY = 'fracture_arcadekernel_replays_v1';
-export const REPLAY_FORMAT_VERSION = 8 as const;
+export const REPLAY_FORMAT_VERSION = 10 as const;
 const MAX_SAVED_REPLAYS = 5;
 const GHOST_SAMPLE_INTERVAL = 3;
 const REPLAY_DT = 1 / 60;
 const MAX_REPLAY_CODE_LENGTH = 120_000;
-const REPLAY_CODE_PREFIX = 'FR8';
+const REPLAY_CODE_PREFIX = 'FR10';
 
 let defaultReplayStorage: SyncKeyValueStorage | null = null;
 function getDefaultReplayStorage(): SyncKeyValueStorage {
@@ -149,12 +149,12 @@ const SAVED_REPLAY_ENTRY_SCHEMA_V5 = z
   .superRefine(validateReplayInvariants);
 
 /**
- * Esquema restringido únicamente para mostrar entradas históricas v1/v2/v3/v4/v5/v6/v7
+ * Esquema restringido únicamente para mostrar entradas históricas v1/v2/v3/v4/v5/v6/v7/v8
  * como legado incompatible (solo fantasma y eliminación; reproducción/exportación bloqueadas).
  */
 const LEGACY_REPLAY_ENTRY_SCHEMA = z.object({
   id: z.string().min(1).max(160),
-  version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6), z.literal(7)]).optional(),
+  version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6), z.literal(7), z.literal(8), z.literal(9)]).optional(),
   createdAt: z.string().min(1).max(64).default('1970-01-01T00:00:00.000Z'),
   seed: z.string().min(1).max(32),
   chassisId: CHASSIS_SCHEMA.default('interceptor'),
@@ -592,25 +592,31 @@ export function importReplayCode(raw: string): ImportReplayResult {
     trimmed.startsWith('FR4-') ||
     trimmed.startsWith('FR5-') ||
     trimmed.startsWith('FR6-') ||
-    trimmed.startsWith('FR7-')
+    trimmed.startsWith('FR7-') ||
+    trimmed.startsWith('FR8-') ||
+    trimmed.startsWith('FR9-')
   ) {
-    const legacyTag = trimmed.startsWith('FR7-')
-      ? 'v7'
-      : trimmed.startsWith('FR6-')
-        ? 'v6'
-        : trimmed.startsWith('FR5-')
-          ? 'v5'
-          : trimmed.startsWith('FR4-')
-            ? 'v4'
-            : trimmed.startsWith('FR3-')
-              ? 'v3'
-              : 'v2';
+    const legacyTag = trimmed.startsWith('FR9-')
+      ? 'v9'
+      : trimmed.startsWith('FR8-')
+        ? 'v8'
+        : trimmed.startsWith('FR7-')
+          ? 'v7'
+          : trimmed.startsWith('FR6-')
+            ? 'v6'
+            : trimmed.startsWith('FR5-')
+              ? 'v5'
+              : trimmed.startsWith('FR4-')
+                ? 'v4'
+                : trimmed.startsWith('FR3-')
+                  ? 'v3'
+                  : 'v2';
     return {
       ok: false,
       error: formatText(rm.errLegacyVersion, { version: legacyTag }),
     };
   }
-  const match = trimmed.match(/^FR8-([A-Za-z0-9_-]+)-([0-9a-fA-F]{8})$/);
+  const match = trimmed.match(/^FR10-([A-Za-z0-9_-]+)-([0-9a-fA-F]{8})$/);
   if (!match) {
     return { ok: false, error: rm.errBadFormat };
   }
@@ -636,7 +642,9 @@ export function importReplayCode(raw: string): ImportReplayResult {
       rawVersion === 4 ||
       rawVersion === 5 ||
       rawVersion === 6 ||
-      rawVersion === 7
+      rawVersion === 7 ||
+      rawVersion === 8 ||
+      rawVersion === 9
     ) {
       return {
         ok: false,
@@ -847,7 +855,7 @@ function parseSavedReplays(raw: string | null): SavedReplayEntry[] {
           activeMutators: sanitizeMutatorIds(res.data.activeMutators),
         });
       } else {
-        console.warn('[fracture:replay] Dropped corrupt v8 replay record at index', i, res.error.issues);
+        console.warn('[fracture:replay] Dropped corrupt v10 replay record at index', i, res.error.issues);
       }
       continue;
     }
@@ -860,11 +868,13 @@ function parseSavedReplays(raw: string | null): SavedReplayEntry[] {
       version === 4 ||
       version === 5 ||
       version === 6 ||
-      version === 7
+      version === 7 ||
+      version === 8 ||
+      version === 9
     ) {
       const res = LEGACY_REPLAY_ENTRY_SCHEMA.safeParse(item);
       if (res.success) {
-        const legacyVersion = (res.data.version ?? 1) as 1 | 2 | 3 | 4 | 5 | 6 | 7;
+        const legacyVersion = (res.data.version ?? 1) as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
         valid.push({
           ...res.data,
           version: legacyVersion,

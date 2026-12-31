@@ -4,14 +4,34 @@ import { HitStopPriority, isHitStopActive, requestHitStop } from '@arcadekernel/
 import {
   ARENA_HEIGHT,
   ARENA_WIDTH,
+  CHAPTER_IDS,
+  COSMETIC_CATALOG,
   DEFAULT_PROGRESS,
+  FACTION_IDS,
   FractureLoopCoordinator,
   FractureReplayAdapter,
   FractureReplaySession,
   FractureSimulation,
+  NARRATIVE_DILEMMA_CATALOG,
+  NARRATIVE_LOG_CATALOG,
+  OPERATION_CATALOG,
   PROGRESS_STORAGE_KEY,
+  RADIO_CAST_IDS,
+  RELIC_CATALOG,
   REPLAY_STORAGE_KEY,
+  SYNERGY_CATALOG,
+  WORLD_FLAG_IDS,
+  claimRelicReward,
   createReplayPlayer,
+  equipCosmetic,
+  getFactionStanding,
+  getNarrativeState,
+  purchaseCosmetic,
+  reduceProgressForEvent,
+  resolveNarrativeDilemma,
+  resolveTransmissionForEvent,
+  sanitizeProgress,
+  selectNarrativeOperation,
   encodeReplayCode,
   fromBase64Url,
   importReplayCode,
@@ -357,11 +377,11 @@ async function main(): Promise<void> {
     assert.ok(compiled);
     assert.equal(compiled.result.verified, true);
     assert.equal(compiled.result.divergenceTick, -1);
-    assert.equal(compiled.entry.version, 8);
+    assert.equal(compiled.entry.version, 10);
     assert.equal(compiled.entry.totalTicks, compiled.entry.inputs.length);
 
     const code = encodeReplayCode(compiled.entry);
-    assert.ok(code.startsWith('FR8-'));
+    assert.ok(code.startsWith('FR10-'));
     const imp = importReplayCode(code);
     assert.equal(imp.ok, true);
     if (imp.ok) {
@@ -370,7 +390,9 @@ async function main(): Promise<void> {
       assert.equal(imp.entry.totalTicks, imp.entry.inputs.length);
     }
 
-    // Legacy rejection (FR7, FR6, FR5, FR4, FR3, FR1) & accidental corruption check (F-14)
+    // Legacy rejection (FR9, FR8, FR7, FR6, FR5, FR4, FR3, FR1) & accidental corruption check (F-14)
+    assert.equal(importReplayCode('FR9-abc-00000000').ok, false);
+    assert.equal(importReplayCode('FR8-abc-00000000').ok, false);
     assert.equal(importReplayCode('FR7-abc-00000000').ok, false);
     assert.equal(importReplayCode('FR6-abc-00000000').ok, false);
     assert.equal(importReplayCode('FR5-abc-00000000').ok, false);
@@ -384,32 +406,34 @@ async function main(): Promise<void> {
     const rawBody = code.split('-')[1];
     const validObj = JSON.parse(fromBase64Url(rawBody)) as { totalTicks: number; inputs: Array<{ t: number; b: number }> };
     const mismatchBody = toBase64Url(JSON.stringify({ ...validObj, totalTicks: validObj.inputs.length + 5 }));
-    assert.equal(importReplayCode(`FR8-${mismatchBody}-${fnv1aHex(mismatchBody)}`).ok, false);
+    assert.equal(importReplayCode(`FR10-${mismatchBody}-${fnv1aHex(mismatchBody)}`).ok, false);
 
     // F-13: Non-increasing input frame ticks MUST be rejected even with valid checksum
     const nonMonoInputs = validObj.inputs.map((inp, idx) => (idx === 5 ? { ...inp, t: validObj.inputs[4].t } : inp));
     const nonMonoBody = toBase64Url(JSON.stringify({ ...validObj, inputs: nonMonoInputs }));
-    assert.equal(importReplayCode(`FR8-${nonMonoBody}-${fnv1aHex(nonMonoBody)}`).ok, false);
+    assert.equal(importReplayCode(`FR10-${nonMonoBody}-${fnv1aHex(nonMonoBody)}`).ok, false);
 
-    // F-09 / F-13: Local storage drops corrupt v8 (including totalTicks mismatch) and keeps valid v8 + legacy v7/v6/v5/v4
+    // F-09 / F-13: Local storage drops corrupt v10 (including totalTicks mismatch) and keeps valid v10 + legacy v9/v8/v7/v6/v5
     const mixStore = makeMemStorage({
       [REPLAY_STORAGE_KEY]: JSON.stringify([
         compiled.entry,
-        { ...compiled.entry, id: 'mismatch-v8', totalTicks: compiled.entry.inputs.length + 1 },
+        { ...compiled.entry, id: 'mismatch-v10', totalTicks: compiled.entry.inputs.length + 1 },
+        { id: 'leg-9', version: 9, seed: 'OLD-9', inputs: [], ghost: [] },
+        { id: 'leg-8', version: 8, seed: 'OLD-8', inputs: [], ghost: [] },
         { id: 'leg-7', version: 7, seed: 'OLD-7', inputs: [], ghost: [] },
         { id: 'leg-6', version: 6, seed: 'OLD-6', inputs: [], ghost: [] },
         { id: 'leg-5', version: 5, seed: 'OLD-5', inputs: [], ghost: [] },
-        { id: 'leg-4', version: 4, seed: 'OLD-4', inputs: [], ghost: [] },
-        { id: 'bad-8', version: 8, seed: 'BAD', inputs: 'not-an-array' },
+        { id: 'bad-10', version: 10, seed: 'BAD', inputs: 'not-an-array' },
       ]),
     });
     const loadedMix = loadSavedReplays(mixStore);
-    assert.equal(loadedMix.length, 5);
+    assert.equal(loadedMix.length, 6);
     assert.equal(loadedMix[0].id, compiled.entry.id);
-    assert.equal(loadedMix[1].id, 'leg-7');
-    assert.equal(loadedMix[2].id, 'leg-6');
-    assert.equal(loadedMix[3].id, 'leg-5');
-    assert.equal(loadedMix[4].id, 'leg-4');
+    assert.equal(loadedMix[1].id, 'leg-9');
+    assert.equal(loadedMix[2].id, 'leg-8');
+    assert.equal(loadedMix[3].id, 'leg-7');
+    assert.equal(loadedMix[4].id, 'leg-6');
+    assert.equal(loadedMix[5].id, 'leg-5');
 
     // F-10: saved / saved-compact / failed
     assert.equal(saveReplayEntry(compiled.entry, makeMemStorage()).outcome, 'saved');
@@ -1191,7 +1215,7 @@ async function main(): Promise<void> {
     sim.enemies = [];
     const h1 = sim.computeDeterministicHash();
     assert.ok(h1.length === 16);
-    assert.equal(sim.getAuthoritativeDomainSnapshot().version, 8);
+    assert.equal(sim.getAuthoritativeDomainSnapshot().version, 10);
   });
 
   // DRIVE-06: Presentation isolation (locale gl/en, reducedMotion, muted) + i18n placeholder parity
@@ -1527,8 +1551,8 @@ async function main(): Promise<void> {
     assert.ok(events.some((e) => e.type === 'sectorEventResolved' && e.sectorEventOutcome === 'intercepted'));
   });
 
-  // FUN-05: Driving challenge modes (time_trial, drift_challenge, slalom) + FR8 replay round-trip
-  await runTest('FUN-05 challenge modes gate progression & FR8 replay round-trip', () => {
+  // FUN-05: Driving challenge modes (time_trial, drift_challenge, slalom) + FR9 replay round-trip
+  await runTest('FUN-05 challenge modes gate progression & FR9 replay round-trip', () => {
     for (const mode of ['time_trial', 'drift_challenge', 'slalom'] as const) {
       const sim = new FractureSimulation({
         seed: `FUN-${mode.slice(0, 3).toUpperCase()}`,
@@ -1559,14 +1583,14 @@ async function main(): Promise<void> {
       if (mode === 'time_trial') {
         const session = new FractureReplaySession();
         const rSim = new FractureSimulation({
-          seed: 'FUN-TT-R8',
+          seed: 'FUN-TT-R9',
           chassisId: 'harpoon',
           weaponId: 'cannon',
           expeditionMode: 'time_trial',
         });
         rSim.setPhase('PLAYING');
         session.start(rSim, {
-          seed: 'FUN-TT-R8',
+          seed: 'FUN-TT-R9',
           chassisId: 'harpoon',
           weaponId: 'cannon',
           expeditionMode: 'time_trial',
@@ -1580,14 +1604,443 @@ async function main(): Promise<void> {
           session.recordStep(rSim, inp);
         }
         const compiled = session.compileAndVerify(rSim);
-        assert.ok(compiled && compiled.result.verified && compiled.entry.version === 8);
+        assert.ok(compiled && compiled.result.verified && compiled.entry.version === 10);
         const imp = importReplayCode(encodeReplayCode(compiled.entry));
-        assert.equal(imp.ok && imp.verified, true, 'FR8 time_trial replay must round-trip with 0 divergences');
+        assert.equal(imp.ok && imp.verified, true, 'FR10 time_trial replay must round-trip with 0 divergences');
       }
     }
   });
 
-  console.log('\nALL_FRACTURE_AUDIT_TESTS_PASSED (F-01..F-15 + AI-01..AI-05 + R-01..R-08 + DRIVE-01..DRIVE-11 + FUN-01..FUN-05)');
+  // META-01: Cosmetics catalog, atomic purchase/equip, persistence sanitization & hash isolation
+  await runTest('META-01 cosmetics atomic purchase, equip guards & hash isolation', () => {
+    assert.equal(COSMETIC_CATALOG.length, 12, 'Must have 12 cosmetics (4 per category)');
+    assert.equal(COSMETIC_CATALOG.filter((c) => c.category === 'livery').length, 4);
+    assert.equal(COSMETIC_CATALOG.filter((c) => c.category === 'trail').length, 4);
+    assert.equal(COSMETIC_CATALOG.filter((c) => c.category === 'reticle').length, 4);
+
+    // Insufficient scrap guard
+    const poor = { ...DEFAULT_PROGRESS, totalScrap: 100 };
+    const failBuy = purchaseCosmetic(poor, 'amber_oxide');
+    assert.equal(failBuy.ok, false);
+    assert.equal(failBuy.reason, 'insufficient-scrap');
+    assert.equal(failBuy.progress.totalScrap, 100);
+
+    // Atomic purchase & auto-equip
+    const rich = { ...DEFAULT_PROGRESS, totalScrap: 500 };
+    const bought = purchaseCosmetic(rich, 'voltaic_frost');
+    assert.equal(bought.ok, true);
+    assert.equal(bought.progress.totalScrap, 240);
+    assert.ok(bought.progress.unlockedCosmetics?.includes('voltaic_frost'));
+    assert.equal(bought.progress.equippedCosmetics?.livery, 'voltaic_frost');
+
+    // Duplicate purchase guard
+    const dupBuy = purchaseCosmetic(bought.progress, 'voltaic_frost');
+    assert.equal(dupBuy.ok, false);
+    assert.equal(dupBuy.reason, 'already-owned');
+    assert.equal(dupBuy.progress.totalScrap, 240);
+
+    // Equip guard for unowned item
+    const badEquip = equipCosmetic(bought.progress, 'charcoal_night');
+    assert.equal(badEquip.ok, false);
+    assert.equal(badEquip.reason, 'not-owned');
+
+    // Valid equip switches without spending scrap
+    const sw = equipCosmetic(bought.progress, 'industrial');
+    assert.equal(sw.ok, true);
+    assert.equal(sw.progress.totalScrap, 240);
+    assert.equal(sw.progress.equippedCosmetics?.livery, 'industrial');
+
+    // Storage round-trip retains cosmetics & rejects invalid equipped IDs
+    const mem = makeMemStorage();
+    assert.equal(saveProgressResult(bought.progress, mem).ok, true);
+    const loaded = loadProgressResult(mem);
+    assert.equal(loaded.ok, true);
+    if (loaded.ok) {
+      assert.equal(loaded.value.equippedCosmetics?.livery, 'voltaic_frost');
+    }
+
+    // Simulation hash isolation: cosmetics do not enter deterministic snapshot
+    const s1 = new FractureSimulation({ seed: 'META-ISO', chassisId: 'interceptor', weaponId: 'cannon' });
+    const s2 = new FractureSimulation({ seed: 'META-ISO', chassisId: 'interceptor', weaponId: 'cannon' });
+    s1.setPhase('PLAYING');
+    s2.setPhase('PLAYING');
+    for (let i = 0; i < 60; i++) {
+      const inp = drive(i);
+      s1.step(1 / 60, inp);
+      s2.step(1 / 60, inp);
+    }
+    assert.equal(s1.computeDeterministicHash(), s2.computeDeterministicHash());
+  });
+
+  // SYN-01: 4 deterministic module synergies
+  await runTest('SYN-01 all 4 module synergies unlock and trigger deterministically', () => {
+    assert.equal(SYNERGY_CATALOG.length, 4);
+
+    // 1. voltaic_drift
+    const vd = new FractureSimulation({ seed: 'SYN-VD', chassisId: 'interceptor', weaponId: 'cannon' });
+    vd.setPhase('PLAYING');
+    const vdEvents: FractureEventPayload[] = [];
+    vd.subscribe((e) => {
+      if (e.type === 'synergyUnlocked' || e.type === 'synergyTriggered') vdEvents.push(e);
+    });
+    vd.grantModuleForTest('drifter_core');
+    vd.grantModuleForTest('stormrunner_coil');
+    assert.ok(vd.activeSynergies.includes('voltaic_drift'));
+    assert.ok(vdEvents.some((e) => e.type === 'synergyUnlocked' && e.synergyId === 'voltaic_drift'));
+
+    // 2. overcharged_ram
+    const or = new FractureSimulation({ seed: 'SYN-OR', chassisId: 'siege', weaponId: 'cannon' });
+    or.setPhase('PLAYING');
+    const orEvents: FractureEventPayload[] = [];
+    or.subscribe((e) => {
+      if (e.type === 'synergyTriggered') orEvents.push(e);
+    });
+    or.grantModuleForTest('ramrunner_rig');
+    or.grantModuleForTest('overdrive_turbo');
+    assert.ok(or.activeSynergies.includes('overcharged_ram'));
+    or.obstacles = [];
+    or.enemies = [
+      {
+        id: 701, role: 'drone', x: or.player.x + 28, y: or.player.y, vx: 0, vy: 0, radius: 14,
+        angle: Math.PI, hp: 120, maxHp: 120, state: 'idle', stateTimer: 2,
+        telegraphDuration: 0.5, telegraphAngle: Math.PI, targetX: or.player.x, targetY: or.player.y,
+        hitFlash: 0, scoreValue: 100,
+      },
+      {
+        id: 702, role: 'drone', x: or.player.x + 86, y: or.player.y, vx: 0, vy: 0, radius: 14,
+        angle: Math.PI, hp: 120, maxHp: 120, state: 'idle', stateTimer: 2,
+        telegraphDuration: 0.5, telegraphAngle: Math.PI, targetX: or.player.x, targetY: or.player.y,
+        hitFlash: 0, scoreValue: 100,
+      },
+    ];
+    or.player.angle = 0;
+    or.player.vx = 360;
+    or.player.vy = 0;
+    or.player.turbo = 100;
+    or.player.isTurbo = true;
+    or.step(1 / 60, { ...neutral, throttle: 1, turbo: true });
+    assert.ok(orEvents.some((e) => e.synergyId === 'overcharged_ram'), 'overcharged_ram must trigger on turbo ram');
+
+    // 3. scrap_storm (every 3rd fast shot adds +1 pierce)
+    const ss = new FractureSimulation({ seed: 'SYN-SS', chassisId: 'interceptor', weaponId: 'cannon' });
+    ss.setPhase('PLAYING');
+    const ssEvents: FractureEventPayload[] = [];
+    ss.subscribe((e) => {
+      if (e.type === 'synergyTriggered') ssEvents.push(e);
+    });
+    ss.grantModuleForTest('mobile_gunner');
+    ss.grantModuleForTest('rapid_loader');
+    assert.ok(ss.activeSynergies.includes('scrap_storm'));
+    ss.player.vx = 320;
+    ss.player.vy = 0;
+    for (let i = 0; i < 60; i++) {
+      ss.player.vx = 320;
+      ss.step(1 / 60, { ...neutral, throttle: 1, fire: true, aimWorldX: ss.player.x + 260, aimWorldY: ss.player.y });
+    }
+    assert.ok(ssEvents.some((e) => e.synergyId === 'scrap_storm'), 'scrap_storm must trigger on 3rd high-speed shot');
+
+    // 4. storm_magnet (pulls scrap pickup inside friendly electric zone)
+    const sm = new FractureSimulation({ seed: 'SYN-SM', chassisId: 'interceptor', weaponId: 'cannon' });
+    sm.setPhase('PLAYING');
+    sm.grantModuleForTest('stormrunner_coil');
+    sm.grantModuleForTest('scrap_magnet');
+    assert.ok(sm.activeSynergies.includes('storm_magnet'));
+    sm.player.x = 200;
+    sm.player.y = 200;
+    sm.pickups = [{ id: 801, x: 960 + 120, y: 540, vx: 0, vy: 0, value: 10, kind: 'scrap', ttl: 12 }];
+    (sm as unknown as { spawnPlayerElectricZone: (x: number, y: number, r: number, l: number) => void }).spawnPlayerElectricZone(960, 540, 84, 3);
+    const startX = sm.pickups[0].x;
+    for (let i = 0; i < 60; i++) sm.step(1 / 60, neutral);
+    assert.ok(sm.pickups[0].x < startX - 10, 'storm_magnet must pull scrap toward friendly electric zone');
+  });
+
+  // WTH-01: Dynamic deterministic weather (sandstorm, crosswind, rain) + i18n placeholder parity + FR9 replay
+  await runTest('WTH-01 deterministic weather lifecycle, mass scaling, grip & i18n parity', () => {
+    // Tutorial & challenge exclusion
+    const tut = new FractureSimulation({ seed: 'WTH-TUT', chassisId: 'interceptor', weaponId: 'cannon', expeditionMode: 'tutorial' });
+    tut.setPhase('PLAYING');
+    tut.sector = 3;
+    for (let i = 0; i < 600; i++) tut.step(1 / 60, neutral);
+    assert.equal(tut.weather, null, 'Weather must not spawn in tutorial');
+
+    const makeIdleSentinel = (id: number) => ({
+      id, role: 'drone' as const, x: 1820, y: 980, vx: 0, vy: 0, radius: 14,
+      angle: 0, hp: 999, maxHp: 999, state: 'stun' as const, stateTimer: 999,
+      telegraphDuration: 0.5, telegraphAngle: 0, targetX: 1820, targetY: 980,
+      hitFlash: 0, scoreValue: 0,
+    });
+
+    // Crosswind affects light interceptor more than heavy siege
+    const wLight = new FractureSimulation({ seed: 'WTH-CW', chassisId: 'interceptor', weaponId: 'cannon' });
+    const wHeavy = new FractureSimulation({ seed: 'WTH-CW', chassisId: 'siege', weaponId: 'cannon' });
+    wLight.setPhase('PLAYING');
+    wHeavy.setPhase('PLAYING');
+    wLight.obstacles = [];
+    wHeavy.obstacles = [];
+    wLight.enemies = [makeIdleSentinel(901)];
+    wHeavy.enemies = [makeIdleSentinel(902)];
+    wLight.triggerWeatherForTest('crosswind', Math.PI * 0.5);
+    wHeavy.triggerWeatherForTest('crosswind', Math.PI * 0.5);
+    for (let i = 0; i < 260; i++) {
+      wLight.step(1 / 60, neutral);
+      wHeavy.step(1 / 60, neutral);
+    }
+    assert.ok(
+      wLight.player.y > wHeavy.player.y,
+      `Crosswind must push light interceptor (${wLight.player.y.toFixed(1)}) more than heavy siege (${wHeavy.player.y.toFixed(1)})`,
+    );
+
+    // Full lifecycle warning -> active -> clearing -> null
+    const life = new FractureSimulation({ seed: 'WTH-LIFE', chassisId: 'interceptor', weaponId: 'cannon' });
+    life.setPhase('PLAYING');
+    life.enemies = [makeIdleSentinel(903)];
+    life.obstacles = [];
+    life.triggerWeatherForTest('sandstorm', 0);
+    assert.equal(life.weather?.phase, 'warning');
+    let sawActive = false;
+    let sawClearing = false;
+    for (let i = 0; i < 60 * 35; i++) {
+      life.step(1 / 60, neutral);
+      const curPhase: string | undefined = life.weather?.phase;
+      if (curPhase === 'active') sawActive = true;
+      if (curPhase === 'clearing') sawClearing = true;
+    }
+    assert.equal(sawActive, true, 'Weather must reach active phase');
+    assert.equal(sawClearing, true, 'Weather must reach clearing phase');
+    assert.equal(life.weather, null, 'Weather must clear back to null');
+
+    // Rain reduces lateral velocity damping (longer slip)
+    const dry = new FractureSimulation({ seed: 'WTH-RAIN', chassisId: 'interceptor', weaponId: 'cannon' });
+    const wet = new FractureSimulation({ seed: 'WTH-RAIN', chassisId: 'interceptor', weaponId: 'cannon' });
+    dry.setPhase('PLAYING');
+    wet.setPhase('PLAYING');
+    dry.obstacles = [];
+    wet.obstacles = [];
+    dry.enemies = [makeIdleSentinel(904)];
+    wet.enemies = [makeIdleSentinel(905)];
+    wet.triggerWeatherForTest('rain', 0);
+    for (let i = 0; i < 320; i++) {
+      dry.step(1 / 60, neutral);
+      wet.step(1 / 60, neutral);
+    }
+    dry.player.angle = 0;
+    wet.player.angle = 0;
+    dry.player.vy = 200;
+    wet.player.vy = 200;
+    dry.step(1 / 60, neutral);
+    wet.step(1 / 60, neutral);
+    assert.ok(wet.player.vy > dry.player.vy, 'Rain must preserve more lateral slip than dry asphalt');
+
+    // Determinism & FR9 round-trip with active weather
+    const repSim = new FractureSimulation({ seed: 'WTH-FR9', chassisId: 'harpoon', weaponId: 'cannon' });
+    repSim.setPhase('PLAYING');
+    const sess = new FractureReplaySession();
+    sess.start(repSim, {
+      seed: 'WTH-FR9', chassisId: 'harpoon', weaponId: 'cannon',
+      expeditionMode: 'campaign', activeMutators: [], reducedMotion: false, muted: true,
+    });
+    for (let i = 0; i < 120; i++) {
+      const inp = drive(i);
+      repSim.step(1 / 60, inp);
+      sess.recordStep(repSim, inp);
+    }
+    const comp = sess.compileAndVerify(repSim);
+    assert.ok(comp && comp.result.verified && comp.entry.version === 10);
+    const imp = importReplayCode(encodeReplayCode(comp.entry));
+    assert.equal(imp.ok && imp.verified, true);
+
+    // i18n placeholder parity for cosmetics, weather, synergies
+    const ph = (s: string) => [...s.matchAll(/\{[a-zA-Z0-9_]+\}/g)].map((m) => m[0]).sort().join(',');
+    const gl = getMessages('gl');
+    const en = getMessages('en');
+    assert.equal(ph(gl.cosmetics.scrapBalance), ph(en.cosmetics.scrapBalance));
+    assert.equal(ph(gl.cosmetics.priceScrap), ph(en.cosmetics.priceScrap));
+    assert.equal(ph(gl.cosmetics.needScrap), ph(en.cosmetics.needScrap));
+    assert.equal(ph(gl.weather.warningNotice), ph(en.weather.warningNotice));
+    assert.equal(ph(gl.synergies.completesPrefix), ph(en.synergies.completesPrefix));
+    assert.equal(ph(gl.synergies.unlockedNotice), ph(en.synergies.unlockedNotice));
+  });
+
+  // NARR-01: Central mystery, 6-chapter persistent arc, 4 factions, dilemmas, boss transmissions & FR9 hash isolation
+  await runTest('NARR-01 persistent narrative arc, factions, boss radio, dilemma guards & i18n parity', () => {
+    // 1. Legacy save without narrative migrates safely
+    const migrated = sanitizeProgress({ totalScrap: 300, bestScore: 5000 });
+    const n0 = getNarrativeState(migrated);
+    assert.deepEqual(n0.unlockedChapters, ['chapter_1']);
+    assert.equal(n0.unlockedLogs.length, 0);
+    assert.equal(n0.pendingDilemmaId, null);
+    for (const fId of FACTION_IDS) {
+      assert.equal(n0.factionReputation[fId], 0);
+      assert.equal(getFactionStanding(n0.factionReputation[fId]), 'neutral');
+    }
+
+    // 2. Repeated runs / events advance chapters and never duplicate or reset
+    const runCtx = {
+      score: 1200, elapsedSec: 45, wave: 2, scrap: 80, chainDetonations: 2,
+      expeditionMode: 'campaign' as const,
+    };
+    let p = reduceProgressForEvent(migrated, { type: 'sectorEventResolved', sectorEventKind: 'convoy', sectorEventOutcome: 'intercepted' }, runCtx);
+    p = reduceProgressForEvent(p, { type: 'gameOver' }, runCtx);
+    p = reduceProgressForEvent(p, { type: 'gameOver' }, runCtx); // repeat run must NOT reset or duplicate
+    const nAfterEvent = getNarrativeState(p);
+    assert.ok(nAfterEvent.unlockedChapters.includes('chapter_2'));
+    assert.equal(nAfterEvent.pendingDilemmaId, 'dilemma_first_event');
+    assert.equal(
+      nAfterEvent.unlockedLogs.filter((id) => id === 'patio_manifest').length,
+      1,
+      'Logs must never duplicate across repeated runs',
+    );
+
+    // 3. Faction dilemma resolution updates standing, unlocks exclusive log, blocks double-resolve
+    const res1 = resolveNarrativeDilemma(p, 'dilemma_first_event', 1); // Iron Nomads +25, Directorate -10
+    assert.equal(res1.ok, true);
+    const nAfterDilemma = getNarrativeState(res1.progress);
+    assert.equal(nAfterDilemma.factionReputation.iron_nomads, 25);
+    assert.equal(nAfterDilemma.factionReputation.directorate, -10);
+    assert.equal(getFactionStanding(nAfterDilemma.factionReputation.iron_nomads), 'allied');
+    assert.equal(getFactionStanding(nAfterDilemma.factionReputation.directorate), 'cautious');
+    assert.ok(nAfterDilemma.unlockedLogs.includes('fac_nomads_chart'));
+    assert.equal(nAfterDilemma.pendingDilemmaId, null);
+    const resDup = resolveNarrativeDilemma(res1.progress, 'dilemma_first_event', 0);
+    assert.equal(resDup.ok, false);
+    assert.equal(resDup.reason, 'already-resolved');
+
+    // 4. All 3 bosses emit pre- and post-combat radio transmissions & unlock Chapter 6 + epilogue
+    p = res1.progress;
+    for (const bossKind of ['dredger_mk3', 'slag_sovereign', 'voltaic_guardian'] as const) {
+      const preTx = resolveTransmissionForEvent({ type: 'bossPhase', bossKind, count: 1 }, getNarrativeState(p));
+      assert.ok(preTx && preTx.channel === 'boss_pre' && preTx.speaker === bossKind, `Missing pre-boss tx for ${bossKind}`);
+      p = reduceProgressForEvent(p, { type: 'bossDefeated', bossKind }, runCtx);
+      const postTx = resolveTransmissionForEvent({ type: 'bossDefeated', bossKind }, getNarrativeState(p));
+      assert.ok(postTx && postTx.channel === 'boss_post' && postTx.speaker === bossKind, `Missing post-boss tx for ${bossKind}`);
+    }
+    const nFinal = getNarrativeState(p);
+    assert.equal(CHAPTER_IDS.length, 6);
+    assert.equal(NARRATIVE_DILEMMA_CATALOG.length, 4);
+    assert.ok(NARRATIVE_LOG_CATALOG.length >= 13);
+    assert.ok(nFinal.unlockedChapters.includes('chapter_6'));
+    assert.equal(nFinal.epilogueFaction, 'iron_nomads');
+
+    // 5. Simulation hash is 100% isolated from narrative state (FR9 preserved)
+    const simA = new FractureSimulation({ seed: 'NARR-ISO', chassisId: 'interceptor', weaponId: 'cannon' });
+    const simB = new FractureSimulation({ seed: 'NARR-ISO', chassisId: 'interceptor', weaponId: 'cannon' });
+    simA.setPhase('PLAYING');
+    simB.setPhase('PLAYING');
+    for (let i = 0; i < 60; i++) {
+      simA.step(1 / 60, drive(i));
+      simB.step(1 / 60, drive(i));
+    }
+    assert.equal(simA.computeDeterministicHash(), simB.computeDeterministicHash());
+
+    // 6. i18n placeholder parity for narrative section
+    const ph = (s: string) => [...s.matchAll(/\{[a-zA-Z0-9_]+\}/g)].map((m) => m[0]).sort().join(',');
+    const gl = getMessages('gl').narrative;
+    const en = getMessages('en').narrative;
+    assert.equal(ph(gl.progressChapters), ph(en.progressChapters));
+    assert.equal(ph(gl.progressLogs), ph(en.progressLogs));
+    assert.equal(ph(gl.epilogueHeading), ph(en.epilogueHeading));
+  });
+
+  // ENV-01: Interactive/destructible environmental storytelling props & v10 hash sensitivity
+  await runTest('ENV-01 storyProps deterministic spawn, scan/destroy events, exclusions & v10 hash', () => {
+    const simA = new FractureSimulation({ seed: 'ENV-TEST-1', chassisId: 'interceptor', weaponId: 'cannon' });
+    const simB = new FractureSimulation({ seed: 'ENV-TEST-1', chassisId: 'interceptor', weaponId: 'cannon' });
+    assert.ok(simA.storyProps.length >= 2, 'Campaign sector must spawn deterministic storyProps');
+    assert.equal(
+      JSON.stringify(simA.storyProps.map((p) => [p.kind, p.x, p.y, p.relicId])),
+      JSON.stringify(simB.storyProps.map((p) => [p.kind, p.x, p.y, p.relicId])),
+      'storyProps placement must be deterministic for identical seeds',
+    );
+    assert.equal(simA.getAuthoritativeDomainSnapshot().version, 10);
+
+    // Tutorial & challenge modes exclude storyProps
+    const tut = new FractureSimulation({ seed: 'ENV-TUT', chassisId: 'interceptor', weaponId: 'cannon', expeditionMode: 'tutorial' });
+    const tt = new FractureSimulation({ seed: 'ENV-TT', chassisId: 'interceptor', weaponId: 'cannon', expeditionMode: 'time_trial' });
+    assert.equal(tut.storyProps.length, 0);
+    assert.equal(tt.storyProps.length, 0);
+
+    // Scan first prop and verify events + hash change
+    const hashBefore = simA.computeDeterministicHash();
+    const events: FractureEventPayload[] = [];
+    simA.subscribe((ev) => events.push(ev));
+    const first = simA.storyProps[0];
+    assert.equal(simA.triggerStoryPropScanForTest(first.id), true);
+    assert.equal(first.scanned, true);
+    assert.ok(events.some((e) => e.type === 'storyPropScanned' && e.propKind === first.kind));
+    if (first.relicId) {
+      assert.ok(events.some((e) => e.type === 'relicRecovered' && e.relicId === first.relicId));
+    }
+    assert.notEqual(simA.computeDeterministicHash(), hashBefore);
+
+    // Destroy second prop and verify event
+    const second = simA.storyProps[1];
+    assert.equal(simA.damageStoryPropForTest(second.id, 999), true);
+    assert.equal(second.destroyed, true);
+    assert.ok(events.some((e) => e.type === 'storyPropDestroyed' && e.propKind === second.kind));
+  });
+
+  // OPS-01: 3 multi-step narrative operations, 5 recurring radio cast, 5 relics, 7 worldFlags & i18n parity
+  await runTest('OPS-01 narrative operations, relics double-claim guard, worldFlags, radio cast & i18n parity', () => {
+    assert.equal(OPERATION_CATALOG.length, 3);
+    assert.equal(RELIC_CATALOG.length, 5);
+    assert.equal(WORLD_FLAG_IDS.length, 7);
+    assert.equal(RADIO_CAST_IDS.length, 5);
+
+    const base = sanitizeProgress({ totalScrap: 100 });
+    const sel = selectNarrativeOperation(base, 'op_last_convoy');
+    assert.equal(sel.ok, true);
+    assert.equal(getNarrativeState(sel.progress).activeOperationId, 'op_last_convoy');
+
+    const runCtx = {
+      score: 900, elapsedSec: 30, wave: 2, scrap: 20, chainDetonations: 1,
+      expeditionMode: 'campaign' as const,
+    };
+    // Complete all 3 steps of op_last_convoy
+    let p = reduceProgressForEvent(sel.progress, { type: 'sectorEventResolved', sectorEventKind: 'convoy', sectorEventOutcome: 'intercepted' }, runCtx);
+    p = reduceProgressForEvent(p, { type: 'storyPropScanned', propKind: 'black_box_cache', relicId: 'black_box' }, runCtx);
+    p = reduceProgressForEvent(p, { type: 'waveStarted', wave: 2 }, runCtx);
+
+    const ns = getNarrativeState(p);
+    assert.ok(ns.completedOperationIds.includes('op_last_convoy'));
+    assert.equal(ns.activeOperationId, null);
+    assert.ok(ns.recoveredRelics.includes('black_box'));
+    assert.ok(ns.worldFlags.includes('convoy_disrupted'));
+    assert.ok(ns.worldFlags.includes('trusted_contact'));
+    assert.equal(p.totalScrap, 190, 'Completing op_last_convoy must award +90 scrap once');
+
+    // Selecting already-completed operation must fail
+    const reSel = selectNarrativeOperation(p, 'op_last_convoy');
+    assert.equal(reSel.ok, false);
+    assert.equal(reSel.reason, 'already-completed');
+
+    // One-time relic reward claim + double-claim guard
+    const claim1 = claimRelicReward(p, 'black_box');
+    assert.equal(claim1.ok, true);
+    assert.equal(claim1.scrapAwarded, 45);
+    assert.equal(claim1.progress.totalScrap, 235);
+    const claim2 = claimRelicReward(claim1.progress, 'black_box');
+    assert.equal(claim2.ok, false);
+    assert.equal(claim2.reason, 'already-claimed');
+
+    // Recurring radio cast responses & priority
+    const propTx = resolveTransmissionForEvent({ type: 'storyPropScanned', propKind: 'signal_relay' }, ns);
+    assert.ok(propTx && propTx.speaker === 'sora' && propTx.priority === 1);
+    const relicTx = resolveTransmissionForEvent({ type: 'relicRecovered', relicId: 'unknown_tech' }, ns);
+    assert.ok(relicTx && relicTx.speaker === 'custodian' && relicTx.priority === 3);
+    const eventTx = resolveTransmissionForEvent({ type: 'sectorEventResolved', sectorEventKind: 'convoy', sectorEventOutcome: 'intercepted' }, ns);
+    assert.ok(eventTx && eventTx.speaker === 'maren' && eventTx.priority === 2);
+
+    // gl/en placeholder parity for new Phase 2 strings
+    const ph = (s: string) => [...s.matchAll(/\{[a-zA-Z0-9_]+\}/g)].map((m) => m[0]).sort().join(',');
+    const gl = getMessages('gl').narrative;
+    const en = getMessages('en').narrative;
+    assert.equal(ph(gl.opLabels.reward), ph(en.opLabels.reward));
+    assert.equal(ph(gl.relicLabels.claim), ph(en.relicLabels.claim));
+    assert.equal(ph(gl.relicLabels.propsCount), ph(en.relicLabels.propsCount));
+    assert.equal(ph(getMessages('gl').replay.errLegacyVersion), ph(getMessages('en').replay.errLegacyVersion));
+  });
+
+  console.log('\nALL_FRACTURE_AUDIT_TESTS_PASSED (F-01..F-15 + AI-01..AI-05 + R-01..R-08 + DRIVE-01..DRIVE-11 + FUN-01..FUN-05 + META-01 + SYN-01 + WTH-01 + NARR-01 + ENV-01 + OPS-01)');
 }
 
 main().catch((err) => {

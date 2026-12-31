@@ -89,12 +89,19 @@ import {
   type HitStopRequestOutcome,
   type ImpactTier,
   type LightningArcFX,
+  type RelicId,
   type RouteChoiceOption,
   type SectorEventState,
   type SectorModuleId,
+  type StoryProp,
+  type StoryPropKind,
+  type SynergyDefinition,
+  type SynergyId,
   type TutorialStepState,
   type WeaponId,
   type WeaponSpec,
+  type WeatherKind,
+  type WeatherState,
   getChassisSpec,
   getWeaponSpec,
 } from './types';
@@ -119,7 +126,7 @@ function hashCanonicalString64(input: string): string {
 }
 
 export interface FractureDomainSnapshot {
-  version: 8;
+  version: 10;
   simulationTick: number;
   seed: number;
   gameplayRngState: [number, number, number, number];
@@ -244,6 +251,16 @@ export interface FractureDomainSnapshot {
     score: number;
     completed: boolean;
   };
+  activeSynergies: SynergyId[];
+  weather: null | {
+    kind: WeatherKind;
+    phase: string;
+    timer: number;
+    duration: number;
+    intensity: number;
+    windAngle: number;
+  };
+  storyProps: Array<[number, string, number, number, number, number, number, number, string]>;
 }
 
 interface ModuleDefinition {
@@ -266,6 +283,13 @@ const MODULE_CATALOG: ModuleDefinition[] = [
   { id: 'stormrunner_coil', name: 'Bobina de tormenta', effect: 'Explosiones y cadenas crean zona eléctrica | -10% casco máx.' },
   { id: 'mobile_gunner', name: 'Artillero móvil', effect: '+25% cadencia en movimiento | -15% daño parado' },
 ];
+
+export const SYNERGY_CATALOG: readonly SynergyDefinition[] = [
+  { id: 'voltaic_drift', modules: ['drifter_core', 'stormrunner_coil'] },
+  { id: 'overcharged_ram', modules: ['ramrunner_rig', 'overdrive_turbo'] },
+  { id: 'scrap_storm', modules: ['mobile_gunner', 'rapid_loader'] },
+  { id: 'storm_magnet', modules: ['stormrunner_coil', 'scrap_magnet'] },
+] as const;
 
 const RISK_ROUTES = [
   { name: 'Atajo minado', desc: 'Mayor presión de enemigos a cambio de chatarra extra y más barriles reactivos.' },
@@ -458,8 +482,15 @@ export class FractureSimulation {
   public biomeBannerTimer = 0;
   public activeRouteName = 'Sector inicial';
   public activeModules: Array<{ id: SectorModuleId; name: string }> = [];
+  public activeSynergies: SynergyId[] = [];
   public routeChoices: RouteChoiceOption[] = [];
   public boss: FractureBossState | null = null;
+  public weather: WeatherState | null = null;
+  public storyProps: StoryProp[] = [];
+  private weatherTriggeredThisSector = false;
+  private weatherDelayTimer = 0;
+  private voltaicDriftCooldown = 0;
+  private scrapStormShotCounter = 0;
   public waveBannerTimer = 0;
   public waveClearTimer = 0;
   public score = 0;
@@ -648,6 +679,7 @@ export class FractureSimulation {
       this.setupChallengeCourse();
     } else if (this.expeditionMode !== 'tutorial') {
       this.spawnWave(1);
+      this.spawnStoryPropsForSector();
     }
   }
 
@@ -815,6 +847,13 @@ export class FractureSimulation {
     this.driftPrevSteerSign = 0;
     this.driftSteerReversals = 0;
     this.driftExitTimer = 0;
+    this.activeSynergies = [];
+    this.weather = null;
+    this.storyProps = [];
+    this.weatherTriggeredThisSector = false;
+    this.weatherDelayTimer = 7.5;
+    this.voltaicDriftCooldown = 0;
+    this.scrapStormShotCounter = 0;
     this.prevPlayerX = 0;
     this.prevPlayerY = 0;
     this.collidedEnemyIdsThisTick.clear();
@@ -896,6 +935,7 @@ export class FractureSimulation {
       );
     } else {
       this.spawnWave(1);
+      this.spawnStoryPropsForSector();
       this.phase = 'PLAYING';
       this.emit({ type: 'waveStarted', wave: 1 });
       this.setNotice(
@@ -1207,8 +1247,25 @@ export class FractureSimulation {
         }
       : null;
 
+    const storyPropsSnap = this.storyProps
+      .map(
+        (sp) =>
+          [
+            sp.id,
+            sp.kind,
+            q(sp.x),
+            q(sp.y),
+            q(sp.hp),
+            q(sp.scanProgress, 1000),
+            sp.scanned ? 1 : 0,
+            sp.destroyed ? 1 : 0,
+            sp.relicId ?? '',
+          ] as [number, string, number, number, number, number, number, number, string],
+      )
+      .sort((a, b) => a[0] - b[0]);
+
     return {
-      version: 8,
+      version: 10,
       simulationTick: this.simulationTick,
       seed: hashSeedToUint32(this.seedString),
       gameplayRngState,
@@ -1272,6 +1329,18 @@ export class FractureSimulation {
       boss,
       sectorEvent: sectorEventSnap,
       challenge: challengeSnap,
+      activeSynergies: this.activeSynergies.slice().sort(),
+      weather: this.weather
+        ? {
+            kind: this.weather.kind,
+            phase: this.weather.phase,
+            timer: q(this.weather.timer, 1000),
+            duration: q(this.weather.duration, 1000),
+            intensity: q(this.weather.intensity, 1000),
+            windAngle: q(this.weather.windAngle, 1000),
+          }
+        : null,
+      storyProps: storyPropsSnap,
     };
   }
 
@@ -1621,6 +1690,8 @@ export class FractureSimulation {
       this.updateChallenge(safeDt);
     } else {
       this.updateSectorEvent(safeDt);
+      this.updateWeather(safeDt);
+      this.updateStoryProps(safeDt);
     }
 
     // Desvanecimiento suave de marcas de derrape
@@ -1819,6 +1890,7 @@ export class FractureSimulation {
     if (p.fireCooldown > 0) p.fireCooldown = Math.max(0, p.fireCooldown - dt);
     if (p.muzzleFlash > 0) p.muzzleFlash = Math.max(0, p.muzzleFlash - dt);
     if (this.driftExitTimer > 0) this.driftExitTimer = Math.max(0, this.driftExitTimer - dt);
+    if (this.voltaicDriftCooldown > 0) this.voltaicDriftCooldown = Math.max(0, this.voltaicDriftCooldown - dt);
 
     // Orientación independiente de la torreta (twin-stick real — GDR-003)
     p.turretAngle = Math.atan2(input.aimWorldY - p.y, input.aimWorldX - p.x);
@@ -1957,7 +2029,11 @@ export class FractureSimulation {
     const turboBoost = hasOverdrive ? c.turboPower * 1.12 : c.turboPower;
     const fragileBoost = this.hasMutator('fracture_fragile_hull') ? 1.15 : 1;
     const maxFwd = c.maxSpeed * fragileBoost * (wantsTurbo ? turboBoost : 1);
-    const accelMul = surf.longitudinalGrip;
+    const weather = this.weather;
+    const weatherIntensity = weather ? weather.intensity : 0;
+    const rainAccelMul = weather?.kind === 'rain' ? 1 - 0.14 * weatherIntensity : 1;
+    const rainGripMul = weather?.kind === 'rain' ? 1 - 0.30 * weatherIntensity : 1;
+    const accelMul = surf.longitudinalGrip * rainAccelMul;
 
     if (input.throttle > 0) {
       vForward += input.throttle * c.accel * accelMul * (wantsTurbo ? 1.45 : 1.0) * dt;
@@ -1983,17 +2059,22 @@ export class FractureSimulation {
       vForward *= Math.exp(-dragPenalty * dt);
     }
 
+    // Tormenta de arena: +12% resistencia aerodinámica suave con rampa continua
+    if (weather?.kind === 'sandstorm' && weatherIntensity > 0) {
+      vForward *= Math.exp(-0.12 * weatherIntensity * dt);
+    }
+
     if (wantsTurbo && vForward < maxFwd * 0.85) {
       vForward += c.accel * 0.85 * Math.max(0.85, accelMul) * dt;
     }
 
     vForward = clamp(vForward, -c.reverseSpeed, maxFwd);
 
-    // Agarre lateral interpolado suavemente entre derrape y normal, modulado por superficie y contra-dirección
+    // Agarre lateral interpolado suavemente entre derrape y normal, modulado por superficie, lluvia y contra-dirección
     const drifterGripPenalty = this.hasModule('drifter_core') ? 0.88 : 1;
     const baseGrip = (c.normalGrip + (c.driftGrip - c.normalGrip) * this.driftGripBlend) * drifterGripPenalty;
     const counterGripMul = countersteering ? 1 + drive.countersteerStrength * 0.65 : 1;
-    const surfaceLatGrip = baseGrip * surf.lateralGrip * counterGripMul;
+    const surfaceLatGrip = baseGrip * surf.lateralGrip * counterGripMul * rainGripMul;
     vLateral *= Math.exp(-surfaceLatGrip * dt);
 
     // Irregularidad espacial determinista en escoria / chatarra / arena (sin RNG)
@@ -2005,6 +2086,13 @@ export class FractureSimulation {
 
     p.vx = nfx * vForward + nrx * vLateral;
     p.vy = nfy * vForward + nry * vLateral;
+
+    // Viento lateral: fuerza constante acotada, escalada inversamente por masa de chasis
+    if (weather?.kind === 'crosswind' && weatherIntensity > 0) {
+      const windAccel = (145 * weatherIntensity) / Math.max(0.7, drive.mass);
+      p.vx += Math.cos(weather.windAngle) * windAccel * dt;
+      p.vy += Math.sin(weather.windAngle) * windAccel * dt;
+    }
 
     p.slipAngle = speed > 45 ? Math.atan2(vLateral, Math.max(40, Math.abs(vForward))) : 0;
     const absSlip = Math.abs(p.slipAngle);
@@ -2081,6 +2169,11 @@ export class FractureSimulation {
           isPerfect ? FRACTURE_PALETTE.cyanCore : FRACTURE_PALETTE.amberHot,
         );
         this.emit({ type: 'driftExit', x: p.x, y: p.y, quality: exitQuality, flowChain: this.flowStreak });
+        if (this.hasSynergy('voltaic_drift') && this.voltaicDriftCooldown <= 0) {
+          this.spawnPlayerElectricZone(p.x - nfx * 42, p.y - nfy * 42, 74, 2.8);
+          this.voltaicDriftCooldown = 2.6;
+          this.emit({ type: 'synergyTriggered', synergyId: 'voltaic_drift', x: p.x - nfx * 42, y: p.y - nfy * 42 });
+        }
       } else if (this.driftDuration > 0.14 && this.driftDuration < minDur && absSlip < 0.2 && speed > c.maxSpeed * 0.58) {
         this.triggerManeuver('drift_cancel', getMessages().sim.maneuverDriftCancel, FRACTURE_PALETTE.cyan);
       }
@@ -2163,6 +2256,38 @@ export class FractureSimulation {
     } else if (p.y > ARENA_HEIGHT - pad) {
       p.y = ARENA_HEIGHT - pad;
       applyPerimeterHit(0, -1);
+    }
+
+    // Colisión contra props narrativos interactivos / destructibles
+    const playerSpeedForProp = Math.hypot(p.vx, p.vy);
+    for (const sp of this.storyProps) {
+      if (sp.destroyed) continue;
+      const dx = p.x - sp.x;
+      const dy = p.y - sp.y;
+      const dist = Math.hypot(dx, dy);
+      const minDist = p.radius + sp.radius;
+      if (dist < minDist) {
+        if (playerSpeedForProp >= 145 || p.isTurbo || p.chassis.id === 'siege') {
+          const ramDmg = (p.isTurbo ? 42 : 24) * (p.chassis.id === 'siege' ? 1.35 : 1);
+          this.damageStoryProp(sp, ramDmg, sp.x, sp.y);
+          if (sp.destroyed) {
+            p.vx *= 0.84;
+            p.vy *= 0.84;
+            continue;
+          }
+        }
+        if (dist > 0.001) {
+          const nx = dx / dist;
+          const ny = dy / dist;
+          p.x = sp.x + nx * minDist;
+          p.y = sp.y + ny * minDist;
+          const vn = p.vx * nx + p.vy * ny;
+          if (vn < 0) {
+            p.vx -= 1.25 * vn * nx;
+            p.vy -= 1.25 * vn * ny;
+          }
+        }
+      }
     }
 
     // Colisión contra obstáculos y barricadas destructibles selectivas (4.7 + 4.8)
@@ -2466,7 +2591,18 @@ export class FractureSimulation {
     const ramPenaltyMul = this.hasModule('ramrunner_rig') ? 1.12 : 1;
     const mobileCadenceMul = this.hasModule('mobile_gunner') && isMovingFast ? 0.75 : 1;
     const mobileStandDmgMul = this.hasModule('mobile_gunner') && !isMovingFast ? 0.85 : 1;
-    const extraPierce = (this.hasModule('pierce_rounds') ? 1 : 0) + (this.hasMutator('fracture_plasma_pierce') ? 1 : 0);
+    let scrapStormPierce = 0;
+    if (this.hasSynergy('scrap_storm') && (playerSpeed > 210 || p.isDrifting)) {
+      this.scrapStormShotCounter++;
+      if (this.scrapStormShotCounter % 3 === 0) {
+        scrapStormPierce = 1;
+        this.emit({ type: 'synergyTriggered', synergyId: 'scrap_storm', x: p.x, y: p.y });
+      }
+    }
+    const extraPierce =
+      (this.hasModule('pierce_rounds') ? 1 : 0) +
+      (this.hasMutator('fracture_plasma_pierce') ? 1 : 0) +
+      scrapStormPierce;
     const blastMul = this.hasModule('blast_expander') ? 1.28 : 1;
     const driftDmgMul = (this.driftBonusActive ? 1.2 : 1) * mobileStandDmgMul;
 
@@ -2824,6 +2960,31 @@ export class FractureSimulation {
             if (b.hp <= 0) {
               this.detonateBarrel(b, getMessages().sim.barrelChain);
             }
+            if (proj.blastRadius > 0) {
+              this.triggerExplosion(proj.x, proj.y, proj.blastRadius, proj.damage, true);
+              if (proj.weapon === 'mortar' && !proj.submunition) {
+                this.spawnMortarSubmunitions(proj.x, proj.y, proj.damage);
+              }
+              consumed = true;
+              break;
+            }
+            if (proj.pierceLeft <= 0) {
+              consumed = true;
+              break;
+            }
+            proj.pierceLeft--;
+          }
+        }
+        if (consumed) {
+          proj.active = false;
+          continue;
+        }
+
+        // Props narrativos destructibles
+        for (const sp of this.storyProps) {
+          if (sp.destroyed) continue;
+          if (Math.hypot(proj.x - sp.x, proj.y - sp.y) <= proj.radius + sp.radius) {
+            this.damageStoryProp(sp, proj.damage, proj.x, proj.y);
             if (proj.blastRadius > 0) {
               this.triggerExplosion(proj.x, proj.y, proj.blastRadius, proj.damage, true);
               if (proj.weapon === 'mortar' && !proj.submunition) {
@@ -3912,6 +4073,35 @@ export class FractureSimulation {
             severity: clamp(knockBase / 240, 0.35, 1),
             tangential: false,
           });
+          if (this.hasSynergy('overcharged_ram') && p.isTurbo) {
+            this.blastRings.push({
+              x: e.x,
+              y: e.y,
+              radius: 14,
+              maxRadius: 118,
+              life: 0.32,
+              maxLife: 0.32,
+              color: FRACTURE_PALETTE.amberHot,
+            });
+            for (let j = this.enemies.length - 1; j >= 0; j--) {
+              const adj = this.enemies[j];
+              if (adj.id === e.id) continue;
+              const adx = adj.x - e.x;
+              const ady = adj.y - e.y;
+              const ad = Math.hypot(adx, ady);
+              if (ad > 0.001 && ad <= 118) {
+                const anx = adx / ad;
+                const any = ady / ad;
+                const push = 240 * (1 - ad / 140);
+                adj.vx += anx * push;
+                adj.vy += any * push;
+                adj.launchedByRam = 0.55;
+                adj.launchedCauseId = causeId;
+                this.damageEnemy(adj, 14, anx * push * 0.45, any * push * 0.45, { causeId, isChain: true });
+              }
+            }
+            this.emit({ type: 'synergyTriggered', synergyId: 'overcharged_ram', x: e.x, y: e.y });
+          }
         } else {
           const contactDmg =
             e.role === 'rammer' && e.state === 'attack'
@@ -4100,6 +4290,7 @@ export class FractureSimulation {
 
   private updateElectricZones(dt: number): void {
     const p = this.player;
+    const hasStormMagnet = this.hasSynergy('storm_magnet');
     for (let i = this.electricZones.length - 1; i >= 0; i--) {
       const z = this.electricZones[i];
       z.life -= dt;
@@ -4109,8 +4300,30 @@ export class FractureSimulation {
         this.electricZones.splice(i, 1);
         continue;
       }
+      const isFriendly = this.playerElectricZoneIds.has(z.id);
+      if (isFriendly && hasStormMagnet) {
+        const pullRadius = z.radius + 120;
+        for (const item of this.pickups) {
+          if (item.kind !== 'scrap') continue;
+          const dx = z.x - item.x;
+          const dy = z.y - item.y;
+          const d = Math.hypot(dx, dy);
+          if (d > 8 && d <= pullRadius) {
+            const pull = 460 * (1 - d / (pullRadius + 24));
+            item.vx += (dx / d) * pull * dt;
+            item.vy += (dy / d) * pull * dt;
+          }
+        }
+        for (const e of this.enemies) {
+          if (e.role !== 'drone' && e.role !== 'hunter' && e.role !== 'miner') continue;
+          if (Math.hypot(e.x - z.x, e.y - z.y) <= z.radius + e.radius) {
+            const slow = Math.exp(-3.4 * dt);
+            e.vx *= slow;
+            e.vy *= slow;
+          }
+        }
+      }
       if (z.tickTimer <= 0) {
-        const isFriendly = this.playerElectricZoneIds.has(z.id);
         if (isFriendly) {
           z.tickTimer = 0.45;
           for (let j = this.enemies.length - 1; j >= 0; j--) {
@@ -4251,6 +4464,15 @@ export class FractureSimulation {
         this.damageBarricade(obs, damage * falloff * 0.85, x, y);
       }
     }
+
+    for (const sp of this.storyProps) {
+      if (sp.destroyed) continue;
+      const dist = Math.hypot(sp.x - x, sp.y - y);
+      if (dist <= radius + sp.radius) {
+        const falloff = 1 - (dist / Math.max(1, radius + sp.radius)) * 0.45;
+        this.damageStoryProp(sp, damage * falloff * 0.85, x, y);
+      }
+    }
   }
 
   private damageBarricade(obs: FractureObstacle, amount: number, hitX: number, hitY: number): boolean {
@@ -4365,6 +4587,7 @@ export class FractureSimulation {
         nextBossName,
         routeTemplateKind: 'risk',
         routeTemplateIndex: riskIdx,
+        completesSynergyId: this.findSynergyCompletedBy(riskyMod.id),
       },
       {
         id: `route-safe-${nextSector}`,
@@ -4383,6 +4606,7 @@ export class FractureSimulation {
         nextBossName,
         routeTemplateKind: 'safe',
         routeTemplateIndex: safeIdx,
+        completesSynergyId: this.findSynergyCompletedBy(safeMod.id),
       },
     ];
 
@@ -4408,6 +4632,7 @@ export class FractureSimulation {
         this.player.maxHp = nextMax;
         this.player.hp = Math.min(this.player.hp, nextMax);
       }
+      this.recomputeSynergies(true);
     } else {
       this.scrap += 60;
     }
@@ -4424,6 +4649,9 @@ export class FractureSimulation {
     this.sectorEvent = null;
     this.sectorEventTriggeredThisSector = false;
     this.sectorEventDelayTimer = 3.8;
+    this.weather = null;
+    this.weatherTriggeredThisSector = false;
+    this.weatherDelayTimer = 7.5;
     this.waveBannerTimer = 2.6;
 
     // Actualizar bioma visual y regenerar superficies físicas deterministas al cambiar de sector
@@ -4440,6 +4668,7 @@ export class FractureSimulation {
       );
       this.emit({ type: 'biomeChanged', biomeId: nextBiome.id });
     }
+    this.spawnStoryPropsForSector();
 
     // Reponer barriles reactivos según la ruta elegida
     const aliveBarrels = this.barrels.filter((b) => !b.destroyed).length;
@@ -5339,12 +5568,192 @@ export class FractureSimulation {
             completed: this.challenge.completed,
           }
         : null,
+      weather: this.weather ? { ...this.weather } : null,
+      activeSynergies: this.activeSynergies.slice(),
+      storyProps: this.storyProps.map((sp) => ({ ...sp })),
     };
   }
 
   // P6: Eventos acotados y deterministas de sector (convoy / emboscada)
   public triggerSectorEventForTest(kind: 'convoy' | 'ambush'): void {
     this.startSectorEvent(kind);
+  }
+
+  public triggerStoryPropScanForTest(propId: number): boolean {
+    const sp = this.storyProps.find((item) => item.id === propId && !item.destroyed && !item.scanned);
+    if (!sp) return false;
+    this.completeStoryPropScan(sp);
+    return true;
+  }
+
+  public damageStoryPropForTest(propId: number, damage: number): boolean {
+    const sp = this.storyProps.find((item) => item.id === propId && !item.destroyed);
+    if (!sp) return false;
+    this.damageStoryProp(sp, damage, sp.x, sp.y);
+    return sp.destroyed;
+  }
+
+  private spawnStoryPropsForSector(): void {
+    if (this.expeditionMode === 'tutorial' || this.isChallengeMode()) {
+      this.storyProps = [];
+      return;
+    }
+    this.storyProps = [];
+    const specs: Array<{ kind: StoryPropKind; relicId?: RelicId; radius: number; maxHp: number }> =
+      this.biomeId === 'fundicion_ceniza'
+        ? [
+            { kind: 'signal_relay', radius: 22, maxHp: 46 },
+            { kind: 'signal_relay', relicId: 'industrial_blueprint', radius: 22, maxHp: 52 },
+            { kind: 'abandoned_wreck', radius: 26, maxHp: 62 },
+          ]
+        : this.biomeId === 'salar_industrial'
+          ? [
+              { kind: 'warning_beacon', relicId: 'experimental_core', radius: 21, maxHp: 48 },
+              { kind: 'black_box_cache', relicId: 'unknown_tech', radius: 20, maxHp: 42 },
+              { kind: 'signal_relay', radius: 22, maxHp: 48 },
+            ]
+          : [
+              { kind: 'abandoned_wreck', relicId: 'military_log', radius: 26, maxHp: 58 },
+              { kind: 'black_box_cache', relicId: 'black_box', radius: 20, maxHp: 40 },
+            ];
+
+    const cx = ARENA_WIDTH / 2;
+    const cy = ARENA_HEIGHT / 2;
+    for (let i = 0; i < specs.length; i++) {
+      const spec = specs[i];
+      let px = cx + (i === 0 ? -360 : i === 1 ? 380 : 0);
+      let py = cy + (i === 0 ? 180 : i === 1 ? -190 : -260);
+      for (let attempt = 0; attempt < 16; attempt++) {
+        const angle = this.gameplayRng.range(0, Math.PI * 2);
+        const dist = this.gameplayRng.range(240, 560);
+        const candidateX = clamp(cx + Math.cos(angle) * dist, 180, ARENA_WIDTH - 180);
+        const candidateY = clamp(cy + Math.sin(angle) * dist, 180, ARENA_HEIGHT - 180);
+        const clearOfPlayer = Math.hypot(candidateX - this.player.x, candidateY - this.player.y) >= 165;
+        const clearOfObstacles = !this.pointInsideAnyObstacle(candidateX, candidateY, spec.radius + 36);
+        const clearOfProps = this.storyProps.every(
+          (other) => Math.hypot(candidateX - other.x, candidateY - other.y) >= 190,
+        );
+        if (clearOfPlayer && clearOfObstacles && clearOfProps) {
+          px = candidateX;
+          py = candidateY;
+          break;
+        }
+      }
+      this.storyProps.push({
+        id: this.nextEntityId++,
+        kind: spec.kind,
+        x: px,
+        y: py,
+        radius: spec.radius,
+        angle: this.gameplayRng.range(0, Math.PI * 2),
+        hp: spec.maxHp,
+        maxHp: spec.maxHp,
+        scanProgress: 0,
+        scanned: false,
+        destroyed: false,
+        relicId: spec.relicId,
+        hitFlash: 0,
+      });
+    }
+  }
+
+  private updateStoryProps(dt: number): void {
+    const p = this.player;
+    for (const sp of this.storyProps) {
+      if (sp.hitFlash > 0) {
+        sp.hitFlash = Math.max(0, sp.hitFlash - dt);
+      }
+      if (sp.destroyed || sp.scanned) continue;
+      const dist = Math.hypot(p.x - sp.x, p.y - sp.y);
+      if (dist <= sp.radius + 64) {
+        sp.scanProgress = Math.min(1, sp.scanProgress + dt * 1.05);
+        if (sp.scanProgress >= 1) {
+          this.completeStoryPropScan(sp);
+        }
+      } else if (sp.scanProgress > 0) {
+        sp.scanProgress = Math.max(0, sp.scanProgress - dt * 0.25);
+      }
+    }
+  }
+
+  private completeStoryPropScan(sp: StoryProp): void {
+    if (sp.scanned || sp.destroyed) return;
+    sp.scanned = true;
+    sp.scanProgress = 1;
+    const scrapReward = sp.relicId ? 24 : 14;
+    this.scrap += scrapReward;
+    this.score += 120;
+    this.blastRings.push({
+      x: sp.x,
+      y: sp.y,
+      radius: 10,
+      maxRadius: sp.radius + 54,
+      life: 0.36,
+      maxLife: 0.36,
+      color: FRACTURE_PALETTE.cyan,
+    });
+    this.addFloatingText(sp.x, sp.y - 18, `+${scrapReward}`, FRACTURE_PALETTE.cyan);
+    this.emit({
+      type: 'storyPropScanned',
+      x: sp.x,
+      y: sp.y,
+      propKind: sp.kind,
+      relicId: sp.relicId,
+    });
+    if (sp.relicId) {
+      this.emit({
+        type: 'relicRecovered',
+        x: sp.x,
+        y: sp.y,
+        propKind: sp.kind,
+        relicId: sp.relicId,
+      });
+    }
+  }
+
+  private damageStoryProp(sp: StoryProp, amount: number, hitX: number, hitY: number): void {
+    if (sp.destroyed) return;
+    sp.hp = Math.max(0, sp.hp - Math.max(1, amount));
+    sp.hitFlash = 0.1;
+    if (sp.hp > 0) {
+      this.spawnImpactSparks(hitX, hitY, FRACTURE_PALETTE.amber, 4);
+      return;
+    }
+    sp.destroyed = true;
+    sp.scanProgress = 1;
+    const scrapReward = sp.relicId ? 18 : 10;
+    this.scrap += scrapReward;
+    this.score += 90;
+    this.blastRings.push({
+      x: sp.x,
+      y: sp.y,
+      radius: 10,
+      maxRadius: sp.radius + 44,
+      life: 0.32,
+      maxLife: 0.32,
+      color: FRACTURE_PALETTE.amberHot,
+    });
+    this.spawnExplosionParticles(sp.x, sp.y, 10, FRACTURE_PALETTE.amber);
+    this.addFloatingText(sp.x, sp.y - 18, `+${scrapReward}`, FRACTURE_PALETTE.amberHot);
+    if (!this.reducedMotion) {
+      this.camera.shake = Math.max(this.camera.shake, 4.6);
+    }
+    this.emit({
+      type: 'storyPropDestroyed',
+      x: sp.x,
+      y: sp.y,
+      propKind: sp.kind,
+      relicId: sp.relicId,
+    });
+    if (sp.relicId && !sp.scanned) {
+      this.emit({
+        type: 'relicRecovered',
+        x: sp.x,
+        y: sp.y,
+        propKind: sp.kind,
+        relicId: sp.relicId,
+      });
+    }
   }
 
   private startSectorEvent(kind: 'convoy' | 'ambush'): void {
@@ -5600,6 +6009,130 @@ export class FractureSimulation {
       ch.completed = true;
       this.phase = 'GAME_OVER';
       this.emit({ type: 'gameOver', x: this.player.x, y: this.player.y });
+    }
+  }
+
+  private hasSynergy(id: SynergyId): boolean {
+    return this.activeSynergies.includes(id);
+  }
+
+  private findSynergyCompletedBy(candidateModule: SectorModuleId): SynergyId | undefined {
+    for (const def of SYNERGY_CATALOG) {
+      if (this.activeSynergies.includes(def.id)) continue;
+      const [a, b] = def.modules;
+      if (candidateModule === a && this.hasModule(b)) return def.id;
+      if (candidateModule === b && this.hasModule(a)) return def.id;
+    }
+    return undefined;
+  }
+
+  private recomputeSynergies(emitUnlock: boolean): void {
+    const msgs = getMessages();
+    for (const def of SYNERGY_CATALOG) {
+      const [a, b] = def.modules;
+      const unlocked = this.hasModule(a) && this.hasModule(b);
+      if (unlocked && !this.activeSynergies.includes(def.id)) {
+        this.activeSynergies.push(def.id);
+        if (emitUnlock) {
+          const synLoc = msgs.synergies[def.id];
+          this.setNotice(formatText(msgs.synergies.unlockedNotice, { name: synLoc.name }));
+          this.emit({ type: 'synergyUnlocked', synergyId: def.id, x: this.player.x, y: this.player.y });
+        }
+      }
+    }
+  }
+
+  /** Helper determinista para pruebas de sinergias sin alterar flujo de juego. */
+  public grantModuleForTest(moduleId: SectorModuleId): void {
+    if (!this.hasModule(moduleId)) {
+      const modLoc = getLocalizedModule(moduleId);
+      this.activeModules.push({ id: moduleId, name: modLoc.name });
+      this.recomputeSynergies(true);
+    }
+  }
+
+  /** Helper determinista para activar un fenómeno climático en pruebas automatizadas. */
+  public triggerWeatherForTest(kind: WeatherKind, windAngle = 0): void {
+    this.startWeather(kind, windAngle);
+  }
+
+  private startWeather(kind: WeatherKind, forcedWindAngle?: number): void {
+    this.weatherTriggeredThisSector = true;
+    const duration = this.gameplayRng.range(18, 24);
+    const windAngle =
+      typeof forcedWindAngle === 'number'
+        ? forcedWindAngle
+        : this.gameplayRng.nextBoolean()
+          ? 0
+          : Math.PI;
+    this.weather = {
+      kind,
+      phase: 'warning',
+      timer: 0,
+      duration,
+      intensity: 0,
+      windAngle,
+    };
+    const msgs = getMessages();
+    this.setNotice(formatText(msgs.weather.warningNotice, { name: msgs.weather[kind].name }));
+    this.emit({
+      type: 'weatherChanged',
+      weatherKind: kind,
+      weatherPhase: 'warning',
+      windAngle,
+    });
+  }
+
+  private updateWeather(dt: number): void {
+    if (this.expeditionMode !== 'campaign' && this.expeditionMode !== 'endless') return;
+    if (!this.weather) {
+      if (this.sector >= 2 && !this.weatherTriggeredThisSector) {
+        this.weatherDelayTimer -= dt;
+        if (this.weatherDelayTimer <= 0) {
+          const kinds: readonly WeatherKind[] = ['sandstorm', 'crosswind', 'rain'];
+          const pick = kinds[this.gameplayRng.rangeInt(0, kinds.length - 1)];
+          this.startWeather(pick);
+        }
+      }
+      return;
+    }
+
+    const w = this.weather;
+    w.timer += dt;
+    const WARNING_SEC = 3.0;
+    const CLEARING_SEC = 2.5;
+
+    if (w.phase === 'warning') {
+      w.intensity = clamp((w.timer / WARNING_SEC) * 0.28, 0, 0.28);
+      if (w.timer >= WARNING_SEC) {
+        w.phase = 'active';
+        w.timer = 0;
+        this.emit({
+          type: 'weatherChanged',
+          weatherKind: w.kind,
+          weatherPhase: 'active',
+          windAngle: w.windAngle,
+        });
+      }
+    } else if (w.phase === 'active') {
+      w.intensity = clamp(0.28 + (w.timer / 2.2) * 0.72, 0.28, 1);
+      if (w.timer >= w.duration) {
+        w.phase = 'clearing';
+        w.timer = 0;
+        this.emit({
+          type: 'weatherChanged',
+          weatherKind: w.kind,
+          weatherPhase: 'clearing',
+          windAngle: w.windAngle,
+        });
+      }
+    } else {
+      w.intensity = clamp(1 - w.timer / CLEARING_SEC, 0, 1);
+      if (w.timer >= CLEARING_SEC) {
+        const endedKind = w.kind;
+        this.weather = null;
+        this.emit({ type: 'weatherEnded', weatherKind: endedKind });
+      }
     }
   }
 }

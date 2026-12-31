@@ -13,6 +13,7 @@ import {
 import {
   ARENA_HEIGHT,
   ARENA_WIDTH,
+  DEFAULT_EQUIPPED_COSMETICS,
   DEFAULT_SHIELD_ARC,
   FRACTURE_PALETTE,
   FRACTURE_UI_TOKENS,
@@ -27,9 +28,11 @@ import {
   getBossSides,
   getChassisSilhouettePoints,
   getEnemySilhouettePoints,
+  getLiveryStyle,
   getRegularPolygonPoints,
   getShieldHalfArc,
   getSlagSecondLaserOffset,
+  getTrailStyle,
   getTurretTelegraphOffsets,
   hashSeedToUint32,
   raycastObstacles,
@@ -37,6 +40,7 @@ import {
   type BiomeConfig,
   type ChassisId,
   type EnemyRole,
+  type EquippedCosmetics,
   type FractureBossState,
   type FractureEnemy,
   type FractureEventPayload,
@@ -109,6 +113,11 @@ interface BakedPuddle {
 export class FractureSkiaRenderer {
   private readonly fill: SkPaint;
   private readonly stroke: SkPaint;
+  private equippedCosmetics: EquippedCosmetics = { ...DEFAULT_EQUIPPED_COSMETICS };
+
+  public setEquippedCosmetics(next: EquippedCosmetics): void {
+    this.equippedCosmetics = { ...next };
+  }
 
   // Caché GPU del terreno estático (piso, grietas, charcos, AO de búnkeres y bordes)
   private arenaPicture: SkPicture | null = null;
@@ -1076,21 +1085,45 @@ export class FractureSkiaRenderer {
     // 1c. Reflejo sutil de entidades cercanas sobre charcos
     this.drawPuddleReflections(canvas, sim);
 
-    // 2. Marcas persistentes de derrape desde FRACTURE_PALETTE.skidMark
+    // 2. Marcas persistentes de derrape desde FRACTURE_PALETTE.skidMark (o estela cosmética)
+    const trailStyle = getTrailStyle(this.equippedCosmetics.trail);
+    const customTrail = this.equippedCosmetics.trail !== 'tactical_rubber';
     for (const s of sim.skidHistory) {
       canvas.drawLine(
         s.x1,
         s.y1,
         s.x2,
         s.y2,
-        this.setStroke(FRACTURE_PALETTE.skidMark, 4.2, clamp(s.alpha * 1.1, 0, 1)),
+        this.setStroke(
+          customTrail ? trailStyle.skidColor : FRACTURE_PALETTE.skidMark,
+          4.2,
+          clamp(s.alpha * 1.1, 0, 1),
+        ),
       );
     }
 
     // 3. Estelas compartidas (drift + turbo)
-    this.drawTrailRibbonSkia(canvas, sim.driftTrailLeft, FRACTURE_PALETTE.amber, FRACTURE_PALETTE.amberHot, 4.5);
-    this.drawTrailRibbonSkia(canvas, sim.driftTrailRight, FRACTURE_PALETTE.amber, FRACTURE_PALETTE.amberHot, 4.5);
-    this.drawTrailRibbonSkia(canvas, sim.turboTrail, FRACTURE_PALETTE.cyan, FRACTURE_PALETTE.cyanCore, 10);
+    this.drawTrailRibbonSkia(
+      canvas,
+      sim.driftTrailLeft,
+      customTrail ? trailStyle.turboGlow : FRACTURE_PALETTE.amber,
+      customTrail ? trailStyle.sparkColor : FRACTURE_PALETTE.amberHot,
+      4.5,
+    );
+    this.drawTrailRibbonSkia(
+      canvas,
+      sim.driftTrailRight,
+      customTrail ? trailStyle.turboGlow : FRACTURE_PALETTE.amber,
+      customTrail ? trailStyle.sparkColor : FRACTURE_PALETTE.amberHot,
+      4.5,
+    );
+    this.drawTrailRibbonSkia(
+      canvas,
+      sim.turboTrail,
+      customTrail ? trailStyle.turboGlow : FRACTURE_PALETTE.cyan,
+      customTrail ? trailStyle.turboCore : FRACTURE_PALETTE.cyanCore,
+      10,
+    );
 
     // 4. Zonas eléctricas
     for (const z of sim.electricZones) {
@@ -1143,6 +1176,129 @@ export class FractureSkiaRenderer {
           0.65 + pulse * 0.35,
         ),
       );
+    }
+
+    // 6b. Props narrativos interactivos / destructibles
+    if (sim.storyProps && sim.storyProps.length > 0) {
+      const spPulse = sim.reducedMotion ? 0.5 : 0.5 + 0.5 * Math.sin(sim.presentationTick * 0.08);
+      for (const sp of sim.storyProps) {
+        if (sp.destroyed) {
+          canvas.drawCircle(sp.x, sp.y, sp.radius * 0.85, this.setFill('rgba(42, 37, 32, 0.45)'));
+          canvas.drawCircle(sp.x, sp.y, sp.radius * 0.85, this.setStroke(FRACTURE_PALETTE.inkDark, 1.5, 0.5));
+          canvas.drawLine(
+            sp.x - sp.radius * 0.45,
+            sp.y - sp.radius * 0.35,
+            sp.x + sp.radius * 0.45,
+            sp.y + sp.radius * 0.35,
+            this.setStroke('#57534E', 1.4, 0.65),
+          );
+          continue;
+        }
+        const ringColor = sp.scanned
+          ? '#94A3B8'
+          : sp.relicId
+            ? FRACTURE_PALETTE.cyan
+            : FRACTURE_PALETTE.amber;
+        const scanRadius = sp.radius + 32;
+        if (sp.scanned) {
+          canvas.drawCircle(sp.x, sp.y, scanRadius, this.setStroke(ringColor, 1.2, 0.32));
+        } else {
+          this.drawDashedCircle(
+            canvas,
+            sp.x,
+            sp.y,
+            scanRadius,
+            ringColor,
+            1.7,
+            [7, 5],
+            0,
+            0.34 + spPulse * 0.24,
+          );
+        }
+        if (!sp.scanned && sp.scanProgress > 0.01) {
+          this.drawArcStroke(
+            canvas,
+            sp.x,
+            sp.y,
+            scanRadius + 4,
+            -Math.PI / 2,
+            -Math.PI / 2 + Math.PI * 2 * Math.min(1, sp.scanProgress),
+            FRACTURE_PALETTE.cyan,
+            3,
+            0.92,
+            18,
+          );
+        }
+        const hitTint = sp.hitFlash > 0;
+        const baseFill =
+          hitTint
+            ? FRACTURE_PALETTE.amberHot
+            : sp.kind === 'abandoned_wreck'
+              ? '#4B443E'
+              : sp.kind === 'signal_relay'
+                ? '#334155'
+                : sp.kind === 'warning_beacon'
+                  ? '#1E293B'
+                  : '#1C1917';
+        const rimColor = sp.scanned
+          ? '#64748B'
+          : sp.kind === 'warning_beacon'
+            ? FRACTURE_PALETTE.amber
+            : sp.kind === 'black_box_cache' || sp.kind === 'signal_relay'
+              ? FRACTURE_PALETTE.cyan
+              : FRACTURE_PALETTE.inkDark;
+
+        if (sp.kind === 'abandoned_wreck') {
+          canvas.drawRect(
+            Skia.XYWHRect(sp.x - sp.radius * 0.9, sp.y - sp.radius * 0.6, sp.radius * 1.8, sp.radius * 1.2),
+            this.setFill(baseFill),
+          );
+          canvas.drawRect(
+            Skia.XYWHRect(sp.x - sp.radius * 0.9, sp.y - sp.radius * 0.6, sp.radius * 1.8, sp.radius * 1.2),
+            this.setStroke(FRACTURE_PALETTE.inkDark, 2),
+          );
+        } else if (sp.kind === 'signal_relay') {
+          const hex = Array.from({ length: 6 }, (_, i) => {
+            const a = sp.angle + (Math.PI / 3) * i;
+            return { x: sp.x + Math.cos(a) * sp.radius, y: sp.y + Math.sin(a) * sp.radius };
+          });
+          const hp = Skia.Path.Polygon(hex, true);
+          canvas.drawPath(hp, this.setFill(baseFill));
+          canvas.drawPath(hp, this.setStroke(rimColor, 2));
+        } else if (sp.kind === 'warning_beacon') {
+          const tri = [
+            { x: sp.x + Math.cos(sp.angle) * sp.radius, y: sp.y + Math.sin(sp.angle) * sp.radius },
+            { x: sp.x + Math.cos(sp.angle + 2.2) * sp.radius, y: sp.y + Math.sin(sp.angle + 2.2) * sp.radius },
+            { x: sp.x + Math.cos(sp.angle - 2.2) * sp.radius, y: sp.y + Math.sin(sp.angle - 2.2) * sp.radius },
+          ];
+          const tp = Skia.Path.Polygon(tri, true);
+          canvas.drawPath(tp, this.setFill(baseFill));
+          canvas.drawPath(tp, this.setStroke(rimColor, 2.2));
+        } else {
+          const s = sp.radius * 0.82;
+          canvas.drawRect(Skia.XYWHRect(sp.x - s, sp.y - s, s * 2, s * 2), this.setFill(baseFill));
+          canvas.drawRect(Skia.XYWHRect(sp.x - s, sp.y - s, s * 2, s * 2), this.setStroke(rimColor, 2));
+          canvas.drawRect(
+            Skia.XYWHRect(sp.x - s * 0.65, sp.y - s * 0.2, s * 1.3, s * 0.4),
+            this.setFill(sp.scanned ? '#475569' : FRACTURE_PALETTE.amber),
+          );
+        }
+
+        if (!sp.scanned && sp.relicId) {
+          const by = sp.y - sp.radius - 11 - (sim.reducedMotion ? 0 : spPulse * 2.5);
+          const dm = Skia.Path.Polygon(
+            [
+              { x: sp.x, y: by - 5.5 },
+              { x: sp.x + 5, y: by },
+              { x: sp.x, y: by + 5.5 },
+              { x: sp.x - 5, y: by },
+            ],
+            true,
+          );
+          canvas.drawPath(dm, this.setFill(FRACTURE_PALETTE.cyan));
+          canvas.drawPath(dm, this.setStroke(FRACTURE_PALETTE.inkDark, 1.4));
+        }
+      }
     }
 
     // 7. Barriles reactivos cilíndricos
@@ -1373,6 +1529,9 @@ export class FractureSkiaRenderer {
         ),
       );
     }
+
+    // 21b. Clima dinámico determinista (respeta reducedMotion)
+    this.drawWeatherOverlay(canvas, sim, width, height);
 
     // 22. Indicadores de enemigos fuera de pantalla con forma por rol
     if (sim.phase === 'PLAYING') {
@@ -2865,14 +3024,18 @@ export class FractureSkiaRenderer {
     const hpRatio = clamp(p.hp / Math.max(1, p.maxHp), 0, 1);
     const bounce = this.getBlastLightBounce(sim, p.x, p.y);
     const playerSpeed = Math.hypot(p.vx, p.vy);
+    const livery = getLiveryStyle(this.equippedCosmetics.livery);
+    const useCustomLivery = this.equippedCosmetics.livery !== 'industrial';
     const hullColor =
       p.hitFlash > 0
         ? FRACTURE_PALETTE.amberHot
-        : p.chassis.id === 'siege'
-          ? FRACTURE_PALETTE.hullSiege
-          : p.chassis.id === 'harpoon'
-            ? FRACTURE_PALETTE.hullHarpoon
-            : FRACTURE_PALETTE.hullInterceptor;
+        : useCustomLivery
+          ? livery.bodyMid
+          : p.chassis.id === 'siege'
+            ? FRACTURE_PALETTE.hullSiege
+            : p.chassis.id === 'harpoon'
+              ? FRACTURE_PALETTE.hullHarpoon
+              : FRACTURE_PALETTE.hullInterceptor;
 
     // Señal diegética discreta de calidad de derrape (sin añadir ruido al HUD)
     if (sim.driftQuality === 'stable' || sim.driftQuality === 'excellent') {
@@ -3282,5 +3445,61 @@ export class FractureSkiaRenderer {
       canvas.drawCircle(bx, by, 3.8, this.setStroke(FRACTURE_UI_TOKENS.bg, 1));
     }
     canvas.drawCircle(x0 + sim.player.x * sx, y0 + sim.player.y * sy, 2.9, this.setFill(FRACTURE_PALETTE.cyanCore));
+  }
+
+  private drawWeatherOverlay(canvas: SkCanvas, sim: FractureSimulation, w: number, h: number): void {
+    const weather = sim.weather;
+    if (!weather || weather.intensity <= 0.01) return;
+    const intensity = clamp(weather.intensity, 0, 1);
+    const t = sim.reducedMotion ? 0 : sim.tickCount * 0.016;
+
+    if (weather.kind === 'sandstorm') {
+      canvas.drawRect(
+        Skia.XYWHRect(0, 0, w, h),
+        this.setRadialFill(
+          { x: w * 0.5, y: h * 0.5 },
+          Math.max(w, h) * 0.72,
+          [
+            `rgba(218, 165, 92, ${(intensity * 0.08).toFixed(3)})`,
+            `rgba(196, 128, 52, ${(intensity * 0.32).toFixed(3)})`,
+          ],
+          [0, 1],
+        ),
+      );
+      if (!sim.reducedMotion) {
+        const dustPaint = this.setStroke(`rgba(242, 206, 146, ${(intensity * 0.24).toFixed(3)})`, 1.4, 1);
+        for (let i = 0; i < 14; i++) {
+          const seed = i * 97.3;
+          const x = ((seed * 13 + t * 420) % (w + 160)) - 80;
+          const y = (seed * 29) % h;
+          canvas.drawLine(x, y, x + 48, y + 6, dustPaint);
+        }
+      }
+    } else if (weather.kind === 'crosswind') {
+      const dir = Math.cos(weather.windAngle) >= 0 ? 1 : -1;
+      const windPaint = this.setStroke(`rgba(206, 232, 245, ${(intensity * 0.3).toFixed(3)})`, 1.4, 1);
+      for (let i = 0; i < 12; i++) {
+        const base = i * 113.7;
+        const rawX = (base * 17 + t * 520 * dir) % (w + 140);
+        const x = rawX < -70 ? rawX + w + 140 : rawX;
+        const y = ((base * 41) % Math.max(40, h - 40)) + 20;
+        canvas.drawLine(x, y, x + dir * 52, y, windPaint);
+        canvas.drawLine(x + dir * 52, y, x + dir * 42, y - 4, windPaint);
+        canvas.drawLine(x + dir * 52, y, x + dir * 42, y + 4, windPaint);
+      }
+    } else if (weather.kind === 'rain') {
+      canvas.drawRect(
+        Skia.XYWHRect(0, 0, w, h),
+        this.setFill(`rgba(20, 42, 62, ${(intensity * 0.14).toFixed(3)})`, 1),
+      );
+      const rainPaint = this.setStroke(`rgba(176, 224, 248, ${(intensity * 0.4).toFixed(3)})`, 1.1, 1);
+      const count = sim.reducedMotion ? 18 : 34;
+      for (let i = 0; i < count; i++) {
+        const base = i * 73.1;
+        const x = ((base * 19 + t * 240) % (w + 80)) - 40;
+        const y = ((base * 37 + t * 660) % (h + 80)) - 40;
+        canvas.drawLine(x, y, x - 10, y + 24, rainPaint);
+      }
+    }
   }
 }

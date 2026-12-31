@@ -51,6 +51,94 @@ export interface SectorEventState {
   escortIds: number[];
 }
 
+export type CosmeticCategory = 'livery' | 'trail' | 'reticle';
+export type LiveryId = 'industrial' | 'amber_oxide' | 'voltaic_frost' | 'charcoal_night';
+export type TrailCosmeticId = 'tactical_rubber' | 'solar_ember' | 'cyan_arc' | 'acid_emerald';
+export type ReticleCosmeticId = 'standard' | 'industrial_cross' | 'cyan_diamond' | 'mortar_ring';
+export type CosmeticId = LiveryId | TrailCosmeticId | ReticleCosmeticId;
+
+export interface EquippedCosmetics {
+  livery: LiveryId;
+  trail: TrailCosmeticId;
+  reticle: ReticleCosmeticId;
+}
+
+export interface CosmeticItem {
+  id: CosmeticId;
+  category: CosmeticCategory;
+  price: number;
+  isBase: boolean;
+  swatchPrimary: string;
+  swatchSecondary: string;
+  swatchAccent: string;
+}
+
+export type WeatherKind = 'sandstorm' | 'crosswind' | 'rain';
+export type WeatherPhase = 'warning' | 'active' | 'clearing';
+
+export interface WeatherState {
+  kind: WeatherKind;
+  phase: WeatherPhase;
+  timer: number;
+  duration: number;
+  intensity: number;
+  windAngle: number;
+}
+
+export type SynergyId =
+  | 'voltaic_drift'
+  | 'overcharged_ram'
+  | 'scrap_storm'
+  | 'storm_magnet';
+
+export interface SynergyDefinition {
+  id: SynergyId;
+  modules: readonly [SectorModuleId, SectorModuleId];
+}
+
+export type StoryPropKind =
+  | 'abandoned_wreck'
+  | 'signal_relay'
+  | 'warning_beacon'
+  | 'black_box_cache';
+
+export type RelicId =
+  | 'experimental_core'
+  | 'military_log'
+  | 'industrial_blueprint'
+  | 'black_box'
+  | 'unknown_tech';
+
+export type WorldFlagId =
+  | 'convoy_disrupted'
+  | 'foundry_sabotaged'
+  | 'salt_beacon_decoded'
+  | 'dredger_cleared'
+  | 'sovereign_fallen'
+  | 'warden_opened'
+  | 'trusted_contact';
+
+export type OperationId =
+  | 'op_last_convoy'
+  | 'op_unsigned_fire'
+  | 'op_salt_echo';
+
+export interface StoryProp {
+  id: number;
+  kind: StoryPropKind;
+  x: number;
+  y: number;
+  radius: number;
+  angle: number;
+  hp: number;
+  maxHp: number;
+  scanProgress: number;
+  scanned: boolean;
+  destroyed: boolean;
+  relicId?: RelicId;
+  hitFlash: number;
+}
+
 export interface ChallengeGate {
   id: number;
   x: number;
@@ -91,6 +179,7 @@ export interface RouteChoiceOption {
   nextBossName?: string;
   routeTemplateKind?: 'risk' | 'safe';
   routeTemplateIndex?: number;
+  completesSynergyId?: SynergyId;
 }
 
 export interface BossWeakNode {
@@ -645,6 +734,9 @@ export interface FractureHudSnapshot {
     targetScore: number;
     completed: boolean;
   } | null;
+  weather?: WeatherState | null;
+  activeSynergies?: SynergyId[];
+  storyProps?: StoryProp[];
 }
 
 export interface GhostSample {
@@ -679,7 +771,7 @@ export type HitStopRequestOutcome = 'accepted' | 'rejected-by-policy' | 'system-
 
 export interface SavedReplayEntry {
   id: string;
-  version?: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+  version?: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
   createdAt: string;
   seed: string;
   chassisId: ChassisId;
@@ -715,6 +807,80 @@ export interface PilotAchievement {
 
 export type TouchControlsMode = 'auto' | 'on' | 'off';
 
+export type FactionId = 'directorate' | 'iron_nomads' | 'salvagers_union' | 'remnants';
+export type FactionStanding = 'hostile' | 'cautious' | 'neutral' | 'allied';
+export type NarrativeChapterId =
+  | 'chapter_1'
+  | 'chapter_2'
+  | 'chapter_3'
+  | 'chapter_4'
+  | 'chapter_5'
+  | 'chapter_6';
+export type NarrativeLogId =
+  | 'patio_manifest'
+  | 'patio_convoy_ping'
+  | 'patio_dredger_box'
+  | 'foundry_ignition'
+  | 'foundry_armor_order'
+  | 'foundry_sovereign_tape'
+  | 'salt_carrier_wave'
+  | 'salt_quarantine_seal'
+  | 'salt_master_archive'
+  | 'fac_directorate_memo'
+  | 'fac_nomads_chart'
+  | 'fac_salvagers_spec'
+  | 'fac_remnants_oath';
+export type NarrativeDilemmaId =
+  | 'dilemma_first_event'
+  | 'dilemma_dredger_box'
+  | 'dilemma_sovereign_ledger'
+  | 'dilemma_salt_truth';
+export type NarrativeSpeakerId =
+  | 'vela'
+  | 'sora'
+  | 'brask'
+  | 'maren'
+  | 'kael'
+  | 'custodian'
+  | 'dredger_mk3'
+  | 'slag_sovereign'
+  | 'voltaic_guardian'
+  | FactionId;
+
+export interface NarrativeTransmission {
+  id: string;
+  speaker: NarrativeSpeakerId;
+  faction?: FactionId;
+  channel: 'boss_pre' | 'boss_post' | 'biome' | 'event' | 'ending' | 'prop' | 'relic' | 'operation';
+  titleKey: string;
+  bodyKey: string;
+  durationMs: number;
+  epilogueFaction?: FactionId;
+  relicId?: RelicId;
+  propKind?: StoryPropKind;
+  operationId?: OperationId;
+  priority?: 1 | 2 | 3;
+}
+
+export interface NarrativeState {
+  unlockedChapters: NarrativeChapterId[];
+  unlockedLogs: NarrativeLogId[];
+  factionReputation: Record<FactionId, number>;
+  resolvedDilemmas: Record<string, 0 | 1>;
+  pendingDilemmaId: NarrativeDilemmaId | null;
+  lastDecisionByFaction: Partial<Record<FactionId, NarrativeDilemmaId>>;
+  transmissionsSeen: string[];
+  sectorEventsResolved: number;
+  epilogueFaction: FactionId | null;
+  activeOperationId: OperationId | null;
+  operationStepProgress: Partial<Record<OperationId, number[]>>;
+  completedOperationIds: OperationId[];
+  recoveredRelics: RelicId[];
+  claimedRelicRewards: RelicId[];
+  worldFlags: WorldFlagId[];
+  storyPropsInteracted: number;
+}
+
 export interface FractureStoredProgress {
   bestScore: number;
   bestTimeSec: number;
@@ -741,6 +907,9 @@ export interface FractureStoredProgress {
   locale?: FractureLocale;
   steerSensitivity?: number;
   touchCountersteerAssist?: boolean;
+  unlockedCosmetics?: string[];
+  equippedCosmetics?: EquippedCosmetics;
+  narrative?: NarrativeState;
 }
 
 export type FractureEventName =
@@ -767,6 +936,13 @@ export type FractureEventName =
   | 'sectorEventResolved'
   | 'challengeGatePassed'
   | 'challengeCompleted'
+  | 'weatherChanged'
+  | 'weatherEnded'
+  | 'synergyUnlocked'
+  | 'synergyTriggered'
+  | 'storyPropScanned'
+  | 'storyPropDestroyed'
+  | 'relicRecovered'
   | 'pickupCollected'
   | 'driftStart'
   | 'turboStart'
@@ -811,4 +987,10 @@ export interface FractureEventPayload {
   sectorEventOutcome?: SectorEventOutcome;
   gateIndex?: number;
   challengeMode?: 'time_trial' | 'drift_challenge' | 'slalom';
+  weatherKind?: WeatherKind;
+  weatherPhase?: WeatherPhase;
+  windAngle?: number;
+  synergyId?: SynergyId;
+  propKind?: StoryPropKind;
+  relicId?: RelicId;
 }
