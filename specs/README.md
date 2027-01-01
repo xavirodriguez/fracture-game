@@ -29,6 +29,7 @@
 
 - **Producto y portabilidad**
   - [`product/game-design.md`](product/game-design.md) — Concepto, bucle de juego, pilares, armas, jefes y reglas de diseño.
+  - [`../docs/NARRATIVE_BIBLES.md`](../docs/NARRATIVE_BIBLES.md) — Canon de The Last Signal: premisa, cronología, reglas de la compuerta y la Cuenca, seis capítulos, decisiones y desenlaces. Es una propuesta narrativa para prototipo, no una declaración de implementación.
   - [`product/driving-fun-evolution.md`](product/driving-fun-evolution.md) — Diez líneas para evolucionar la diversión de conducción, prioridades, criterios de aceptación y roadmap incremental.
   - [`product/fun-and-gameplay-evolution.md`](product/fun-and-gameplay-evolution.md) — Hoja priorizada de evolución de diversión: conducción, feedback, interacciones emergentes, encuentros tácticos y builds; separa fundamentos existentes de propuestas pendientes.
   - [`EXPO_ANDROID_PORT.md`](EXPO_ANDROID_PORT.md) — Guía práctica de portado a React Native + Expo Android sobre `src/fracture/headless.ts`.
