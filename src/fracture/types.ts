@@ -100,7 +100,33 @@ export type StoryPropKind =
   | 'abandoned_wreck'
   | 'signal_relay'
   | 'warning_beacon'
-  | 'black_box_cache';
+  | 'black_box_cache'
+  | 'valve_pump';
+
+export type TransponderFragmentId =
+  | 'frag_static_echo'
+  | 'frag_squad_callsign'
+  | 'frag_foundry_stamp'
+  | 'frag_full_warning';
+
+export type DischargePhase = 'idle' | 'warning' | 'surge' | 'interrupted';
+
+export interface CoreDischargeState {
+  phase: DischargePhase;
+  timer: number;
+  maxTimer: number;
+  cycleCount: number;
+  intensity: number;
+}
+
+export interface ReplayFactionTerritory {
+  standings: Record<FactionId, FactionStanding>;
+  valveRemovedAtStart: boolean;
+  delayedRouteAtStart: boolean;
+  activeOperationId: OperationId | null;
+  evacuationBonus: number;
+  transponderFragmentsAtStart: TransponderFragmentId[];
+}
 
 export type RelicId =
   | 'experimental_core'
@@ -116,12 +142,19 @@ export type WorldFlagId =
   | 'dredger_cleared'
   | 'sovereign_fallen'
   | 'warden_opened'
+  | 'line_sealed'
   | 'trusted_contact';
 
 export type OperationId =
   | 'op_last_convoy'
   | 'op_unsigned_fire'
-  | 'op_salt_echo';
+  | 'op_salt_echo'
+  | 'op_dir_lockdown'
+  | 'op_nom_convoy_corridor'
+  | 'op_sal_bypass_rig'
+  | 'op_rem_signal_ledger';
+
+export type OperationCategory = 'story_core' | 'faction_exclusive';
 
 export interface StoryProp {
   id: number;
@@ -136,6 +169,9 @@ export interface StoryProp {
   scanned: boolean;
   destroyed: boolean;
   relicId?: RelicId;
+  fragmentId?: TransponderFragmentId;
+  holdProgress?: number;
+  valveStatus?: ValveStatus;
   hitFlash: number;
 }
 
@@ -503,6 +539,7 @@ export interface FractureInput {
   fire: boolean;
   aimWorldX: number;
   aimWorldY: number;
+  interact?: boolean;
 }
 
 export interface FractureObstacle {
@@ -737,6 +774,29 @@ export interface FractureHudSnapshot {
   weather?: WeatherState | null;
   activeSynergies?: SynergyId[];
   storyProps?: StoryProp[];
+  transponder?: {
+    fragments: number;
+    totalFragments: number;
+    signalStrength: number;
+    delayed: boolean;
+    lastFragmentId: TransponderFragmentId | null;
+  };
+  discharge?: CoreDischargeState | null;
+  valveInteract?: {
+    propId: number;
+    status: ValveStatus;
+    holdProgress: number;
+    inRange: boolean;
+  } | null;
+  evacuationInSector?: {
+    delivered: number;
+    alliedEscort: boolean;
+    hostilesBoosted: boolean;
+  } | null;
+  valveStatus?: ValveStatus;
+  delayedRoute?: boolean;
+  campaignFinalePending?: boolean;
+  factionTerritory?: ReplayFactionTerritory | null;
 }
 
 export interface GhostSample {
@@ -771,13 +831,14 @@ export type HitStopRequestOutcome = 'accepted' | 'rejected-by-policy' | 'system-
 
 export interface SavedReplayEntry {
   id: string;
-  version?: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
+  version?: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11;
   createdAt: string;
   seed: string;
   chassisId: ChassisId;
   weaponId: WeaponId;
   expeditionMode?: ExpeditionMode;
   activeMutators: string[];
+  territory?: ReplayFactionTerritory;
   score: number;
   sector: number;
   durationSec: number;
@@ -835,12 +896,47 @@ export type NarrativeDilemmaId =
   | 'dilemma_dredger_box'
   | 'dilemma_sovereign_ledger'
   | 'dilemma_salt_truth';
+export type ValveStatus = 'pending' | 'intact' | 'dismantled';
+export type IlanMemoryLevel = 'full' | 'faded';
+export type FinalGateChoice = 'open' | 'seal';
+export type CampaignFinaleStage =
+  | 'CAMPAIGN_RUNNING'
+  | 'K9_DEFEATED'
+  | 'FINAL_CONVERSATION'
+  | 'CONFESS_OR_REMAIN_SILENT'
+  | 'OPEN_OR_SEAL'
+  | 'ENDING_SCENE'
+  | 'EPILOGUE'
+  | 'CAMPAIGN_COMPLETED';
+export type EndingKey = 'open_confess' | 'open_silent' | 'seal_confess' | 'seal_silent';
+export type EvacuationLevel = 'minimal' | 'partial' | 'broad';
+export type EpisodeBeat = 'intrigue' | 'discovery' | 'revelation' | 'anticipation';
+export type OpenQuestionId =
+  | 'q_who_is_calling'
+  | 'q_valve_price'
+  | 'q_foundry_supplies'
+  | 'q_who_closed_gate'
+  | 'q_full_signal'
+  | 'q_after_the_turn';
+
+export interface NarrativeEpisodeState {
+  episodeNumber: number;
+  intrigueShown: boolean;
+  discoveryUnlocked: boolean;
+  revelationUnlocked: boolean;
+  anticipationPending: boolean;
+  openQuestionId: OpenQuestionId;
+  lastOutcome: 'victory' | 'defeat' | null;
+}
+
 export type NarrativeSpeakerId =
   | 'vela'
   | 'sora'
   | 'brask'
   | 'maren'
   | 'kael'
+  | 'ilan'
+  | 'k9'
   | 'custodian'
   | 'dredger_mk3'
   | 'slag_sovereign'
@@ -851,7 +947,17 @@ export interface NarrativeTransmission {
   id: string;
   speaker: NarrativeSpeakerId;
   faction?: FactionId;
-  channel: 'boss_pre' | 'boss_post' | 'biome' | 'event' | 'ending' | 'prop' | 'relic' | 'operation';
+  channel:
+    | 'boss_pre'
+    | 'boss_post'
+    | 'biome'
+    | 'event'
+    | 'ending'
+    | 'prop'
+    | 'relic'
+    | 'operation'
+    | 'episode'
+    | 'canon_scene';
   titleKey: string;
   bodyKey: string;
   durationMs: number;
@@ -871,6 +977,7 @@ export interface NarrativeState {
   lastDecisionByFaction: Partial<Record<FactionId, NarrativeDilemmaId>>;
   transmissionsSeen: string[];
   sectorEventsResolved: number;
+  /** @deprecated Legacy field tolerated on save migration; does not drive canon endings. */
   epilogueFaction: FactionId | null;
   activeOperationId: OperationId | null;
   operationStepProgress: Partial<Record<OperationId, number[]>>;
@@ -879,6 +986,33 @@ export interface NarrativeState {
   claimedRelicRewards: RelicId[];
   worldFlags: WorldFlagId[];
   storyPropsInteracted: number;
+  episode: NarrativeEpisodeState;
+  valveStatus: ValveStatus;
+  valveFactionId: FactionId;
+  detourTaken: boolean;
+  ilanMemoryLevel: IlanMemoryLevel;
+  confessedToIlan: boolean | null;
+  finalGateChoice: FinalGateChoice | null;
+  chapter2Resolved: boolean;
+  chapter4Seen: boolean;
+  chapter5Seen: boolean;
+  commonEpilogueSeen: boolean;
+  lastRunAnticipationReady: boolean;
+  transponderFragments: TransponderFragmentId[];
+  evacuationProgress: number;
+  truthRevealedToSora: boolean;
+  dischargeInterruptsSeen: number;
+  finaleStage: CampaignFinaleStage;
+}
+
+export interface LastSignalState {
+  transponderFragments: number;
+  secondaryValveRemoved: boolean;
+  tookDelayedRoute: boolean;
+  evacuationProgress: number;
+  truthRevealedToSora: boolean;
+  truthConfessedToIlan: boolean;
+  finalDecision: 'opened' | 'sealed' | null;
 }
 
 export interface FractureStoredProgress {
@@ -943,6 +1077,12 @@ export type FractureEventName =
   | 'storyPropScanned'
   | 'storyPropDestroyed'
   | 'relicRecovered'
+  | 'fragmentRecovered'
+  | 'valveHoldProgress'
+  | 'valveDismantled'
+  | 'valveHoldCancelled'
+  | 'evacuationConvoyResolved'
+  | 'dischargeCyclePhase'
   | 'pickupCollected'
   | 'driftStart'
   | 'turboStart'
@@ -993,4 +1133,9 @@ export interface FractureEventPayload {
   synergyId?: SynergyId;
   propKind?: StoryPropKind;
   relicId?: RelicId;
+  fragmentId?: TransponderFragmentId;
+  valveHoldProgress?: number;
+  dischargePhase?: DischargePhase;
+  evacuationDelta?: number;
+  territoryFaction?: FactionId;
 }

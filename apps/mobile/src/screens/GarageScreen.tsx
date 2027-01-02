@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -15,13 +15,18 @@ import {
   NARRATIVE_LOG_CATALOG,
   OPERATION_CATALOG,
   RELIC_CATALOG,
+  REPLAY_FORMAT_VERSION,
   SUPPORTED_LOCALES,
   WEAPON_LIST,
   WORLD_FLAG_IDS,
+  computeEvacuationLevel,
   computeScoreMultiplier,
   getCosmeticsByCategory,
   getDilemmaById,
+  getEndingKey,
   getEquippedCosmetics,
+  isFactionOperationUnlocked,
+  getFactionConsequenceSummary,
   getFactionStanding,
   getFractureMutators,
   getLocalizedChassis,
@@ -31,6 +36,7 @@ import {
   type ChassisId,
   type CosmeticCategory,
   type ExpeditionMode,
+  type FinalGateChoice,
   type FractureLocale,
   type FractureStoredProgress,
   type OperationId,
@@ -67,6 +73,10 @@ interface GarageScreenProps {
   onResolveDilemma: (dilemmaId: string, optionIndex: 0 | 1) => void;
   onSelectOperation?: (opId: OperationId | null) => void;
   onClaimRelic?: (relicId: RelicId) => void;
+  onResolveValveChoice?: (choice: 'dismantle' | 'detour') => void;
+  onMarkSceneSeen?: (scene: 'chapter_4' | 'chapter_5' | 'common_epilogue') => void;
+  onResolveConfession?: (confessed: boolean) => void;
+  onResolveFinalGate?: (choice: FinalGateChoice) => void;
   isOperationLocked?: boolean;
 }
 
@@ -96,6 +106,10 @@ export function GarageScreen({
   onResolveDilemma,
   onSelectOperation,
   onClaimRelic,
+  onResolveValveChoice,
+  onMarkSceneSeen,
+  onResolveConfession,
+  onResolveFinalGate,
   isOperationLocked = false,
 }: GarageScreenProps) {
   const { locale, intlLocale, messages, fmt } = useMobileI18n();
@@ -103,8 +117,17 @@ export function GarageScreen({
   const [selectedMode, setSelectedMode] = useState<ExpeditionMode>('campaign');
   const [cosmeticTab, setCosmeticTab] = useState<CosmeticCategory>('livery');
   const [archiveTab, setArchiveTab] = useState<
-    'chapters' | 'operations' | 'factions' | 'logs' | 'relics' | 'consequences' | 'dilemma'
-  >('chapters');
+    'story' | 'chapters' | 'operations' | 'factions' | 'logs' | 'relics' | 'consequences' | 'dilemma'
+  >('story');
+  const [holdingValve, setHoldingValve] = useState(false);
+  const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
+    };
+  }, []);
+
   const unlockedCosmetics = sanitizeUnlockedCosmetics(progress.unlockedCosmetics);
   const equippedCosmetics = getEquippedCosmetics(progress);
   const cosmeticItems = getCosmeticsByCategory(cosmeticTab);
@@ -452,7 +475,7 @@ export function GarageScreen({
 
       {/* Replays */}
       <View style={styles.sectionBlock}>
-        <Text style={styles.sectionTitle}>{messages.common.replay} FR10</Text>
+        <Text style={styles.sectionTitle}>{messages.common.replay} FR11</Text>
         <View style={styles.inputRow}>
           <TextInput
             value={importText}
@@ -483,7 +506,7 @@ export function GarageScreen({
         ) : (
           <View style={styles.replayList}>
             {savedReplays.map((entry) => {
-              const isLegacy = (entry.version ?? 1) < 10;
+              const isLegacy = (entry.version ?? 1) < REPLAY_FORMAT_VERSION;
               return (
                 <View key={entry.id} style={styles.replayRow}>
                   <View style={{ flex: 1 }}>
@@ -492,7 +515,7 @@ export function GarageScreen({
                     </Text>
                     <Text style={styles.cardStats}>
                       {entry.chassisId} / {entry.weaponId} ·{' '}
-                      {isLegacy ? fmt(messages.garage.legacyTag, { version: entry.version ?? 1 }) : 'v10'}
+                      {isLegacy ? fmt(messages.garage.legacyTag, { version: entry.version ?? 1 }) : 'v11'}
                     </Text>
                   </View>
                   {!isLegacy ? (
@@ -501,7 +524,7 @@ export function GarageScreen({
                         <Text style={styles.smallBtnText}>{messages.garage.view}</Text>
                       </Pressable>
                       <Pressable onPress={() => onCopyReplayCode(entry)} style={styles.smallBtn}>
-                        <Text style={styles.smallBtnText}>FR10</Text>
+                        <Text style={styles.smallBtnText}>FR11</Text>
                       </Pressable>
                     </>
                   ) : null}
@@ -515,11 +538,19 @@ export function GarageScreen({
         )}
       </View>
 
-      {/* Arquivo narrativo (misterio central, 6 capítulos, 4 faccións, rexistros e dilema) */}
+      {/* Arquivo narrativo (misterio central, escenas canónicas, episodio, 6 capítulos, 4 faccións, rexistros e dilema) */}
       {(() => {
         const nm = messages.narrative;
+        const sc = nm.scenes;
         const narr = getNarrativeState(progress);
         const pendingDef = getDilemmaById(narr.pendingDilemmaId);
+        const evacuationLevel = computeEvacuationLevel(narr);
+        const endingKey = getEndingKey(narr.finalGateChoice, narr.confessedToIlan);
+        const openQuestion = nm.episode.openQuestions[narr.episode.openQuestionId];
+        const hasCh2 = narr.unlockedChapters.includes('chapter_2');
+        const hasCh4 = narr.unlockedChapters.includes('chapter_4');
+        const hasCh5 = narr.unlockedChapters.includes('chapter_5');
+        const hasCh6 = narr.unlockedChapters.includes('chapter_6');
         return (
           <View style={styles.sectionBlock}>
             <View style={styles.sectionHeader}>
@@ -540,8 +571,13 @@ export function GarageScreen({
               {nm.protagonistName} · {nm.protagonistRole}
             </Text>
             <Text style={styles.cardStats}>{nm.mysteryQuestion}</Text>
+            <Text style={styles.cardStats}>
+              {fmt(nm.episode.heading, { num: narr.episode.episodeNumber })} · {openQuestion.title} ·{' '}
+              {nm.evacuation.heading}: {nm.evacuation.levels[evacuationLevel]} ·{' '}
+              {nm.evacuation.valveStates[narr.valveStatus]}
+            </Text>
             <View style={[styles.langRow, { flexWrap: 'wrap' }]}>
-              {(['chapters', 'operations', 'factions', 'logs', 'relics', 'consequences', 'dilemma'] as const).map((t) => {
+              {(['story', 'chapters', 'operations', 'factions', 'logs', 'relics', 'consequences', 'dilemma'] as const).map((t) => {
                 const active = archiveTab === t;
                 const label =
                   t === 'dilemma' && pendingDef ? `${nm.tabs[t]} (1)` : nm.tabs[t];
@@ -559,7 +595,163 @@ export function GarageScreen({
               })}
             </View>
 
-            {archiveTab === 'chapters' ? (
+            {archiveTab === 'story' ? (
+              <View style={styles.replayList}>
+                <View style={styles.replayRow}>
+                  <View style={{ flex: 1, gap: 4 }}>
+                    <Text style={styles.replayTitle}>{sc.ch1.title}</Text>
+                    <Text style={styles.cardStats}>{sc.ch1.fragmentLine}</Text>
+                    <Text style={styles.cardStats}>{sc.ch1.velaLie}</Text>
+                  </View>
+                </View>
+
+                <View style={styles.replayRow}>
+                  <View style={{ flex: 1, gap: 6 }}>
+                    <Text style={styles.replayTitle}>{sc.ch2.title}</Text>
+                    {!hasCh2 && !narr.chapter2Resolved ? (
+                      <Text style={styles.cardStats}>{sc.lockedHint}</Text>
+                    ) : narr.chapter2Resolved ? (
+                      <Text style={styles.cardStats}>
+                        {narr.valveStatus === 'dismantled'
+                          ? sc.ch2.resolvedDismantled
+                          : sc.ch2.resolvedDetour}
+                      </Text>
+                    ) : (
+                      <>
+                        <Text style={styles.cardStats}>{sc.ch2.marenOffer}</Text>
+                        <Pressable
+                          disabled={!onResolveValveChoice}
+                          onPressIn={() => {
+                            if (!onResolveValveChoice) return;
+                            setHoldingValve(true);
+                            if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
+                            holdTimerRef.current = setTimeout(() => {
+                              setHoldingValve(false);
+                              onResolveValveChoice('dismantle');
+                            }, 1200);
+                          }}
+                          onPressOut={() => {
+                            setHoldingValve(false);
+                            if (holdTimerRef.current) {
+                              clearTimeout(holdTimerRef.current);
+                              holdTimerRef.current = null;
+                            }
+                          }}
+                          style={[styles.outlineBtn, { minHeight: 44, justifyContent: 'center' }]}
+                        >
+                          <Text style={styles.outlineBtnText}>
+                            {holdingValve ? sc.ch2.holdingLabel : sc.ch2.holdToDismantle}
+                          </Text>
+                        </Pressable>
+                        <Pressable
+                          disabled={!onResolveValveChoice}
+                          onPress={() => onResolveValveChoice?.('detour')}
+                          style={[styles.smallBtn, { minHeight: 44, justifyContent: 'center' }]}
+                        >
+                          <Text style={styles.smallBtnText}>{sc.ch2.detourBtn}</Text>
+                        </Pressable>
+                      </>
+                    )}
+                  </View>
+                </View>
+
+                {hasCh4 ? (
+                  <View style={styles.replayRow}>
+                    <View style={{ flex: 1, gap: 4 }}>
+                      <Text style={styles.replayTitle}>{sc.ch4.title}</Text>
+                      <Text style={styles.cardStats}>{sc.ch4.logLine}</Text>
+                      <Text style={styles.cardStats}>{sc.ch4.soraLieFound}</Text>
+                      <Text style={styles.cardStats}>
+                        {narr.valveStatus === 'dismantled'
+                          ? sc.ch4.soraIfDismantled
+                          : sc.ch4.soraIfIntact}
+                      </Text>
+                      {!narr.chapter4Seen && onMarkSceneSeen ? (
+                        <Pressable
+                          onPress={() => onMarkSceneSeen('chapter_4')}
+                          style={styles.smallBtn}
+                        >
+                          <Text style={styles.smallBtnText}>{sc.markRead}</Text>
+                        </Pressable>
+                      ) : null}
+                    </View>
+                  </View>
+                ) : null}
+
+                {hasCh5 ? (
+                  <View style={styles.replayRow}>
+                    <View style={{ flex: 1, gap: 4 }}>
+                      <Text style={styles.replayTitle}>{sc.ch5.title}</Text>
+                      <Text style={styles.cardStats}>{sc.ch5.fullMessage}</Text>
+                      <Text style={styles.cardStats}>{sc.ch5.ilanReason}</Text>
+                      <Text style={styles.cardStats}>
+                        {narr.detourTaken || narr.ilanMemoryLevel === 'faded'
+                          ? sc.ch5.memoryFaded
+                          : sc.ch5.memoryFull}
+                      </Text>
+                      <Text style={styles.cardStats}>{sc.ch5.techCompleteNote}</Text>
+                    </View>
+                  </View>
+                ) : null}
+
+                {hasCh6 ? (
+                  <View style={styles.replayRow}>
+                    <View style={{ flex: 1, gap: 6 }}>
+                      <Text style={styles.replayTitle}>{sc.ch6.title}</Text>
+                      <Text style={styles.cardStats}>{sc.ch6.ruleOpenVsSeal}</Text>
+                      <Text style={styles.cardStats}>
+                        {nm.k9Terminal.heading} · {nm.k9Terminal.hoursValue} · {nm.k9Terminal.priorClosureValue}
+                      </Text>
+                      {!endingKey ? (
+                        narr.confessedToIlan === null ? (
+                          <>
+                            <Text style={styles.cardStats}>{sc.ch6.zeroPenaltyNote}</Text>
+                            <Pressable
+                              onPress={() => onResolveConfession?.(true)}
+                              style={[styles.smallBtn, { minHeight: 44, justifyContent: 'center' }]}
+                            >
+                              <Text style={styles.smallBtnText}>{sc.ch6.confessBtn}</Text>
+                            </Pressable>
+                            <Pressable
+                              onPress={() => onResolveConfession?.(false)}
+                              style={[styles.smallBtn, { minHeight: 44, justifyContent: 'center' }]}
+                            >
+                              <Text style={styles.smallBtnText}>{sc.ch6.silentBtn}</Text>
+                            </Pressable>
+                          </>
+                        ) : (
+                          <>
+                            <Pressable
+                              onPress={() => onResolveFinalGate?.('open')}
+                              style={[styles.launchBtn, { minHeight: 44, justifyContent: 'center' }]}
+                            >
+                              <Text style={styles.launchText}>{sc.ch6.openGateBtn}</Text>
+                            </Pressable>
+                            <Pressable
+                              onPress={() => onResolveFinalGate?.('seal')}
+                              style={[styles.outlineBtn, { minHeight: 44, justifyContent: 'center' }]}
+                            >
+                              <Text style={styles.outlineBtnText}>{sc.ch6.sealLineBtn}</Text>
+                            </Pressable>
+                          </>
+                        )
+                      ) : (
+                        <>
+                          <Text style={styles.replayTitle}>{nm.endings[endingKey].title}</Text>
+                          <Text style={styles.cardStats}>{nm.endings[endingKey].line}</Text>
+                          <Text style={styles.cardStats}>{nm.commonEpilogue.setting}</Text>
+                          <Text style={styles.cardStats}>
+                            {narr.confessedToIlan
+                              ? nm.commonEpilogue.confessedLine
+                              : nm.commonEpilogue.silentLine}
+                          </Text>
+                        </>
+                      )}
+                    </View>
+                  </View>
+                ) : null}
+              </View>
+            ) : archiveTab === 'chapters' ? (
               <View style={styles.replayList}>
                 {CHAPTER_IDS.map((chId) => {
                   const unlocked = narr.unlockedChapters.includes(chId);
@@ -579,50 +771,66 @@ export function GarageScreen({
                   );
                 })}
               </View>
-            ) : archiveTab === 'operations' ? (
-              <View style={styles.replayList}>
-                {OPERATION_CATALOG.map((op) => {
-                  const copy = nm.operations[op.id];
-                  const isCompleted = narr.completedOperationIds.includes(op.id);
-                  const isActive = narr.activeOperationId === op.id;
-                  const stepCounts = narr.operationStepProgress[op.id] ?? op.steps.map(() => 0);
-                  return (
-                    <View key={op.id} style={styles.replayRow}>
-                      <View style={{ flex: 1, gap: 3 }}>
-                        <Text style={styles.replayTitle}>{copy.title}</Text>
-                        <Text style={styles.cardStats}>{copy.summary}</Text>
-                        <Text style={styles.cardStats}>
-                          {op.steps
-                            .map((s, idx) => `${copy.steps[idx]} (${stepCounts[idx] ?? 0}/${s.target})`)
-                            .join(' · ')}
-                        </Text>
-                      </View>
-                      {isCompleted ? (
-                        <Text style={styles.cardStats}>{nm.opLabels.completed}</Text>
-                      ) : (
-                        <Pressable
-                          disabled={isOperationLocked || !onSelectOperation}
-                          onPress={() => onSelectOperation?.(isActive ? null : op.id)}
-                          style={styles.smallBtn}
-                        >
-                          <Text style={styles.smallBtnText}>
-                            {isOperationLocked
-                              ? nm.opLabels.lockedPlaying
-                              : isActive
-                                ? nm.opLabels.deselect
-                                : nm.opLabels.select}
-                          </Text>
-                        </Pressable>
-                      )}
+            ) : archiveTab === 'operations' ? (() => {
+              const baseOps = OPERATION_CATALOG.filter((o) => o.category === 'story_core');
+              const factionOps = OPERATION_CATALOG.filter((o) => o.category === 'faction_exclusive');
+              const renderOpRow = (op: (typeof OPERATION_CATALOG)[number]) => {
+                const copy = nm.operations[op.id];
+                const isCompleted = narr.completedOperationIds.includes(op.id);
+                const isActive = narr.activeOperationId === op.id;
+                const isUnlocked = isFactionOperationUnlocked(op.id, narr);
+                const stepCounts = narr.operationStepProgress[op.id] ?? op.steps.map(() => 0);
+                return (
+                  <View key={op.id} style={styles.replayRow}>
+                    <View style={{ flex: 1, gap: 3 }}>
+                      <Text style={styles.replayTitle}>
+                        {copy.title}
+                        {op.faction ? ` · ${nm.factions[op.faction].name}` : ''}
+                      </Text>
+                      <Text style={styles.cardStats}>{copy.summary}</Text>
+                      <Text style={styles.cardStats}>
+                        {op.steps
+                          .map((s, idx) => `${copy.steps[idx]} (${stepCounts[idx] ?? 0}/${s.target})`)
+                          .join(' · ')}
+                      </Text>
                     </View>
-                  );
-                })}
-              </View>
-            ) : archiveTab === 'factions' ? (
+                    {isCompleted ? (
+                      <Text style={styles.cardStats}>{nm.opLabels.completed}</Text>
+                    ) : !isUnlocked ? (
+                      <Text style={styles.cardStats}>{nm.chapterLocked}</Text>
+                    ) : (
+                      <Pressable
+                        disabled={isOperationLocked || !onSelectOperation}
+                        onPress={() => onSelectOperation?.(isActive ? null : op.id)}
+                        style={styles.smallBtn}
+                      >
+                        <Text style={styles.smallBtnText}>
+                          {isOperationLocked
+                            ? nm.opLabels.lockedPlaying
+                            : isActive
+                              ? nm.opLabels.deselect
+                              : nm.opLabels.select}
+                        </Text>
+                      </Pressable>
+                    )}
+                  </View>
+                );
+              };
+              return (
+                <View style={styles.replayList}>
+                  {baseOps.map(renderOpRow)}
+                  <Text style={[styles.cardStats, { color: MOBILE_COLORS.accent, marginTop: 6 }]}>
+                    {nm.factionOpsHeading}
+                  </Text>
+                  {factionOps.map(renderOpRow)}
+                </View>
+              );
+            })() : archiveTab === 'factions' ? (
               <View style={styles.replayList}>
                 {FACTION_IDS.map((fId) => {
                   const rep = narr.factionReputation[fId];
                   const standing = getFactionStanding(rep);
+                  const consequences = getFactionConsequenceSummary(fId, narr);
                   const copy = nm.factions[fId];
                   return (
                     <View key={fId} style={styles.replayRow}>
@@ -631,7 +839,8 @@ export function GarageScreen({
                           {copy.name} · {nm.standings[standing]} ({rep > 0 ? `+${rep}` : rep})
                         </Text>
                         <Text style={styles.cardStats}>
-                          {copy.philosophy} · {copy.tension}
+                          {copy.philosophy} · {nm.evacuation.routeSupport[consequences.routeSupport]} ·{' '}
+                          {nm.evacuation.convoyStates[consequences.convoyPresence]}
                         </Text>
                       </View>
                     </View>

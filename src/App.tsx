@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { CampaignFinaleOverlay } from './components/CampaignFinaleOverlay';
 import { ContractsView } from './components/ContractsView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { GarageView } from './components/GarageView';
@@ -35,6 +36,7 @@ import {
 import { reduceProgressForEvent } from './fracture/progressReducer';
 import {
   FractureReplaySession,
+  REPLAY_FORMAT_VERSION,
   buildSeedShareUrl,
   createReplayPlayer,
   deleteSavedReplay,
@@ -49,10 +51,21 @@ import { generateRandomSeed, sanitizeSeed } from './fracture/seed';
 import { FractureSimulation } from './fracture/simulation';
 import { FractureWebGL2Lighting } from './fracture/webglLighting';
 import {
+  advanceToConfessionChoice,
+  advanceToEpilogue,
+  beginFinalConversation,
+  buildReplayFactionTerritory,
   claimRelicReward,
+  completeCampaignFinaleState,
+  computeEvacuationLevel,
   getNarrativeState,
+  markCanonSceneSeen,
+  markIntrigueShown,
+  resolveConfessionChoice,
+  resolveFinalGateChoice,
   resolveNarrativeDilemma,
   resolveTransmissionForEvent,
+  resolveValveChoice,
   selectNarrativeOperation,
 } from './fracture/narrative';
 import { loadProgress, saveProgress } from './fracture/storage';
@@ -60,6 +73,7 @@ import type {
   AppView,
   ChassisId,
   ExpeditionMode,
+  FinalGateChoice,
   FractureHudSnapshot,
   FractureInput,
   FractureStoredProgress,
@@ -134,6 +148,7 @@ export default function App() {
   steerErgonomicsRef.current.countersteerAssist = Boolean(progress.touchCountersteerAssist);
 
   if (!simRef.current) {
+    const initialNarrative = getNarrativeState(progress);
     simRef.current = new FractureSimulation({
       seed: seedInput,
       chassisId: progress.selectedChassis,
@@ -144,6 +159,8 @@ export default function App() {
       bestScore: progress.bestScore,
       bestWave: progress.bestWave,
       muted: progress.muted,
+      factionTerritory: buildReplayFactionTerritory(initialNarrative),
+      transponderFragments: initialNarrative.transponderFragments,
     });
   }
   if (!rendererRef.current) {
@@ -160,6 +177,7 @@ export default function App() {
 
   const inputRef = useRef<FractureInput>(createEmptyInput());
   const keysRef = useRef<Set<string>>(new Set());
+  const interactHeldRef = useRef<boolean>(false);
   const pointerScreenRef = useRef<{ x: number; y: number; down: boolean }>({ x: 640, y: 360, down: false });
   const touchInputRef = useRef<TouchControlState>(createEmptyTouchState());
 
@@ -308,8 +326,122 @@ export default function App() {
     [runtime],
   );
 
+  const handleResolveValveChoice = useCallback(
+    (choice: 'dismantle' | 'detour') => {
+      const m = getMessages(localeRef.current).narrative;
+      setProgress((prev) => {
+        const res = resolveValveChoice(prev, choice);
+        if (!res.ok) return prev;
+        const saved = saveProgress(res.progress, runtime.storage);
+        if (!saved.ok) {
+          setShareFeedback({ ok: false, text: m.dilemmaSaveFailed });
+          return prev;
+        }
+        progressRef.current = res.progress;
+        return res.progress;
+      });
+    },
+    [runtime],
+  );
+
+  const handleMarkSceneSeen = useCallback(
+    (scene: 'chapter_4' | 'chapter_5' | 'common_epilogue') => {
+      setProgress((prev) => {
+        const next = markCanonSceneSeen(prev, scene);
+        if (next === prev) return prev;
+        const saved = saveProgress(next, runtime.storage);
+        if (!saved.ok) return prev;
+        progressRef.current = next;
+        return next;
+      });
+    },
+    [runtime],
+  );
+
+  const handleResolveConfession = useCallback(
+    (confessed: boolean) => {
+      setProgress((prev) => {
+        const res = resolveConfessionChoice(prev, confessed);
+        if (!res.ok) return prev;
+        const saved = saveProgress(res.progress, runtime.storage);
+        if (!saved.ok) return prev;
+        progressRef.current = res.progress;
+        return res.progress;
+      });
+    },
+    [runtime],
+  );
+
+  const handleResolveFinalGate = useCallback(
+    (choice: FinalGateChoice) => {
+      setProgress((prev) => {
+        const res = resolveFinalGateChoice(prev, choice);
+        if (!res.ok) return prev;
+        const saved = saveProgress(res.progress, runtime.storage);
+        if (!saved.ok) return prev;
+        progressRef.current = res.progress;
+        return res.progress;
+      });
+    },
+    [runtime],
+  );
+
+  const handlePlayEndingAudio = useCallback((kind: 'open' | 'seal' | 'epilogue') => {
+    void audioRef.current?.unlock().then(() => {
+      audioRef.current?.playEndingSequence(kind);
+    });
+  }, []);
+
+  const handleBeginFinalConversation = useCallback(() => {
+    setProgress((prev) => {
+      const res = beginFinalConversation(prev);
+      if (!res.ok) return prev;
+      const saved = saveProgress(res.progress, runtime.storage);
+      if (!saved.ok) return prev;
+      progressRef.current = res.progress;
+      return res.progress;
+    });
+  }, [runtime]);
+
+  const handleAdvanceToConfession = useCallback(() => {
+    setProgress((prev) => {
+      const res = advanceToConfessionChoice(prev);
+      if (!res.ok) return prev;
+      const saved = saveProgress(res.progress, runtime.storage);
+      if (!saved.ok) return prev;
+      progressRef.current = res.progress;
+      return res.progress;
+    });
+  }, [runtime]);
+
+  const handleAdvanceToEpilogue = useCallback(() => {
+    setProgress((prev) => {
+      const res = advanceToEpilogue(prev);
+      if (!res.ok) return prev;
+      const saved = saveProgress(res.progress, runtime.storage);
+      if (!saved.ok) return prev;
+      progressRef.current = res.progress;
+      return res.progress;
+    });
+  }, [runtime]);
+
+  const handleCompleteFinale = useCallback(() => {
+    const res = completeCampaignFinaleState(progressRef.current);
+    if (!res.ok) return;
+    const saved = saveProgress(res.progress, runtime.storage);
+    if (!saved.ok) return;
+    progressRef.current = res.progress;
+    setProgress(res.progress);
+    const sim = simRef.current!;
+    if (sim.completeCampaignFinale()) {
+      setCanSaveReplay(sim.expeditionMode !== 'tutorial' && sim.simulationTick > 10);
+      setHud(sim.getHudSnapshot());
+    }
+  }, [runtime]);
+
   const clearInputs = useCallback(() => {
     keysRef.current.clear();
+    interactHeldRef.current = false;
     pointerScreenRef.current.down = false;
     resetTouchState(touchInputRef.current);
     inputRef.current.throttle = 0;
@@ -317,6 +449,7 @@ export default function App() {
     inputRef.current.drift = false;
     inputRef.current.turbo = false;
     inputRef.current.fire = false;
+    inputRef.current.interact = false;
   }, []);
 
   const copyTextWithFallback = useCallback(
@@ -354,12 +487,13 @@ export default function App() {
       const nextBiomes = p.biomesVisited.includes('patio_ocre')
         ? p.biomesVisited
         : [...p.biomesVisited, 'patio_ocre' as const];
-      return {
+      const next = {
         ...p,
         lastSeed: cleanSeed,
         newWeaponsUsed: nextWeapons,
         biomesVisited: nextBiomes,
       };
+      return mode === 'tutorial' ? next : markIntrigueShown(next);
     });
 
     replayPlayerRef.current = null;
@@ -375,6 +509,7 @@ export default function App() {
 
     void audio.unlock();
     clearInputs();
+    const runNarrative = getNarrativeState(progress);
     const runOpts = {
       seed: cleanSeed,
       chassisId: progress.selectedChassis,
@@ -385,6 +520,9 @@ export default function App() {
       bestScore: progress.bestScore,
       bestWave: progress.bestWave,
       muted: progress.muted,
+      factionTerritory:
+        mode === 'tutorial' ? undefined : buildReplayFactionTerritory(runNarrative),
+      transponderFragments: mode === 'tutorial' ? [] : runNarrative.transponderFragments,
     };
     sim.resetRun(runOpts);
     sim.ghostActive = Boolean(matchingGhost);
@@ -449,7 +587,7 @@ export default function App() {
       clearInputs();
       sim.setPhase('PAUSED');
       setHud(sim.getHudSnapshot());
-    } else if (sim.phase === 'PAUSED') {
+    } else if (sim.phase === 'PAUSED' && !sim.campaignFinalePending) {
       void audioRef.current?.unlock();
       sim.setPhase('PLAYING');
       setHud(sim.getHudSnapshot());
@@ -564,15 +702,16 @@ export default function App() {
   }, [runtime, syncProgress]);
 
   const handleExportLastReplayCode = useCallback(() => {
-    const target = lastSavedReplayRef.current ?? savedReplays.find((r) => r.version === 9);
-    if (!target || target.version !== 9) return;
+    const target =
+      lastSavedReplayRef.current ?? savedReplays.find((r) => r.version === REPLAY_FORMAT_VERSION);
+    if (!target || target.version !== REPLAY_FORMAT_VERSION) return;
     const code = encodeReplayCode(target);
     copyTextWithFallback(code, getMessages(localeRef.current).replay.codeLabel);
   }, [copyTextWithFallback, savedReplays]);
 
   const handleExportReplayCode = useCallback((id: string) => {
     const target = savedReplays.find((r) => r.id === id);
-    if (!target || target.version !== 9) return;
+    if (!target || target.version !== REPLAY_FORMAT_VERSION) return;
     const code = encodeReplayCode(target);
     copyTextWithFallback(code, getMessages(localeRef.current).replay.codeLabel);
   }, [copyTextWithFallback, savedReplays]);
@@ -621,7 +760,7 @@ export default function App() {
 
   const handlePlayReplay = useCallback((id: string) => {
     const entry = savedReplays.find((r) => r.id === id);
-    if (!entry || (entry.version ?? 1) < 10) return;
+    if (!entry || (entry.version ?? 1) < REPLAY_FORMAT_VERSION) return;
     const sim = simRef.current!;
     clearInputs();
     activeGhostRef.current = null;
@@ -734,6 +873,11 @@ export default function App() {
   const handleTurboChange = useCallback((active: boolean) => {
     if (active) void audioRef.current?.unlock();
     touchInputRef.current.turbo = active;
+  }, []);
+
+  const handleInteractHoldChange = useCallback((active: boolean) => {
+    if (active) void audioRef.current?.unlock();
+    interactHeldRef.current = active;
   }, []);
 
   // Sincronización en vivo del modo de movimiento reducido (NFR-003)
@@ -931,6 +1075,8 @@ export default function App() {
         isDrifting: sim.player.isDrifting,
         slipAngle: sim.player.slipAngle,
       });
+      inputRef.current.interact =
+        keys.has('KeyE') || keys.has('KeyF') || interactHeldRef.current;
 
       return inputRef.current;
     };
@@ -1084,6 +1230,11 @@ export default function App() {
             activeTransmission={activeTransmission}
             onDismissTransmission={dismissTransmission}
             reducedMotion={progress.reducedMotion}
+            episodeNumber={getNarrativeState(progress).episode.episodeNumber}
+            openQuestionId={getNarrativeState(progress).episode.openQuestionId}
+            evacuationLevel={computeEvacuationLevel(getNarrativeState(progress))}
+            valveStatus={getNarrativeState(progress).valveStatus}
+            onInteractHoldChange={handleInteractHoldChange}
           />
         )}
 
@@ -1120,6 +1271,11 @@ export default function App() {
             onResolveDilemma={handleResolveDilemma}
             onSelectOperation={handleSelectOperation}
             onClaimRelic={handleClaimRelic}
+            onResolveValveChoice={handleResolveValveChoice}
+            onMarkSceneSeen={handleMarkSceneSeen}
+            onResolveConfession={handleResolveConfession}
+            onResolveFinalGate={handleResolveFinalGate}
+            onPlayEndingAudio={handlePlayEndingAudio}
             isOperationLocked={hud.phase === 'PLAYING'}
           />
         )}
@@ -1129,6 +1285,19 @@ export default function App() {
         )}
 
         {activeView === 'guide' && <GuideView />}
+
+        <CampaignFinaleOverlay
+          narrative={getNarrativeState(progress)}
+          locale={activeLocale}
+          reducedMotion={progress.reducedMotion}
+          onBeginFinalConversation={handleBeginFinalConversation}
+          onAdvanceToConfession={handleAdvanceToConfession}
+          onResolveConfession={handleResolveConfession}
+          onResolveFinalGate={handleResolveFinalGate}
+          onAdvanceToEpilogue={handleAdvanceToEpilogue}
+          onCompleteFinale={handleCompleteFinale}
+          onPlayEndingAudio={handlePlayEndingAudio}
+        />
         </div>
       </ErrorBoundary>
     </I18nProvider>

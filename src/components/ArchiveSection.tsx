@@ -2,25 +2,33 @@ import { useState } from 'react';
 import { Check, Lock, Radio, ShieldAlert, ShieldCheck, Scale } from 'lucide-react';
 import {
   CHAPTER_IDS,
+  EPISODE_BEATS,
   FACTION_IDS,
   NARRATIVE_LOG_CATALOG,
   OPERATION_CATALOG,
   RELIC_CATALOG,
   WORLD_FLAG_IDS,
+  computeEvacuationLevel,
   getDilemmaById,
+  getEndingKey,
+  getFactionConsequenceSummary,
   getFactionStanding,
   getNarrativeState,
+  isFactionOperationUnlocked,
 } from '../fracture/narrative';
 import type {
   FactionStanding,
+  FinalGateChoice,
   FractureStoredProgress,
   OperationId,
   RelicId,
 } from '../fracture/types';
 import { useI18n } from '../i18n/I18nContext';
+import { CanonScenesPanel } from './CanonScenesPanel';
 import { FractureButton } from './ui/FractureUI';
 
 type ArchiveTab =
+  | 'story'
   | 'chapters'
   | 'operations'
   | 'factions'
@@ -34,7 +42,13 @@ interface ArchiveSectionProps {
   onResolveDilemma: (dilemmaId: string, optionIndex: 0 | 1) => void;
   onSelectOperation?: (opId: OperationId | null) => void;
   onClaimRelic?: (relicId: RelicId) => void;
+  onResolveValveChoice?: (choice: 'dismantle' | 'detour') => void;
+  onMarkSceneSeen?: (scene: 'chapter_4' | 'chapter_5' | 'common_epilogue') => void;
+  onResolveConfession?: (confessed: boolean) => void;
+  onResolveFinalGate?: (choice: FinalGateChoice) => void;
+  onPlayEndingAudio?: (kind: 'open' | 'seal' | 'epilogue') => void;
   isOperationLocked?: boolean;
+  defaultTab?: ArchiveTab;
 }
 
 function standingClass(standing: FactionStanding): string {
@@ -62,15 +76,34 @@ export function ArchiveSection({
   onResolveDilemma,
   onSelectOperation,
   onClaimRelic,
+  onResolveValveChoice,
+  onMarkSceneSeen,
+  onResolveConfession,
+  onResolveFinalGate,
+  onPlayEndingAudio,
   isOperationLocked = false,
+  defaultTab,
 }: ArchiveSectionProps) {
   const { messages, fmt } = useI18n();
   const nm = messages.narrative;
   const narrative = getNarrativeState(progress);
   const pendingDef = getDilemmaById(narrative.pendingDilemmaId);
-  const [tab, setTab] = useState<ArchiveTab>(pendingDef ? 'dilemma' : 'chapters');
+  const pendingCanonDecision =
+    (narrative.unlockedChapters.includes('chapter_2') && !narrative.chapter2Resolved) ||
+    (narrative.unlockedChapters.includes('chapter_6') && narrative.finalGateChoice === null);
+  const initialTab: ArchiveTab =
+    defaultTab ?? (pendingCanonDecision ? 'story' : pendingDef ? 'dilemma' : 'story');
+  const [tab, setTab] = useState<ArchiveTab>(initialTab);
+
+  const evacuationLevel = computeEvacuationLevel(narrative);
+  const endingKey = getEndingKey(narrative.finalGateChoice, narrative.confessedToIlan);
+  const openQuestion = nm.episode.openQuestions[narrative.episode.openQuestionId];
 
   const tabs: Array<{ id: ArchiveTab; label: string }> = [
+    {
+      id: 'story',
+      label: pendingCanonDecision ? `${nm.tabs.story} (!)` : nm.tabs.story,
+    },
     { id: 'chapters', label: nm.tabs.chapters },
     { id: 'operations', label: nm.tabs.operations },
     { id: 'factions', label: nm.tabs.factions },
@@ -147,20 +180,69 @@ export function ArchiveSection({
             {nm.protagonistMotivation}
           </p>
         </div>
-        <div className="md:col-span-7 md:border-l md:border-[#2E323C] md:pl-5 space-y-1">
+        <div className="md:col-span-7 md:border-l md:border-[#2E323C] md:pl-5 space-y-2">
           <div className="text-xs font-mono-tabular text-[#E8C15D]">{nm.mysteryLabel}</div>
           <p className="text-sm text-[#F4F3EF] leading-relaxed">{nm.mysteryQuestion}</p>
-          {narrative.epilogueFaction && (
-            <div className="pt-1.5 text-xs text-[#3DDC97]">
-              <span className="font-mono-tabular font-bold">
-                {fmt(nm.epilogueHeading, {
-                  faction: nm.factions[narrative.epilogueFaction].name,
-                })}
-              </span>
-              <span aria-hidden="true" className="mx-1.5 text-[#9296A1]">·</span>
-              <span className="text-[#F4F3EF]/90">{nm.ending[narrative.epilogueFaction]}</span>
-            </div>
-          )}
+
+          {/* Living Episode 4-beat & Open Question status */}
+          <div className="pt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-mono-tabular">
+            <span className="text-[#4DD0E1]">
+              {fmt(nm.episode.heading, { num: narrative.episode.episodeNumber })}
+            </span>
+            <span aria-hidden="true" className="text-[#9296A1]">·</span>
+            {EPISODE_BEATS.map((beat, idx) => {
+              const done =
+                beat === 'intrigue'
+                  ? narrative.episode.intrigueShown
+                  : beat === 'discovery'
+                    ? narrative.episode.discoveryUnlocked
+                    : beat === 'revelation'
+                      ? narrative.episode.revelationUnlocked
+                      : narrative.episode.anticipationPending || narrative.lastRunAnticipationReady;
+              return (
+                <span key={beat} className="inline-flex items-center gap-1.5">
+                  <span className={done ? 'text-[#3DDC97]' : 'text-[#9296A1]'}>
+                    {nm.episode.beats[beat]}
+                  </span>
+                  {idx < EPISODE_BEATS.length - 1 && (
+                    <span aria-hidden="true" className="text-[#2E323C]">/</span>
+                  )}
+                </span>
+              );
+            })}
+          </div>
+          <div className="text-xs text-[#9296A1]">
+            <span>{nm.episode.openQuestionLabel}: </span>
+            <span className="text-[#F4F3EF]">{openQuestion.title}</span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-mono-tabular text-[#9296A1]">
+            <span>
+              {nm.evacuation.heading}:{' '}
+              <strong className="text-[#F4F3EF]">{nm.evacuation.levels[evacuationLevel]}</strong>
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>
+              {nm.evacuation.valveLabel}:{' '}
+              <strong
+                className={
+                  narrative.valveStatus === 'dismantled'
+                    ? 'text-[#FF633D]'
+                    : narrative.valveStatus === 'intact'
+                      ? 'text-[#3DDC97]'
+                      : 'text-[#F4F3EF]'
+                }
+              >
+                {nm.evacuation.valveStates[narrative.valveStatus]}
+              </strong>
+            </span>
+            {endingKey && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="text-[#3DDC97]">{nm.endings[endingKey].title}</span>
+              </>
+            )}
+          </div>
         </div>
       </div>
 
@@ -192,6 +274,18 @@ export function ArchiveSection({
       </div>
 
       {/* Tab content */}
+      {tab === 'story' && (
+        <CanonScenesPanel
+          narrative={narrative}
+          reducedMotion={progress.reducedMotion}
+          onResolveValveChoice={onResolveValveChoice}
+          onMarkSceneSeen={onMarkSceneSeen}
+          onResolveConfession={onResolveConfession}
+          onResolveFinalGate={onResolveFinalGate}
+          onPlayEndingAudio={onPlayEndingAudio}
+        />
+      )}
+
       {tab === 'chapters' && (
         <div className="divide-y divide-[#2E323C] border-t border-b border-[#2E323C]">
           {CHAPTER_IDS.map((chId) => {
@@ -230,101 +324,129 @@ export function ArchiveSection({
         </div>
       )}
 
-      {tab === 'operations' && (
-        <div className="divide-y divide-[#2E323C] border-t border-b border-[#2E323C]">
-          {OPERATION_CATALOG.map((op) => {
-            const copy = nm.operations[op.id];
-            const isCompleted = narrative.completedOperationIds.includes(op.id);
-            const isActive = narrative.activeOperationId === op.id;
-            const stepCounts = narrative.operationStepProgress[op.id] ?? op.steps.map(() => 0);
-            const contactCopy =
-              op.contact === 'sora' ||
-              op.contact === 'brask' ||
-              op.contact === 'maren' ||
-              op.contact === 'kael' ||
-              op.contact === 'custodian'
-                ? nm.cast[op.contact]
-                : null;
-            return (
-              <div key={op.id} className="py-4 space-y-3">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="space-y-1 max-w-2xl">
-                    <div className="flex flex-wrap items-center gap-2 text-xs font-mono-tabular">
-                      <span className="font-display text-lg font-bold text-[#F4F3EF]">
-                        {copy.title}
-                      </span>
-                      <span aria-hidden="true" className="text-[#9296A1]">·</span>
-                      <span className="text-[#9296A1]">{messages.biomes[op.biomeId].name}</span>
-                      {contactCopy && (
-                        <>
-                          <span aria-hidden="true" className="text-[#9296A1]">·</span>
-                          <span className="text-[#E8C15D]">{contactCopy.name}</span>
-                        </>
-                      )}
-                    </div>
-                    <p className="text-xs text-[#9296A1] leading-relaxed">{copy.summary}</p>
-                    <div className="text-[11px] font-mono-tabular text-[#3DDC97]">
-                      {fmt(nm.opLabels.reward, { scrap: op.rewardScrap })}
-                      <span aria-hidden="true" className="mx-1.5 text-[#9296A1]">·</span>
-                      <span className="text-[#9296A1]">{nm.relics[op.rewardRelic].name}</span>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    {isCompleted ? (
-                      <span className="inline-flex items-center gap-1 text-xs font-mono-tabular text-[#3DDC97] whitespace-nowrap shrink-0">
-                        <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                        {nm.opLabels.completed}
-                      </span>
-                    ) : (
-                      <FractureButton
-                        variant={isActive ? 'secondary' : 'primary'}
-                        size="sm"
-                        disabled={isOperationLocked || !onSelectOperation}
-                        onClick={() => onSelectOperation?.(isActive ? null : op.id)}
-                      >
-                        {isOperationLocked
-                          ? nm.opLabels.lockedPlaying
-                          : isActive
-                            ? nm.opLabels.deselect
-                            : nm.opLabels.select}
-                      </FractureButton>
+      {tab === 'operations' && (() => {
+        const baseOps = OPERATION_CATALOG.filter((o) => o.category === 'story_core');
+        const factionOps = OPERATION_CATALOG.filter((o) => o.category === 'faction_exclusive');
+        const renderOp = (op: (typeof OPERATION_CATALOG)[number]) => {
+          const copy = nm.operations[op.id];
+          const isCompleted = narrative.completedOperationIds.includes(op.id);
+          const isActive = narrative.activeOperationId === op.id;
+          const isUnlocked = isFactionOperationUnlocked(op.id, narrative);
+          const stepCounts = narrative.operationStepProgress[op.id] ?? op.steps.map(() => 0);
+          const contactCopy =
+            op.contact === 'sora' ||
+            op.contact === 'brask' ||
+            op.contact === 'maren' ||
+            op.contact === 'kael' ||
+            op.contact === 'custodian'
+              ? nm.cast[op.contact]
+              : null;
+          return (
+            <div key={op.id} className="py-4 space-y-3">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="space-y-1 max-w-2xl">
+                  <div className="flex flex-wrap items-center gap-2 text-xs font-mono-tabular">
+                    <span className="font-display text-lg font-bold text-[#F4F3EF]">
+                      {copy.title}
+                    </span>
+                    <span aria-hidden="true" className="text-[#9296A1]">·</span>
+                    <span className="text-[#9296A1]">{messages.biomes[op.biomeId].name}</span>
+                    {contactCopy && (
+                      <>
+                        <span aria-hidden="true" className="text-[#9296A1]">·</span>
+                        <span className="text-[#E8C15D]">{contactCopy.name}</span>
+                      </>
+                    )}
+                    {op.faction && (
+                      <>
+                        <span aria-hidden="true" className="text-[#9296A1]">·</span>
+                        <span className="text-[#4DD0E1]">{nm.factions[op.faction].name}</span>
+                      </>
                     )}
                   </div>
+                  <p className="text-xs text-[#9296A1] leading-relaxed">{copy.summary}</p>
+                  <div className="text-[11px] font-mono-tabular text-[#3DDC97]">
+                    {fmt(nm.opLabels.reward, { scrap: op.rewardScrap })}
+                    <span aria-hidden="true" className="mx-1.5 text-[#9296A1]">·</span>
+                    <span className="text-[#9296A1]">{nm.relics[op.rewardRelic].name}</span>
+                  </div>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  {op.steps.map((step, idx) => {
-                    const count = stepCounts[idx] ?? 0;
-                    const done = count >= step.target;
-                    return (
-                      <div
-                        key={step.id}
-                        className="border border-[#2E323C] bg-[#16181E]/55 px-3 py-2 flex items-center justify-between gap-2 text-xs"
-                      >
-                        <span className={done ? 'text-[#3DDC97]' : 'text-[#F4F3EF]/90'}>
-                          {copy.steps[idx]}
-                        </span>
-                        <span
-                          className={`font-mono-tabular whitespace-nowrap shrink-0 ${
-                            done ? 'text-[#3DDC97]' : 'text-[#9296A1]'
-                          }`}
-                        >
-                          {count}/{step.target}
-                        </span>
-                      </div>
-                    );
-                  })}
+                <div className="flex items-center gap-2 shrink-0">
+                  {isCompleted ? (
+                    <span className="inline-flex items-center gap-1 text-xs font-mono-tabular text-[#3DDC97] whitespace-nowrap shrink-0">
+                      <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                      {nm.opLabels.completed}
+                    </span>
+                  ) : !isUnlocked ? (
+                    <span className="inline-flex items-center gap-1 text-xs font-mono-tabular text-[#9296A1] whitespace-nowrap shrink-0">
+                      <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                      {nm.chapterLocked}
+                    </span>
+                  ) : (
+                    <FractureButton
+                      variant={isActive ? 'secondary' : 'primary'}
+                      size="sm"
+                      disabled={isOperationLocked || !onSelectOperation}
+                      onClick={() => onSelectOperation?.(isActive ? null : op.id)}
+                    >
+                      {isOperationLocked
+                        ? nm.opLabels.lockedPlaying
+                        : isActive
+                          ? nm.opLabels.deselect
+                          : nm.opLabels.select}
+                    </FractureButton>
+                  )}
                 </div>
               </div>
-            );
-          })}
-        </div>
-      )}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                {op.steps.map((step, idx) => {
+                  const count = stepCounts[idx] ?? 0;
+                  const done = count >= step.target;
+                  return (
+                    <div
+                      key={step.id}
+                      className="border border-[#2E323C] bg-[#16181E]/55 px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                    >
+                      <span className={done ? 'text-[#3DDC97]' : 'text-[#F4F3EF]/90'}>
+                        {copy.steps[idx]}
+                      </span>
+                      <span
+                        className={`font-mono-tabular whitespace-nowrap shrink-0 ${
+                          done ? 'text-[#3DDC97]' : 'text-[#9296A1]'
+                        }`}
+                      >
+                        {count}/{step.target}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        };
+        return (
+          <div className="space-y-6">
+            <div className="divide-y divide-[#2E323C] border-t border-b border-[#2E323C]">
+              {baseOps.map(renderOp)}
+            </div>
+            <div className="space-y-2">
+              <div className="text-xs font-mono-tabular text-[#4DD0E1] tracking-wide uppercase">
+                {nm.factionOpsHeading}
+              </div>
+              <div className="divide-y divide-[#2E323C] border-t border-b border-[#2E323C]">
+                {factionOps.map(renderOp)}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {tab === 'factions' && (
         <div className="grid grid-cols-1 md:grid-cols-2 border-t border-[#2E323C]">
           {FACTION_IDS.map((fId) => {
             const rep = narrative.factionReputation[fId];
             const standing = getFactionStanding(rep);
+            const consequences = getFactionConsequenceSummary(fId, narrative);
             const copy = nm.factions[fId];
             const lastDilemmaId = narrative.lastDecisionByFaction[fId];
             return (
@@ -354,7 +476,30 @@ export function ArchiveSection({
                     <span className="text-[#9296A1]">{nm.tensionLabel}: </span>
                     <span className="text-[#E8C15D]">{copy.tension}</span>
                   </div>
-                  <div className="pt-1 text-[11px] font-mono-tabular text-[#9296A1]">
+                  <div className="pt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono-tabular text-[#9296A1]">
+                    <span>
+                      {nm.evacuation.routeSupportLabel}:{' '}
+                      <strong className="text-[#F4F3EF]">
+                        {nm.evacuation.routeSupport[consequences.routeSupport]}
+                      </strong>
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      {nm.evacuation.convoyLabel}:{' '}
+                      <strong
+                        className={
+                          consequences.convoyPresence === 'allied'
+                            ? 'text-[#3DDC97]'
+                            : consequences.convoyPresence === 'hostile'
+                              ? 'text-[#FF4D6D]'
+                              : 'text-[#F4F3EF]'
+                        }
+                      >
+                        {nm.evacuation.convoyStates[consequences.convoyPresence]}
+                      </strong>
+                    </span>
+                  </div>
+                  <div className="text-[11px] font-mono-tabular text-[#9296A1]">
                     {nm.lastDecisionLabel}:{' '}
                     {lastDilemmaId ? nm.dilemmas[lastDilemmaId].title : nm.noDecisionYet}
                   </div>

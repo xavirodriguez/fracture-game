@@ -24,20 +24,22 @@ import type {
   ExpeditionMode,
   FractureInput,
   GhostSample,
+  ReplayFactionTerritory,
   ReplayVerificationResult,
   SaveReplayOutcome,
   SavedReplayEntry,
   StorageWriteError,
+  TransponderFragmentId,
   WeaponId,
 } from './types';
 
 export const REPLAY_STORAGE_KEY = 'fracture_arcadekernel_replays_v1';
-export const REPLAY_FORMAT_VERSION = 10 as const;
+export const REPLAY_FORMAT_VERSION = 11 as const;
 const MAX_SAVED_REPLAYS = 5;
 const GHOST_SAMPLE_INTERVAL = 3;
 const REPLAY_DT = 1 / 60;
 const MAX_REPLAY_CODE_LENGTH = 120_000;
-const REPLAY_CODE_PREFIX = 'FR10';
+const REPLAY_CODE_PREFIX = 'FR11';
 
 let defaultReplayStorage: SyncKeyValueStorage | null = null;
 function getDefaultReplayStorage(): SyncKeyValueStorage {
@@ -55,10 +57,69 @@ const BTN_LEFT = 1 << 3;
 const BTN_DRIFT = 1 << 4;
 const BTN_TURBO = 1 << 5;
 const BTN_FIRE = 1 << 6;
+const BTN_INTERACT = 1 << 7;
 
 const SEED_SCHEMA = z.string().min(1).max(12).regex(/^[A-Z0-9-]+$/);
 const CHASSIS_SCHEMA = z.enum(['interceptor', 'siege', 'harpoon']);
 const WEAPON_SCHEMA = z.enum(['cannon', 'rail', 'mortar', 'scatter', 'tesla']);
+const FACTION_STANDING_SCHEMA = z.enum(['hostile', 'cautious', 'neutral', 'allied']);
+const TRANSPONDER_FRAGMENT_SCHEMA = z.enum([
+  'frag_static_echo',
+  'frag_squad_callsign',
+  'frag_foundry_stamp',
+  'frag_full_warning',
+]);
+const TERRITORY_SCHEMA = z
+  .object({
+    standings: z.object({
+      directorate: FACTION_STANDING_SCHEMA,
+      iron_nomads: FACTION_STANDING_SCHEMA,
+      salvagers_union: FACTION_STANDING_SCHEMA,
+      remnants: FACTION_STANDING_SCHEMA,
+    }),
+    valveRemovedAtStart: z.boolean(),
+    delayedRouteAtStart: z.boolean(),
+    activeOperationId: z
+      .enum([
+        'op_last_convoy',
+        'op_unsigned_fire',
+        'op_salt_echo',
+        'op_dir_lockdown',
+        'op_nom_convoy_corridor',
+        'op_sal_bypass_rig',
+        'op_rem_signal_ledger',
+      ])
+      .nullable(),
+    evacuationBonus: z.number().int().min(0).max(20),
+    transponderFragmentsAtStart: z.array(TRANSPONDER_FRAGMENT_SCHEMA).max(4).default([]),
+  })
+  .optional();
+
+function canonicalizeTerritory(
+  territory: ReplayFactionTerritory,
+  fallbackFragments?: readonly TransponderFragmentId[],
+): ReplayFactionTerritory {
+  const fragments = Array.from(
+    new Set(
+      territory.transponderFragmentsAtStart?.length
+        ? territory.transponderFragmentsAtStart
+        : fallbackFragments ?? [],
+    ),
+  ).sort() as TransponderFragmentId[];
+  return {
+    standings: {
+      directorate: territory.standings.directorate,
+      iron_nomads: territory.standings.iron_nomads,
+      salvagers_union: territory.standings.salvagers_union,
+      remnants: territory.standings.remnants,
+    },
+    valveRemovedAtStart: Boolean(territory.valveRemovedAtStart),
+    delayedRouteAtStart: Boolean(territory.delayedRouteAtStart),
+    activeOperationId: territory.activeOperationId ?? null,
+    evacuationBonus: Math.max(0, Math.min(20, Math.floor(territory.evacuationBonus || 0))),
+    transponderFragmentsAtStart: fragments,
+  };
+}
 const EXPEDITION_MODE_SCHEMA = z
   .enum(['campaign', 'endless', 'time_trial', 'drift_challenge', 'slalom'])
   .default('campaign');
@@ -69,7 +130,7 @@ const MAX_REPLAY_INPUT_FRAMES = 36_000;
 
 const COMPACT_INPUT_FRAME_SCHEMA = z.object({
   t: z.number().int().min(0).max(200_000),
-  b: z.number().int().min(0).max(127),
+  b: z.number().int().min(0).max(255),
   a: z.tuple([z.number().int().min(-2000).max(6000), z.number().int().min(-2000).max(6000)]).optional(),
 });
 
@@ -86,7 +147,7 @@ const GHOST_SAMPLE_SCHEMA = z.object({
 });
 
 /**
- * F-09 / F-13: Contrato compartido para el payload portable FR5 (v5) y registros locales v5.
+ * F-09 / F-13: Contrato compartido para el payload portable FR11 (v11) y registros locales v11.
  * Semántica explícita de `totalTicks`: número exacto de frames de input grabados (`inputs.length`).
  */
 const REPLAY_CORE_FIELDS = {
@@ -95,6 +156,7 @@ const REPLAY_CORE_FIELDS = {
   weaponId: WEAPON_SCHEMA,
   expeditionMode: EXPEDITION_MODE_SCHEMA,
   activeMutators: MUTATORS_SCHEMA,
+  territory: TERRITORY_SCHEMA,
   score: z.number().int().min(0).max(100_000_000),
   sector: z.number().int().min(1).max(999),
   durationSec: z.number().finite().min(0).max(36_000),
@@ -154,7 +216,20 @@ const SAVED_REPLAY_ENTRY_SCHEMA_V5 = z
  */
 const LEGACY_REPLAY_ENTRY_SCHEMA = z.object({
   id: z.string().min(1).max(160),
-  version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6), z.literal(7), z.literal(8), z.literal(9)]).optional(),
+  version: z
+    .union([
+      z.literal(1),
+      z.literal(2),
+      z.literal(3),
+      z.literal(4),
+      z.literal(5),
+      z.literal(6),
+      z.literal(7),
+      z.literal(8),
+      z.literal(9),
+      z.literal(10),
+    ])
+    .optional(),
   createdAt: z.string().min(1).max(64).default('1970-01-01T00:00:00.000Z'),
   seed: z.string().min(1).max(32),
   chassisId: CHASSIS_SCHEMA.default('interceptor'),
@@ -222,6 +297,7 @@ export function encodeCompactInput(tick: number, input: FractureInput): CompactI
   if (input.drift) b |= BTN_DRIFT;
   if (input.turbo) b |= BTN_TURBO;
   if (input.fire) b |= BTN_FIRE;
+  if (input.interact) b |= BTN_INTERACT;
   return {
     t: tick,
     b,
@@ -243,6 +319,7 @@ export function decodeCompactInput(frame: CompactInputFrame): FractureInput {
     fire: Boolean(b & BTN_FIRE),
     aimWorldX: aimX,
     aimWorldY: aimY,
+    ...(b & BTN_INTERACT ? { interact: true } : {}),
   };
 }
 
@@ -252,6 +329,8 @@ export interface BootstrapSnapshotMetadata {
   weaponId: WeaponId;
   expeditionMode?: ExpeditionMode;
   activeMutators: string[];
+  territory?: ReplayFactionTerritory;
+  transponderFragmentsAtStart?: TransponderFragmentId[];
   routeChoicesByTick: Record<string, number>;
 }
 
@@ -283,10 +362,17 @@ export class FractureReplayAdapter implements Simulation {
 
   constructor(sim: FractureSimulation, meta: BootstrapSnapshotMetadata) {
     this.sim = sim;
+    const fragments = Array.from(
+      new Set(
+        meta.transponderFragmentsAtStart ?? meta.territory?.transponderFragmentsAtStart ?? [],
+      ),
+    ).sort() as TransponderFragmentId[];
     this.meta = {
       ...meta,
       expeditionMode: normalizeReplayMode(meta.expeditionMode),
       activeMutators: [...meta.activeMutators],
+      ...(meta.territory ? { territory: canonicalizeTerritory(meta.territory, fragments) } : {}),
+      transponderFragmentsAtStart: fragments,
       routeChoicesByTick: { ...meta.routeChoicesByTick },
     };
   }
@@ -336,6 +422,8 @@ export class FractureReplayAdapter implements Simulation {
             weaponId: this.meta.weaponId,
             expeditionMode: this.meta.expeditionMode ?? 'campaign',
             activeMutators: [...this.meta.activeMutators],
+            ...(this.meta.territory ? { territory: this.meta.territory } : {}),
+            transponderFragmentsAtStart: this.meta.transponderFragmentsAtStart ?? [],
             routeChoicesByTick: { ...this.meta.routeChoicesByTick },
           },
         },
@@ -347,6 +435,8 @@ export class FractureReplayAdapter implements Simulation {
             weaponId: this.meta.weaponId,
             expeditionMode: this.meta.expeditionMode ?? 'campaign',
             activeMutators: [...this.meta.activeMutators],
+            ...(this.meta.territory ? { territory: this.meta.territory } : {}),
+            transponderFragmentsAtStart: this.meta.transponderFragmentsAtStart ?? [],
             routeChoicesByTick: { ...this.meta.routeChoicesByTick },
           },
         },
@@ -372,12 +462,19 @@ export class FractureReplayAdapter implements Simulation {
     const raw = componentData?.fractureBootstrapConfig?.[0] ?? componentData?.fractureMeta?.[0];
 
     if (raw?.seed && raw.chassisId && raw.weaponId) {
+      const fragments = Array.from(
+        new Set(
+          raw.transponderFragmentsAtStart ?? raw.territory?.transponderFragmentsAtStart ?? [],
+        ),
+      ).sort() as TransponderFragmentId[];
       this.meta = {
         seed: raw.seed,
         chassisId: raw.chassisId,
         weaponId: raw.weaponId,
         expeditionMode: normalizeReplayMode(raw.expeditionMode),
         activeMutators: Array.isArray(raw.activeMutators) ? [...raw.activeMutators] : [],
+        ...(raw.territory ? { territory: canonicalizeTerritory(raw.territory, fragments) } : {}),
+        transponderFragmentsAtStart: fragments,
         routeChoicesByTick: raw.routeChoicesByTick ? { ...raw.routeChoicesByTick } : {},
       };
     }
@@ -388,6 +485,11 @@ export class FractureReplayAdapter implements Simulation {
       weaponId: this.meta.weaponId,
       expeditionMode: this.meta.expeditionMode ?? 'campaign',
       activeMutators: this.meta.activeMutators,
+      factionTerritory: this.meta.territory,
+      transponderFragments:
+        this.meta.transponderFragmentsAtStart ??
+        this.meta.territory?.transponderFragmentsAtStart ??
+        [],
       reducedMotion: this.sim.reducedMotion,
       muted: this.sim.muted,
     });
@@ -409,12 +511,23 @@ export class FractureReplaySession {
 
   public start(sim: FractureSimulation, options: FractureSimulationOptions): void {
     const seedInt = hashSeedToUint32(options.seed);
+    const fragments = Array.from(
+      new Set(
+        options.transponderFragments ??
+          options.factionTerritory?.transponderFragmentsAtStart ??
+          sim.recoveredFragments,
+      ),
+    ).sort() as TransponderFragmentId[];
     this.meta = {
       seed: options.seed,
       chassisId: options.chassisId,
       weaponId: options.weaponId,
       expeditionMode: normalizeReplayMode(options.expeditionMode),
       activeMutators: [...(options.activeMutators ?? [])],
+      ...(options.factionTerritory
+        ? { territory: canonicalizeTerritory(options.factionTerritory, fragments) }
+        : {}),
+      transponderFragmentsAtStart: fragments,
       routeChoicesByTick: {},
     };
     this.routeChoicesByTick = {};
@@ -495,6 +608,11 @@ export class FractureReplaySession {
       weaponId: fullMeta.weaponId,
       expeditionMode: resolvedMode,
       activeMutators: fullMeta.activeMutators,
+      factionTerritory: fullMeta.territory,
+      transponderFragments:
+        fullMeta.transponderFragmentsAtStart ??
+        fullMeta.territory?.transponderFragmentsAtStart ??
+        [],
       reducedMotion: false,
       muted: true,
     });
@@ -512,6 +630,7 @@ export class FractureReplaySession {
       weaponId: fullMeta.weaponId,
       expeditionMode: resolvedMode,
       activeMutators: [...fullMeta.activeMutators],
+      ...(fullMeta.territory ? { territory: fullMeta.territory } : {}),
       score: sim.score,
       sector: sim.sector,
       durationSec: Number(sim.elapsedSec.toFixed(1)),
@@ -547,6 +666,7 @@ export function encodeReplayCode(entry: SavedReplayEntry): string {
     weaponId: entry.weaponId,
     expeditionMode: normalizeReplayMode(entry.expeditionMode),
     activeMutators: sanitizeMutatorIds(entry.activeMutators).slice(0, 4),
+    ...(entry.territory ? { territory: canonicalizeTerritory(entry.territory) } : {}),
     score: Math.max(0, Math.round(entry.score)),
     sector: Math.max(1, Math.round(entry.sector)),
     durationSec: Number(Math.max(0, entry.durationSec).toFixed(1)),
@@ -555,7 +675,7 @@ export function encodeReplayCode(entry: SavedReplayEntry): string {
     routeChoicesByTick: entry.routeChoicesByTick ?? {},
     inputs: entry.inputs.map((inp) => ({
       t: Math.round(inp.t),
-      b: Math.round(inp.b) & 127,
+      b: Math.round(inp.b) & 255,
       ...(inp.a ? { a: [Math.round(inp.a[0]), Math.round(inp.a[1])] as [number, number] } : {}),
     })),
   };
@@ -566,12 +686,12 @@ export function encodeReplayCode(entry: SavedReplayEntry): string {
 }
 
 /**
- * F-14: Modelo de confianza de importación de códigos FR5.
+ * F-14: Modelo de confianza de importación de códigos FR11.
  *
  * Qué garantiza este pipeline:
  *  - Integridad accidental mediante checksum FNV-1a de 32 bits.
  *  - Compatibilidad estructural y de invariantes (`totalTicks === inputs.length`, ticks crecientes).
- *  - Consistencia determinista frente a `FractureSimulation` mediante re-simulación y hash canónico v5.
+ *  - Consistencia determinista frente a `FractureSimulation` mediante re-simulación y hash canónico v11.
  *
  * Qué NO garantiza:
  *  - Autenticidad del autor (el checksum NO es una firma criptográfica).
@@ -594,29 +714,32 @@ export function importReplayCode(raw: string): ImportReplayResult {
     trimmed.startsWith('FR6-') ||
     trimmed.startsWith('FR7-') ||
     trimmed.startsWith('FR8-') ||
-    trimmed.startsWith('FR9-')
+    trimmed.startsWith('FR9-') ||
+    trimmed.startsWith('FR10-')
   ) {
-    const legacyTag = trimmed.startsWith('FR9-')
-      ? 'v9'
-      : trimmed.startsWith('FR8-')
-        ? 'v8'
-        : trimmed.startsWith('FR7-')
-          ? 'v7'
-          : trimmed.startsWith('FR6-')
-            ? 'v6'
-            : trimmed.startsWith('FR5-')
-              ? 'v5'
-              : trimmed.startsWith('FR4-')
-                ? 'v4'
-                : trimmed.startsWith('FR3-')
-                  ? 'v3'
-                  : 'v2';
+    const legacyTag = trimmed.startsWith('FR10-')
+      ? 'v10'
+      : trimmed.startsWith('FR9-')
+        ? 'v9'
+        : trimmed.startsWith('FR8-')
+          ? 'v8'
+          : trimmed.startsWith('FR7-')
+            ? 'v7'
+            : trimmed.startsWith('FR6-')
+              ? 'v6'
+              : trimmed.startsWith('FR5-')
+                ? 'v5'
+                : trimmed.startsWith('FR4-')
+                  ? 'v4'
+                  : trimmed.startsWith('FR3-')
+                    ? 'v3'
+                    : 'v2';
     return {
       ok: false,
       error: formatText(rm.errLegacyVersion, { version: legacyTag }),
     };
   }
-  const match = trimmed.match(/^FR10-([A-Za-z0-9_-]+)-([0-9a-fA-F]{8})$/);
+  const match = trimmed.match(/^FR11-([A-Za-z0-9_-]+)-([0-9a-fA-F]{8})$/);
   if (!match) {
     return { ok: false, error: rm.errBadFormat };
   }
@@ -644,7 +767,8 @@ export function importReplayCode(raw: string): ImportReplayResult {
       rawVersion === 6 ||
       rawVersion === 7 ||
       rawVersion === 8 ||
-      rawVersion === 9
+      rawVersion === 9 ||
+      rawVersion === 10
     ) {
       return {
         ok: false,
@@ -660,6 +784,8 @@ export function importReplayCode(raw: string): ImportReplayResult {
 
   const data = parsed.data;
   const safeMutators = sanitizeMutatorIds(data.activeMutators);
+  const canonicalTerritory = data.territory ? canonicalizeTerritory(data.territory) : undefined;
+  const fragmentsAtStart = canonicalTerritory?.transponderFragmentsAtStart ?? [];
 
   // F-05: Verificación sin forzar reducedMotion como dependencia de determinismo.
   const verifySim = new FractureSimulation({
@@ -668,6 +794,8 @@ export function importReplayCode(raw: string): ImportReplayResult {
     weaponId: data.weaponId,
     expeditionMode: data.expeditionMode,
     activeMutators: safeMutators,
+    factionTerritory: canonicalTerritory,
+    transponderFragments: fragmentsAtStart,
     reducedMotion: false,
     muted: true,
   });
@@ -677,6 +805,8 @@ export function importReplayCode(raw: string): ImportReplayResult {
     weaponId: data.weaponId,
     expeditionMode: data.expeditionMode,
     activeMutators: safeMutators,
+    ...(canonicalTerritory ? { territory: canonicalTerritory } : {}),
+    transponderFragmentsAtStart: fragmentsAtStart,
     routeChoicesByTick: data.routeChoicesByTick,
   };
   const adapter = new FractureReplayAdapter(verifySim, meta);
@@ -716,6 +846,8 @@ export function importReplayCode(raw: string): ImportReplayResult {
     weaponId: data.weaponId,
     expeditionMode: data.expeditionMode,
     activeMutators: safeMutators,
+    factionTerritory: canonicalTerritory,
+    transponderFragments: fragmentsAtStart,
     reducedMotion: false,
     muted: true,
   });
@@ -740,6 +872,7 @@ export function importReplayCode(raw: string): ImportReplayResult {
     weaponId: data.weaponId,
     expeditionMode: data.expeditionMode,
     activeMutators: safeMutators,
+    ...(canonicalTerritory ? { territory: canonicalTerritory } : {}),
     score: verifySim.score,
     sector: verifySim.sector,
     durationSec: Number(verifySim.elapsedSec.toFixed(1)),
@@ -758,12 +891,15 @@ export function createReplayPlayer(
   entry: SavedReplayEntry,
   sim: FractureSimulation,
 ): { player: DeterministicReplayPlayer; adapter: FractureReplayAdapter } {
+  const canonicalTerritory = entry.territory ? canonicalizeTerritory(entry.territory) : undefined;
   const meta: BootstrapSnapshotMetadata = {
     seed: entry.seed,
     chassisId: entry.chassisId,
     weaponId: entry.weaponId,
     expeditionMode: normalizeReplayMode(entry.expeditionMode),
     activeMutators: [...entry.activeMutators],
+    ...(canonicalTerritory ? { territory: canonicalTerritory } : {}),
+    transponderFragmentsAtStart: canonicalTerritory?.transponderFragmentsAtStart ?? [],
     routeChoicesByTick: { ...entry.routeChoicesByTick },
   };
   const adapter = new FractureReplayAdapter(sim, meta);
@@ -820,8 +956,8 @@ export function sampleGhostAtTick(ghost: GhostSample[], tick: number): GhostSamp
 
 /**
  * F-09: Validación estricta de registros locales de replays.
- * - v5 se valida con `SAVED_REPLAY_ENTRY_SCHEMA_V5` (mismo contrato que el código portable FR5).
- * - v1/v2/v3/v4 se validan con `LEGACY_REPLAY_ENTRY_SCHEMA` para conservar solo fantasma y borrado.
+ * - v11 se valida con `SAVED_REPLAY_ENTRY_SCHEMA_V5` (mismo contrato que el código portable FR11).
+ * - v1..v10 se validan con `LEGACY_REPLAY_ENTRY_SCHEMA` para conservar solo fantasma y borrado.
  * - Cualquier registro corrupto o con versión desconocida se descarta y registra técnicamente.
  */
 function parseSavedReplays(raw: string | null): SavedReplayEntry[] {
@@ -855,7 +991,7 @@ function parseSavedReplays(raw: string | null): SavedReplayEntry[] {
           activeMutators: sanitizeMutatorIds(res.data.activeMutators),
         });
       } else {
-        console.warn('[fracture:replay] Dropped corrupt v10 replay record at index', i, res.error.issues);
+        console.warn('[fracture:replay] Dropped corrupt v11 replay record at index', i, res.error.issues);
       }
       continue;
     }
@@ -870,11 +1006,12 @@ function parseSavedReplays(raw: string | null): SavedReplayEntry[] {
       version === 6 ||
       version === 7 ||
       version === 8 ||
-      version === 9
+      version === 9 ||
+      version === 10
     ) {
       const res = LEGACY_REPLAY_ENTRY_SCHEMA.safeParse(item);
       if (res.success) {
-        const legacyVersion = (res.data.version ?? 1) as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
+        const legacyVersion = (res.data.version ?? 1) as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
         valid.push({
           ...res.data,
           version: legacyVersion,

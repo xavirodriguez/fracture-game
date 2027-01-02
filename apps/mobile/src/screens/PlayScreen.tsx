@@ -41,6 +41,7 @@ export interface PlayScreenProps {
   onAimStick: (aimDx: number, aimDy: number, firing: boolean, active: boolean) => void;
   onDriftChange: (active: boolean) => void;
   onTurboChange: (active: boolean) => void;
+  onInteractHoldChange?: (active: boolean) => void;
   activeTransmission?: NarrativeTransmission | null;
   onDismissTransmission?: () => void;
 }
@@ -88,6 +89,7 @@ export function PlayScreen({
   onAimStick,
   onDriftChange,
   onTurboChange,
+  onInteractHoldChange,
   activeTransmission = null,
   onDismissTransmission,
 }: PlayScreenProps) {
@@ -284,6 +286,8 @@ export function PlayScreen({
                       activeTransmission.speaker === 'brask' ||
                       activeTransmission.speaker === 'maren' ||
                       activeTransmission.speaker === 'kael' ||
+                      activeTransmission.speaker === 'ilan' ||
+                      activeTransmission.speaker === 'k9' ||
                       activeTransmission.speaker === 'custodian'
                     ? messages.narrative.cast[activeTransmission.speaker].name
                     : messages.narrative.factions[activeTransmission.speaker].name}{' '}
@@ -292,6 +296,8 @@ export function PlayScreen({
               activeTransmission.speaker === 'brask' ||
               activeTransmission.speaker === 'maren' ||
               activeTransmission.speaker === 'kael' ||
+              activeTransmission.speaker === 'ilan' ||
+              activeTransmission.speaker === 'k9' ||
               activeTransmission.speaker === 'custodian'
                 ? messages.narrative.cast[activeTransmission.speaker].role
                 : messages.narrative.radioTag}
@@ -311,28 +317,162 @@ export function PlayScreen({
                     activeTransmission.speaker === 'slag_sovereign' ||
                     activeTransmission.speaker === 'voltaic_guardian')
                 ? messages.narrative.bosses[activeTransmission.speaker].postLine
-                : activeTransmission.channel === 'ending' && activeTransmission.epilogueFaction
-                  ? messages.narrative.ending[activeTransmission.epilogueFaction]
-                  : activeTransmission.channel === 'relic' && activeTransmission.relicId
-                    ? messages.narrative.relics[activeTransmission.relicId].radioLine
-                    : activeTransmission.channel === 'prop' && activeTransmission.propKind
-                      ? activeTransmission.bodyKey.endsWith('destroyLine')
-                        ? messages.narrative.props[activeTransmission.propKind].destroyLine
-                        : messages.narrative.props[activeTransmission.propKind].scanLine
-                      : activeTransmission.channel === 'operation' && activeTransmission.operationId
-                        ? messages.narrative.operations[activeTransmission.operationId].summary
-                        : activeTransmission.channel === 'biome'
-                          ? messages.narrative.biomes[
-                              activeTransmission.id.replace('biome_', '') as
-                                | 'fundicion_ceniza'
-                                | 'salar_industrial'
-                            ]?.radioLine ?? ''
-                          : activeTransmission.bodyKey === 'event.convoyIntercepted'
-                            ? messages.narrative.event.convoyIntercepted
-                            : activeTransmission.bodyKey === 'event.ambushCleared'
-                              ? messages.narrative.event.ambushCleared
-                              : messages.narrative.event.signalLost}
+                : activeTransmission.channel === 'ending'
+                  ? activeTransmission.bodyKey.startsWith('endings.')
+                    ? messages.narrative.endings[
+                        activeTransmission.bodyKey.split('.')[1] as keyof typeof messages.narrative.endings
+                      ]?.summary ?? messages.narrative.ending.awaitingTurn
+                    : activeTransmission.epilogueFaction
+                      ? messages.narrative.ending[activeTransmission.epilogueFaction]
+                      : messages.narrative.ending.awaitingTurn
+                  : activeTransmission.channel === 'episode'
+                    ? messages.narrative.episode.openQuestions[
+                        activeTransmission.bodyKey.split('.')[2] as keyof typeof messages.narrative.episode.openQuestions
+                      ]?.anticipationLine ?? messages.narrative.mysteryQuestion
+                    : activeTransmission.channel === 'relic' && activeTransmission.relicId
+                      ? messages.narrative.relics[activeTransmission.relicId].radioLine
+                      : activeTransmission.channel === 'prop' && activeTransmission.propKind
+                        ? activeTransmission.bodyKey.endsWith('destroyLine')
+                          ? messages.narrative.props[activeTransmission.propKind].destroyLine
+                          : messages.narrative.props[activeTransmission.propKind].scanLine
+                        : activeTransmission.channel === 'operation' && activeTransmission.operationId
+                          ? messages.narrative.operations[activeTransmission.operationId].summary
+                          : activeTransmission.channel === 'biome'
+                            ? messages.narrative.biomes[
+                                activeTransmission.id.replace('biome_', '') as
+                                  | 'fundicion_ceniza'
+                                  | 'salar_industrial'
+                              ]?.radioLine ?? ''
+                            : activeTransmission.channel === 'canon_scene'
+                              ? activeTransmission.bodyKey === 'scenes.ch2.valveDismantledRadio'
+                                ? messages.narrative.scenes.ch2.valveDismantledRadio
+                                : activeTransmission.bodyKey === 'discharge.interrupted'
+                                  ? messages.narrative.discharge.interrupted
+                                  : (() => {
+                                      const ids = [
+                                        'frag_static_echo',
+                                        'frag_squad_callsign',
+                                        'frag_foundry_stamp',
+                                        'frag_full_warning',
+                                      ] as const;
+                                      const fIdx = Math.min(
+                                        ids.length - 1,
+                                        Math.max(0, (hud.transponder?.fragments ?? 1) - 1),
+                                      );
+                                      const entry = messages.narrative.transponder.fragments[ids[fIdx]];
+                                      return hud.delayedRoute ? entry.delayedLine : entry.line;
+                                    })()
+                              : activeTransmission.bodyKey === 'event.convoyInterceptedAllied'
+                                ? messages.narrative.event.convoyInterceptedAllied
+                                : activeTransmission.bodyKey === 'event.convoyIntercepted'
+                                  ? messages.narrative.event.convoyIntercepted
+                                  : activeTransmission.bodyKey === 'event.ambushCleared'
+                                    ? messages.narrative.event.ambushCleared
+                                    : messages.narrative.event.signalLost}
           </Text>
+        </View>
+      ) : null}
+
+      {/* Transpondedor compacto de Vela siempre visible + estado de descarga */}
+      {(hud.phase === 'PLAYING' || hud.phase === 'REPLAY') && hud.transponder ? (
+        <View
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            top: Math.max(54, topInset + 50),
+            left: Math.max(12, leftInset + 8),
+            width: 196,
+            backgroundColor: 'rgba(11,12,15,0.82)',
+            borderWidth: 1,
+            borderColor: MOBILE_COLORS.border,
+            paddingHorizontal: 8,
+            paddingVertical: 5,
+            gap: 3,
+          }}
+        >
+          <View style={styles.bossHeader}>
+            <Text style={[styles.bossName, { color: MOBILE_COLORS.warning }]}>
+              {messages.narrative.transponder.label}
+            </Text>
+            <Text style={styles.bossHpText}>
+              {fmt(messages.narrative.transponder.fragmentsTag, {
+                count: hud.transponder.fragments,
+                total: hud.transponder.totalFragments,
+              })}
+            </Text>
+          </View>
+          <View style={styles.gaugeTrack}>
+            <View
+              style={[
+                styles.gaugeFill,
+                {
+                  width: `${Math.round(hud.transponder.signalStrength * 100)}%`,
+                  backgroundColor: hud.transponder.delayed
+                    ? MOBILE_COLORS.warning
+                    : MOBILE_COLORS.accent,
+                },
+              ]}
+            />
+          </View>
+          {hud.discharge && hud.discharge.phase !== 'idle' ? (
+            <Text style={[styles.bossHpText, { color: MOBILE_COLORS.warning }]} numberOfLines={1}>
+              {messages.narrative.discharge.heading} ·{' '}
+              {hud.discharge.phase === 'warning'
+                ? messages.narrative.discharge.warning
+                : hud.discharge.phase === 'surge'
+                  ? messages.narrative.discharge.surge
+                  : messages.narrative.discharge.interrupted}
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
+
+      {/* Acción mantenida en partida: desmontar válvula */}
+      {hud.phase === 'PLAYING' &&
+      hud.valveInteract &&
+      hud.valveInteract.status !== 'dismantled' &&
+      hud.valveInteract.inRange ? (
+        <View
+          style={{
+            position: 'absolute',
+            bottom: Math.max(88, bottomInset + 82),
+            alignSelf: 'center',
+            zIndex: 12,
+          }}
+        >
+          <Pressable
+            onPressIn={() => onInteractHoldChange?.(true)}
+            onPressOut={() => onInteractHoldChange?.(false)}
+            style={{
+              minHeight: 46,
+              minWidth: 210,
+              paddingHorizontal: 14,
+              justifyContent: 'center',
+              alignItems: 'center',
+              borderWidth: 1,
+              borderColor: MOBILE_COLORS.warning,
+              backgroundColor: 'rgba(11,12,15,0.92)',
+              overflow: 'hidden',
+            }}
+          >
+            <View
+              style={{
+                position: 'absolute',
+                left: 0,
+                top: 0,
+                bottom: 0,
+                width: `${Math.round(hud.valveInteract.holdProgress * 100)}%`,
+                backgroundColor: 'rgba(245,158,11,0.28)',
+              }}
+            />
+            <Text style={[styles.bossName, { color: MOBILE_COLORS.warning }]}>
+              {hud.valveInteract.holdProgress > 0.01
+                ? fmt(messages.narrative.transponder.holdingValveBtn, {
+                    pct: Math.round(hud.valveInteract.holdProgress * 100),
+                  })
+                : messages.narrative.transponder.holdValveBtn}
+            </Text>
+          </Pressable>
         </View>
       ) : null}
 

@@ -7,6 +7,7 @@ interface RadioTransmissionBannerProps {
   transmission: NarrativeTransmission | null;
   reducedMotion: boolean;
   onDismiss: () => void;
+  delayedRoute?: boolean;
 }
 
 const SPEAKER_COLOR: Record<NarrativeSpeakerId, string> = {
@@ -15,6 +16,8 @@ const SPEAKER_COLOR: Record<NarrativeSpeakerId, string> = {
   brask: '#FF8A5B',
   maren: '#E8C15D',
   kael: '#3DDC97',
+  ilan: '#E8C15D',
+  k9: '#4DD0E1',
   custodian: '#FF4D6D',
   dredger_mk3: '#E8C15D',
   slag_sovereign: '#FF633D',
@@ -69,11 +72,17 @@ function SpeakerGlyph({ speaker }: { speaker: NarrativeSpeakerId }) {
           <circle cx="16" cy="16" r="1.5" fill={stroke} />
         </>
       )}
-      {speaker === 'custodian' && (
+      {(speaker === 'custodian' || speaker === 'k9') && (
         <>
           <rect x="8" y="8" width="16" height="16" stroke={stroke} strokeWidth="1.6" />
           <line x1="8" y1="16" x2="24" y2="16" stroke={stroke} strokeWidth="1.6" />
           <circle cx="16" cy="12" r="1.6" fill={stroke} />
+        </>
+      )}
+      {speaker === 'ilan' && (
+        <>
+          <circle cx="16" cy="16" r="6" stroke={stroke} strokeWidth="1.6" />
+          <circle cx="16" cy="16" r="1.8" fill={stroke} />
         </>
       )}
       {speaker === 'dredger_mk3' && (
@@ -128,6 +137,7 @@ export function RadioTransmissionBanner({
   transmission,
   reducedMotion,
   onDismiss,
+  delayedRoute = false,
 }: RadioTransmissionBannerProps) {
   const { messages } = useI18n();
   if (!transmission) return null;
@@ -148,6 +158,8 @@ export function RadioTransmissionBanner({
     transmission.speaker === 'brask' ||
     transmission.speaker === 'maren' ||
     transmission.speaker === 'kael' ||
+    transmission.speaker === 'ilan' ||
+    transmission.speaker === 'k9' ||
     transmission.speaker === 'custodian'
   ) {
     speakerLabel = nm.cast[transmission.speaker].name;
@@ -164,9 +176,21 @@ export function RadioTransmissionBanner({
   } else if (transmission.channel === 'boss_post' && (transmission.speaker === 'dredger_mk3' || transmission.speaker === 'slag_sovereign' || transmission.speaker === 'voltaic_guardian')) {
     title = nm.bosses[transmission.speaker].postTitle;
     body = nm.bosses[transmission.speaker].postLine;
-  } else if (transmission.channel === 'ending' && transmission.epilogueFaction) {
+  } else if (transmission.channel === 'ending') {
     title = nm.ending.title;
-    body = nm.ending[transmission.epilogueFaction];
+    if (transmission.bodyKey.startsWith('endings.')) {
+      const eKey = transmission.bodyKey.split('.')[1] as keyof typeof nm.endings;
+      body = nm.endings[eKey]?.summary ?? nm.ending.awaitingTurn;
+    } else if (transmission.epilogueFaction) {
+      body = nm.ending[transmission.epilogueFaction];
+    } else {
+      body = nm.ending.awaitingTurn;
+    }
+  } else if (transmission.channel === 'episode') {
+    title = nm.episode.anticipationTitle;
+    const parts = transmission.bodyKey.split('.');
+    const qKey = parts[2] as keyof typeof nm.episode.openQuestions;
+    body = nm.episode.openQuestions[qKey]?.anticipationLine ?? nm.mysteryQuestion;
   } else if (transmission.channel === 'relic' && transmission.relicId) {
     title = nm.relicLabels.radioTitle;
     body = nm.relics[transmission.relicId].radioLine;
@@ -182,17 +206,42 @@ export function RadioTransmissionBanner({
     const copy = nm.biomes[biomeKey];
     title = copy?.radioTitle ?? nm.radioTag;
     body = copy?.radioLine ?? '';
+  } else if (transmission.channel === 'canon_scene') {
+    if (transmission.bodyKey.startsWith('transponder.fragments.')) {
+      const parts = transmission.bodyKey.split('.');
+      const fragKey = parts[2] as keyof typeof nm.transponder.fragments;
+      const isDelayed = parts[3] === 'delayedLine';
+      title = nm.transponder.radioTitle;
+      body = isDelayed
+        ? nm.transponder.fragments[fragKey]?.delayedLine ?? ''
+        : nm.transponder.fragments[fragKey]?.line ?? '';
+    } else if (transmission.bodyKey === 'scenes.ch2.valveDismantledRadio') {
+      title = nm.scenes.ch2.valveDismantledTitle;
+      body = nm.scenes.ch2.valveDismantledRadio;
+    } else if (transmission.bodyKey.startsWith('discharge.')) {
+      title = nm.discharge.interruptedTitle;
+      body =
+        transmission.bodyKey === 'discharge.interruptedDelayedLine'
+          ? nm.discharge.interruptedDelayedLine
+          : nm.discharge.interruptedLine;
+    } else {
+      title = nm.radioTag;
+      body = nm.mysteryQuestion;
+    }
   } else {
     title = nm.event.radioTitle;
     body =
-      transmission.bodyKey === 'event.convoyIntercepted'
-        ? nm.event.convoyIntercepted
-        : transmission.bodyKey === 'event.ambushCleared'
-          ? nm.event.ambushCleared
-          : nm.event.signalLost;
+      transmission.bodyKey === 'event.convoyInterceptedAllied'
+        ? nm.event.convoyInterceptedAllied
+        : transmission.bodyKey === 'event.convoyIntercepted'
+          ? nm.event.convoyIntercepted
+          : transmission.bodyKey === 'event.ambushCleared'
+            ? nm.event.ambushCleared
+            : nm.event.signalLost;
   }
 
   void getFactionStanding;
+  const isIlanCrt = transmission.speaker === 'ilan';
 
   return (
     <div
@@ -209,10 +258,28 @@ export function RadioTransmissionBanner({
             {speakerLabel}
           </span>
           <span className="text-[#9296A1] whitespace-nowrap shrink-0">
-            {roleLabel}
+            {isIlanCrt && delayedRoute ? `${roleLabel} · ${nm.transponder.delayedTag}` : roleLabel}
           </span>
         </div>
         <div className="text-[11px] text-[#9296A1] truncate">{title}</div>
+        {isIlanCrt && (
+          <div
+            aria-hidden="true"
+            className="h-5 w-full border border-[#2C2F3A] bg-[#0B0C10] px-2 flex items-center gap-1 overflow-hidden"
+          >
+            {Array.from({ length: 18 }).map((_, i) => {
+              const barH = delayedRoute ? ((i * 7) % 10) + 2 : ((i * 5) % 8) + 4;
+              const faded = delayedRoute && i % 3 === 0;
+              return (
+                <span
+                  key={i}
+                  className={`flex-1 ${faded ? 'bg-[#9296A1]/30' : 'bg-[#E8C15D]/75'}`}
+                  style={{ height: `${barH}px` }}
+                />
+              );
+            })}
+          </div>
+        )}
         <p className="text-xs text-[#F4F3EF] leading-relaxed">{body}</p>
       </div>
       <button

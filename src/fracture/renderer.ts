@@ -669,6 +669,7 @@ export class FractureCanvasRenderer {
       });
     }
 
+    this.drawBiomeNarrativeDetails(ctx, sim);
     this.drawElectricZones(ctx, sim);
     this.drawChallengeGates(ctx, sim);
     this.drawSectorEventOverlay(ctx, sim);
@@ -710,6 +711,7 @@ export class FractureCanvasRenderer {
     }
 
     this.drawWeatherOverlay(ctx, sim, width, height);
+    this.drawDischargeAtmosphere(ctx, sim, width, height);
 
     if (sim.phase === 'PLAYING') {
       this.drawOffscreenIndicators(ctx, sim, width, height, viewScale);
@@ -1322,6 +1324,49 @@ export class FractureCanvasRenderer {
         ctx.beginPath();
         ctx.arc(-sp.radius * 0.12, 0, sp.radius * 0.28, 0, Math.PI * 2);
         ctx.fill();
+      } else if (sp.kind === 'valve_pump') {
+        const dismantled = (sp.valveStatus ?? sim.valveStatus) === 'dismantled';
+        // Carcasa de bomba industrial reconocible
+        ctx.fillStyle = hitTint ? FRACTURE_PALETTE.amberHot : '#1E293B';
+        ctx.strokeStyle = FRACTURE_PALETTE.inkDark;
+        ctx.lineWidth = 2.4;
+        ctx.fillRect(-sp.radius * 0.92, -sp.radius * 0.72, sp.radius * 1.84, sp.radius * 1.44);
+        ctx.strokeRect(-sp.radius * 0.92, -sp.radius * 0.72, sp.radius * 1.84, sp.radius * 1.44);
+        // Tubería horizontal de la Cuenca
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(-sp.radius * 1.18, -7, sp.radius * 2.36, 14);
+        ctx.strokeRect(-sp.radius * 1.18, -7, sp.radius * 2.36, 14);
+        // Válvula secundaria: instalada (acople ámbar) vs desmontada (brida abierta)
+        if (dismantled) {
+          ctx.fillStyle = '#0F172A';
+          ctx.fillRect(-10, -10, 20, 20);
+          ctx.strokeStyle = '#FF4D6D';
+          ctx.lineWidth = 1.8;
+          ctx.strokeRect(-10, -10, 20, 20);
+          ctx.beginPath();
+          ctx.moveTo(-6, -6);
+          ctx.lineTo(6, 6);
+          ctx.moveTo(6, -6);
+          ctx.lineTo(-6, 6);
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = FRACTURE_PALETTE.amber;
+          ctx.strokeStyle = FRACTURE_PALETTE.inkDark;
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.arc(0, 0, 11, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          // Volante de la válvula
+          ctx.strokeStyle = FRACTURE_PALETTE.inkDark;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(-7, 0);
+          ctx.lineTo(7, 0);
+          ctx.moveTo(0, -7);
+          ctx.lineTo(0, 7);
+          ctx.stroke();
+        }
       } else {
         // black_box_cache: armored square crate with diagonal latch
         const s = sp.radius * 0.82;
@@ -1334,6 +1379,25 @@ export class FractureCanvasRenderer {
         ctx.fillRect(-s * 0.65, -s * 0.2, s * 1.3, s * 0.4);
       }
       ctx.restore();
+
+      // Anillo de progreso mantenido para la válvula secundaria
+      if (sp.kind === 'valve_pump' && (sp.valveStatus ?? sim.valveStatus) !== 'dismantled') {
+        const hold = Math.max(0, Math.min(1, sp.holdProgress ?? 0));
+        if (hold > 0.01) {
+          ctx.strokeStyle = FRACTURE_PALETTE.amberHot;
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.arc(0, 0, sp.radius + 14, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * hold);
+          ctx.stroke();
+        }
+        ctx.fillStyle = 'rgba(14, 15, 20, 0.85)';
+        ctx.fillRect(-20, sp.radius + 9, 40, 15);
+        ctx.fillStyle = FRACTURE_PALETTE.amberHot;
+        ctx.font = 'bold 9px ui-monospace, SFMono-Regular, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('[E]', 0, sp.radius + 16.5);
+      }
 
       // Non-hue-only relic diamond badge above unscanned/intact relic props
       if (!sp.scanned && sp.relicId) {
@@ -1364,6 +1428,147 @@ export class FractureCanvasRenderer {
 
       ctx.restore();
     }
+  }
+
+  private drawBiomeNarrativeDetails(ctx: CanvasRenderingContext2D, sim: FractureSimulation): void {
+    const cx = ARENA_WIDTH / 2;
+    const cy = ARENA_HEIGHT / 2;
+    ctx.save();
+
+    if (sim.biomeId === 'patio_ocre') {
+      // Marcas de neumáticos cruzadas, señalética militar borrada y cajas de suministro de la escuadra 04
+      ctx.strokeStyle = 'rgba(54, 44, 34, 0.26)';
+      ctx.lineWidth = 6;
+      ctx.setLineDash([18, 12]);
+      ctx.beginPath();
+      ctx.moveTo(120, cy + 280);
+      ctx.quadraticCurveTo(cx - 260, cy + 40, cx + 180, cy - 260);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(180, cy + 310);
+      ctx.quadraticCurveTo(cx - 200, cy + 75, cx + 240, cy - 225);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Cajas abandonadas y marca militar 04
+      ctx.fillStyle = 'rgba(66, 56, 46, 0.48)';
+      ctx.strokeStyle = 'rgba(20, 18, 16, 0.45)';
+      ctx.lineWidth = 1.5;
+      for (const [bx, by] of [
+        [cx - 560, cy - 120],
+        [cx - 532, cy - 110],
+        [cx + 490, cy + 160],
+      ]) {
+        ctx.fillRect(bx, by, 24, 18);
+        ctx.strokeRect(bx, by, 24, 18);
+      }
+      ctx.fillStyle = 'rgba(244, 243, 239, 0.22)';
+      ctx.font = 'bold 14px ui-monospace, SFMono-Regular, monospace';
+      ctx.fillText('SQD-04 // ↗', cx - 560, cy - 134);
+    } else if (sim.biomeId === 'fundicion_ceniza') {
+      // Líneas de producción de filtros, cartuchos y raciones con destino al Salar
+      const beltX = cx;
+      const offset = sim.reducedMotion ? 0 : (sim.presentationTick * 0.65) % 42;
+      ctx.fillStyle = 'rgba(34, 30, 28, 0.56)';
+      ctx.fillRect(beltX - 36, 90, 72, ARENA_HEIGHT - 180);
+      ctx.strokeStyle = 'rgba(120, 113, 108, 0.35)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(beltX - 36, 90, 72, ARENA_HEIGHT - 180);
+      for (let y = 110; y < ARENA_HEIGHT - 110; y += 42) {
+        const cyItem = y - offset;
+        if (cyItem < 96 || cyItem > ARENA_HEIGHT - 108) continue;
+        // Filtro / cartucho sellado
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.32)';
+        ctx.fillRect(beltX - 18, cyItem, 16, 12);
+        ctx.fillStyle = 'rgba(245, 158, 11, 0.32)';
+        ctx.fillRect(beltX + 4, cyItem + 1, 14, 10);
+      }
+      ctx.fillStyle = 'rgba(244, 243, 239, 0.26)';
+      ctx.font = 'bold 11px ui-monospace, SFMono-Regular, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('DESTINO → SALAR', beltX, 116);
+      ctx.textAlign = 'left';
+    } else if (sim.biomeId === 'salar_industrial') {
+      // Gran línea industrial atravesando el escenario desde el núcleo hasta la compuerta norte
+      const d = sim.discharge;
+      const activeGlow =
+        d.phase === 'warning' || d.phase === 'surge' || d.phase === 'interrupted'
+          ? d.intensity
+          : 0;
+      const pulseY = sim.reducedMotion
+        ? cy
+        : ARENA_HEIGHT - 80 - ((sim.presentationTick * 7.5) % (ARENA_HEIGHT - 140));
+
+      // Tubería principal aislada + cables de control
+      ctx.fillStyle = 'rgba(30, 41, 59, 0.76)';
+      ctx.fillRect(cx - 28, 36, 56, ARENA_HEIGHT - 72);
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(cx - 28, 36, 56, ARENA_HEIGHT - 72);
+      // Cables laterales
+      ctx.strokeStyle = activeGlow > 0 ? `rgba(34, 211, 238, ${(0.25 + activeGlow * 0.65).toFixed(2)})` : 'rgba(56, 189, 248, 0.20)';
+      ctx.lineWidth = 2.5;
+      for (const ox of [-40, 40]) {
+        ctx.beginPath();
+        ctx.moveTo(cx + ox, 36);
+        ctx.lineTo(cx + ox, ARENA_HEIGHT - 36);
+        ctx.stroke();
+      }
+      // Silueta de la compuerta monumental al norte
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+      ctx.fillRect(cx - 120, 12, 240, 34);
+      ctx.strokeStyle = d.phase === 'surge' ? FRACTURE_PALETTE.cyanCore : 'rgba(148, 163, 184, 0.45)';
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(cx - 120, 12, 240, 34);
+      ctx.fillStyle = 'rgba(244, 243, 239, 0.36)';
+      ctx.font = 'bold 10px ui-monospace, SFMono-Regular, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('COMPUERTA // CUENCA BAJA ↓', cx, 32);
+      ctx.textAlign = 'left';
+
+      // Onda luminosa recorriendo la tubería en descargas
+      if (activeGlow > 0.05) {
+        const g = ctx.createRadialGradient(cx, pulseY, 6, cx, pulseY, 96);
+        const col = d.phase === 'interrupted' ? '245, 158, 11' : '34, 211, 238';
+        g.addColorStop(0, `rgba(${col}, ${(0.48 * activeGlow).toFixed(2)})`);
+        g.addColorStop(1, `rgba(${col}, 0)`);
+        ctx.fillStyle = g;
+        ctx.fillRect(cx - 110, pulseY - 96, 220, 192);
+      }
+    }
+
+    ctx.restore();
+  }
+
+  private drawDischargeAtmosphere(
+    ctx: CanvasRenderingContext2D,
+    sim: FractureSimulation,
+    width: number,
+    height: number,
+  ): void {
+    const d = sim.discharge;
+    if (!d || d.intensity <= 0.04) return;
+    if (sim.biomeId !== 'fundicion_ceniza' && sim.biomeId !== 'salar_industrial') return;
+    ctx.save();
+    const isSalt = sim.biomeId === 'salar_industrial';
+    const alpha = Math.min(0.18, d.intensity * (sim.reducedMotion ? 0.08 : 0.16));
+    ctx.fillStyle =
+      d.phase === 'interrupted'
+        ? `rgba(245, 158, 11, ${alpha.toFixed(3)})`
+        : isSalt
+          ? `rgba(34, 211, 238, ${alpha.toFixed(3)})`
+          : `rgba(245, 158, 11, ${alpha.toFixed(3)})`;
+    ctx.fillRect(0, 0, width, height);
+
+    if (!sim.reducedMotion && (d.phase === 'warning' || d.phase === 'surge')) {
+      ctx.fillStyle = isSalt ? 'rgba(226, 232, 240, 0.35)' : 'rgba(253, 230, 138, 0.28)';
+      for (let i = 0; i < 14; i++) {
+        const px = ((i * 197 + sim.presentationTick * (i % 3 + 1)) % Math.max(1, width));
+        const py = ((i * 113 + sim.presentationTick * 2.2) % Math.max(1, height));
+        ctx.fillRect(px, py, 2.5, 2.5);
+      }
+    }
+    ctx.restore();
   }
 
   private drawBarrels(ctx: CanvasRenderingContext2D, sim: FractureSimulation): void {

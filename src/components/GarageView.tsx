@@ -23,6 +23,7 @@ import {
   type CosmeticCategory,
   type CosmeticItem,
   type ExpeditionMode,
+  type FinalGateChoice,
   type FractureStoredProgress,
   type LiveryId,
   type OperationId,
@@ -31,6 +32,7 @@ import {
   type TouchControlsMode,
   type WeaponId,
 } from '../fracture/types';
+import { computeEvacuationLevel, getNarrativeState } from '../fracture/narrative';
 import { useI18n } from '../i18n/I18nContext';
 import { ArchiveSection } from './ArchiveSection';
 import { FractureBar, FractureButton } from './ui/FractureUI';
@@ -67,6 +69,11 @@ interface GarageViewProps {
   onResolveDilemma: (dilemmaId: string, optionIndex: 0 | 1) => void;
   onSelectOperation?: (opId: OperationId | null) => void;
   onClaimRelic?: (relicId: RelicId) => void;
+  onResolveValveChoice?: (choice: 'dismantle' | 'detour') => void;
+  onMarkSceneSeen?: (scene: 'chapter_4' | 'chapter_5' | 'common_epilogue') => void;
+  onResolveConfession?: (confessed: boolean) => void;
+  onResolveFinalGate?: (choice: FinalGateChoice) => void;
+  onPlayEndingAudio?: (kind: 'open' | 'seal' | 'epilogue') => void;
   isOperationLocked?: boolean;
 }
 
@@ -216,6 +223,11 @@ export function GarageView({
   onResolveDilemma,
   onSelectOperation,
   onClaimRelic,
+  onResolveValveChoice,
+  onMarkSceneSeen,
+  onResolveConfession,
+  onResolveFinalGate,
+  onPlayEndingAudio,
   isOperationLocked = false,
 }: GarageViewProps) {
   const { locale, intlLocale, messages, setLocale, fmt } = useI18n();
@@ -229,6 +241,12 @@ export function GarageView({
   const scoreMul = computeScoreMultiplier(activeMutators);
   const achievements = computePilotAchievements(progress, locale);
   const unlockedCount = achievements.filter((a) => a.unlocked).length;
+  const narrative = getNarrativeState(progress);
+  const evacuationLevel = computeEvacuationLevel(narrative);
+  const openQuestion = messages.narrative.episode.openQuestions[narrative.episode.openQuestionId];
+  const pendingCanonDecision =
+    (narrative.unlockedChapters.includes('chapter_2') && !narrative.chapter2Resolved) ||
+    (narrative.unlockedChapters.includes('chapter_6') && narrative.finalGateChoice === null);
 
   return (
     <div className="flex-1 overflow-y-auto bg-[#0B0C0F]">
@@ -259,6 +277,49 @@ export function GarageView({
               <span className="text-[#E8C15D] font-bold text-base">{progress.totalScrap}</span>
             </div>
           </div>
+        </div>
+
+        {/* Franja de intriga episódica previa a la salida */}
+        <div className="border-y border-[#2E323C] bg-[#16181E]/60 px-4 py-3.5 flex flex-wrap items-center justify-between gap-4">
+          <div className="space-y-1 max-w-3xl">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono-tabular">
+              <span className="text-[#4DD0E1]">
+                {fmt(messages.narrative.episode.heading, { num: narrative.episode.episodeNumber })}
+              </span>
+              <span aria-hidden="true" className="text-[#9296A1]">·</span>
+              <span className="text-[#E8C15D]">{openQuestion.title}</span>
+              <span aria-hidden="true" className="text-[#9296A1]">·</span>
+              <span className="text-[#9296A1]">
+                {messages.narrative.evacuation.heading}:{' '}
+                <strong className="text-[#F4F3EF]">
+                  {messages.narrative.evacuation.levels[evacuationLevel]}
+                </strong>
+              </span>
+              <span aria-hidden="true" className="text-[#9296A1]">·</span>
+              <span className="text-[#9296A1]">
+                {messages.narrative.evacuation.valveLabel}:{' '}
+                <strong className="text-[#F4F3EF]">
+                  {messages.narrative.evacuation.valveStates[narrative.valveStatus]}
+                </strong>
+              </span>
+            </div>
+            <p className="text-xs text-[#F4F3EF]/90 leading-relaxed">
+              {narrative.lastRunAnticipationReady
+                ? openQuestion.anticipationLine
+                : openQuestion.intrigueLine}
+            </p>
+          </div>
+          <FractureButton
+            variant={pendingCanonDecision ? 'primary' : 'secondary'}
+            size="sm"
+            onClick={() => {
+              document.getElementById('fracture-archive')?.scrollIntoView({ behavior: progress.reducedMotion ? 'auto' : 'smooth' });
+            }}
+          >
+            {pendingCanonDecision
+              ? messages.narrative.episode.pendingDecisionHint
+              : messages.narrative.episode.openArchiveAction}
+          </FractureButton>
         </div>
 
         {/* Selección de chasis */}
@@ -951,13 +1012,20 @@ export function GarageView({
           </div>
         </section>
 
-        <ArchiveSection
-          progress={progress}
-          onResolveDilemma={onResolveDilemma}
-          onSelectOperation={onSelectOperation}
-          onClaimRelic={onClaimRelic}
-          isOperationLocked={isOperationLocked}
-        />
+        <div id="fracture-archive">
+          <ArchiveSection
+            progress={progress}
+            onResolveDilemma={onResolveDilemma}
+            onSelectOperation={onSelectOperation}
+            onClaimRelic={onClaimRelic}
+            onResolveValveChoice={onResolveValveChoice}
+            onMarkSceneSeen={onMarkSceneSeen}
+            onResolveConfession={onResolveConfession}
+            onResolveFinalGate={onResolveFinalGate}
+            onPlayEndingAudio={onPlayEndingAudio}
+            isOperationLocked={isOperationLocked}
+          />
+        </div>
       </div>
     </div>
   );

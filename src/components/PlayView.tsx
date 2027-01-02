@@ -4,9 +4,12 @@ import { RadioTransmissionBanner } from './RadioTransmissionBanner';
 import { TouchControls } from './TouchControls';
 import { FractureBar, FractureButton, FractureToggle } from './ui/FractureUI';
 import type {
+  EvacuationLevel,
   FractureHudSnapshot,
   NarrativeTransmission,
+  OpenQuestionId,
   ReplayVerificationResult,
+  ValveStatus,
 } from '../fracture/types';
 import {
   getLocalizedChassis,
@@ -50,6 +53,11 @@ interface PlayViewProps {
   activeTransmission?: NarrativeTransmission | null;
   onDismissTransmission?: () => void;
   reducedMotion?: boolean;
+  episodeNumber?: number;
+  openQuestionId?: OpenQuestionId;
+  evacuationLevel?: EvacuationLevel;
+  valveStatus?: ValveStatus;
+  onInteractHoldChange?: (active: boolean) => void;
 }
 
 function formatTime(sec: number): string {
@@ -91,8 +99,14 @@ export function PlayView({
   activeTransmission = null,
   onDismissTransmission = () => {},
   reducedMotion = false,
+  episodeNumber = 1,
+  openQuestionId = 'q_who_is_calling',
+  evacuationLevel = 'minimal',
+  valveStatus = 'pending',
+  onInteractHoldChange,
 }: PlayViewProps) {
   const { locale, intlLocale, messages, fmt } = useI18n();
+  const epQuestion = messages.narrative.episode.openQuestions[openQuestionId];
   const chassis = getLocalizedChassis(hud.chassisId, locale);
   const weapon = getLocalizedWeapon(hud.weaponId, locale);
   const hpPct = Math.max(0, Math.min(100, (hud.hp / hud.maxHp) * 100));
@@ -229,6 +243,88 @@ export function PlayView({
         </div>
       )}
 
+      {/* Transpondedor compacto de Vela (siempre visible durante la expedición) */}
+      {(hud.phase === 'PLAYING' || hud.phase === 'PAUSED') &&
+        hud.expeditionMode !== 'tutorial' &&
+        hud.transponder && (
+          <div className="pointer-events-none absolute bottom-4 left-4 w-[min(270px,calc(100%-2rem))] bg-[#0B0C0F]/86 border border-[#2E323C] px-3 py-2 space-y-1 z-10">
+            <div className="flex items-baseline justify-between gap-2 text-[11px] font-mono-tabular">
+              <span className="font-bold text-[#E8C15D]">{messages.narrative.transponder.label}</span>
+              <span className="text-[#C8CBD2]">
+                {fmt(messages.narrative.transponder.fragmentsTag, {
+                  count: hud.transponder.fragments,
+                  total: hud.transponder.totalFragments,
+                })}
+                {' · '}
+                {fmt(messages.narrative.transponder.signalTag, {
+                  pct: Math.round(hud.transponder.signalStrength * 100),
+                })}
+                {hud.transponder.delayed ? ` · ${messages.narrative.transponder.delayedTag}` : ''}
+              </span>
+            </div>
+            <FractureBar
+              value={Math.round(hud.transponder.signalStrength * 100)}
+              tone={hud.transponder.delayed ? 'warning' : 'accent'}
+              heightClass="h-1"
+            />
+            <p className="text-[11px] text-[#F4F3EF]/85 truncate">
+              {messages.narrative.transponder.previewLines[
+                Math.min(
+                  messages.narrative.transponder.previewLines.length - 1,
+                  hud.transponder.fragments,
+                )
+              ]}
+            </p>
+            {hud.discharge && hud.discharge.phase !== 'idle' && (
+              <div className="pt-0.5 text-[11px] font-mono-tabular text-[#22D3EE]">
+                {messages.narrative.discharge.heading} ·{' '}
+                {hud.discharge.phase === 'warning'
+                  ? messages.narrative.discharge.warning
+                  : hud.discharge.phase === 'surge'
+                    ? messages.narrative.discharge.surge
+                    : messages.narrative.discharge.interrupted}
+              </div>
+            )}
+          </div>
+        )}
+
+      {/* Acción mantenida en partida para desmontar la válvula secundaria (cap. 2) */}
+      {hud.phase === 'PLAYING' &&
+        hud.valveInteract &&
+        hud.valveInteract.status !== 'dismantled' &&
+        hud.valveInteract.inRange && (
+          <div className="absolute bottom-24 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-1.5">
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.currentTarget.setPointerCapture?.(e.pointerId);
+                onInteractHoldChange?.(true);
+              }}
+              onPointerUp={() => onInteractHoldChange?.(false)}
+              onPointerCancel={() => onInteractHoldChange?.(false)}
+              onPointerLeave={() => onInteractHoldChange?.(false)}
+              onBlur={() => onInteractHoldChange?.(false)}
+              className="relative overflow-hidden min-h-[44px] px-5 py-2 border border-[#FF633D] bg-[#0B0C0F]/95 text-[#F4F3EF] text-xs font-mono-tabular font-semibold tracking-wide cursor-pointer select-none touch-none fracture-focus"
+            >
+              <span
+                aria-hidden="true"
+                className="absolute inset-y-0 left-0 bg-[#FF633D]/40"
+                style={{ width: `${Math.round(hud.valveInteract.holdProgress * 100)}%` }}
+              />
+              <span className="relative z-10">
+                {hud.valveInteract.holdProgress > 0.01
+                  ? fmt(messages.narrative.transponder.holdingValveBtn, {
+                      pct: Math.round(hud.valveInteract.holdProgress * 100),
+                    })
+                  : messages.narrative.transponder.holdValveBtn}
+              </span>
+            </button>
+            <span className="text-[11px] font-mono-tabular text-[#E8C15D] bg-[#0B0C0F]/80 px-2 py-0.5">
+              {messages.narrative.transponder.holdValveHint}
+            </span>
+          </div>
+        )}
+
       {/* Barra de integridad y fase del jefe */}
       {hud.boss && (hud.phase === 'PLAYING' || hud.phase === 'PAUSED') && (
         <div className="pointer-events-none absolute top-12 sm:top-13 left-1/2 -translate-x-1/2 w-[min(520px,calc(100%-2rem))] px-4 py-2 bg-[#0B0C0F]/88 border border-[#2E323C] border-b-[#FF4D6D]/70">
@@ -329,6 +425,7 @@ export function PlayView({
           <RadioTransmissionBanner
             transmission={activeTransmission}
             reducedMotion={reducedMotion}
+            delayedRoute={hud.delayedRoute}
             onDismiss={onDismissTransmission}
           />
         )}
@@ -730,6 +827,24 @@ export function PlayView({
                   <div className="text-[#F4F3EF] font-bold mt-0.5">{hud.scrap}</div>
                 </div>
               </div>
+              <div className="border-t border-[#2E323C]/80 pt-3 space-y-1 text-xs">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono-tabular">
+                  <span className="text-[#4DD0E1]">
+                    {fmt(messages.narrative.episode.heading, { num: episodeNumber })}
+                  </span>
+                  <span aria-hidden="true" className="text-[#9296A1]">·</span>
+                  <span className="text-[#E8C15D]">{epQuestion.title}</span>
+                  <span aria-hidden="true" className="text-[#9296A1]">·</span>
+                  <span className="text-[#9296A1]">
+                    {messages.narrative.evacuation.levels[evacuationLevel]}
+                  </span>
+                  <span aria-hidden="true" className="text-[#9296A1]">·</span>
+                  <span className="text-[#9296A1]">
+                    {messages.narrative.evacuation.valveStates[valveStatus]}
+                  </span>
+                </div>
+                <p className="text-[#F4F3EF]/90 leading-relaxed">{epQuestion.anticipationLine}</p>
+              </div>
             </div>
 
             {replayVerification && (
@@ -843,6 +958,16 @@ export function PlayView({
                   <div className="text-[#9296A1]">{messages.common.time}</div>
                   <div className="text-[#F4F3EF] font-bold mt-0.5">{formatTime(hud.elapsedSec)}</div>
                 </div>
+              </div>
+              <div className="border-t border-[#2E323C]/80 pt-3 space-y-1 text-xs">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono-tabular">
+                  <span className="text-[#4DD0E1]">
+                    {fmt(messages.narrative.episode.heading, { num: episodeNumber })}
+                  </span>
+                  <span aria-hidden="true" className="text-[#9296A1]">·</span>
+                  <span className="text-[#3DDC97]">{messages.narrative.episode.outcomeDefeat}</span>
+                </div>
+                <p className="text-[#F4F3EF]/90 leading-relaxed">{epQuestion.anticipationLine}</p>
               </div>
             </div>
 

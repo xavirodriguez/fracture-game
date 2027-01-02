@@ -134,6 +134,33 @@ export const FRACTURE_RECIPES: Record<FractureSoundId, SoundRecipe> = {
       { kind: 'tone', wave: 'sine', pitch: { startHz: 495, endHz: 990, curve: 'linear' }, level: 0.32, duration: 0.58, envelope: { attack: 0.04, decay: 0.2, sustain: 0.2, release: 0.14 } },
     ],
   },
+  fragment: {
+    name: 'fracture_transponder_fragment',
+    category: 'progression',
+    duration: 0.42,
+    layers: [
+      { kind: 'tone', wave: 'sine', pitch: { startHz: 520, endHz: 1040, curve: 'exponential' }, level: 0.4, duration: 0.32, envelope: { attack: 0.015, decay: 0.2, sustain: 0.12, release: 0.08 } },
+      { kind: 'noise', level: 0.24, duration: 0.18, filter: { type: 'bandpass', minHz: 1600, maxHz: 2800, curve: 'exponential' }, envelope: { attack: 0.005, decay: 0.14, sustain: 0, release: 0.03 } },
+    ],
+  },
+  ratchet: {
+    name: 'fracture_valve_ratchet',
+    category: 'ui',
+    duration: 0.16,
+    layers: [
+      { kind: 'tone', wave: 'square', pitch: { startHz: 185, endHz: 92, curve: 'exponential' }, level: 0.38, duration: 0.1, envelope: { attack: 0.002, decay: 0.08, sustain: 0, release: 0.015 } },
+      { kind: 'noise', level: 0.3, duration: 0.08, filter: { type: 'bandpass', minHz: 900, q: 2.0 }, envelope: { attack: 0.002, decay: 0.06, sustain: 0, release: 0.01 } },
+    ],
+  },
+  discharge: {
+    name: 'fracture_core_discharge',
+    category: 'combat',
+    duration: 0.46,
+    layers: [
+      { kind: 'subBoom', pitch: { startHz: 95, endHz: 34, curve: 'exponential' }, level: 0.72, duration: 0.42 },
+      { kind: 'zap', pitch: { startHz: 620, endHz: 140, curve: 'exponential' }, level: 0.34, duration: 0.28 },
+    ],
+  },
 };
 
 export function buildRecipeSummaries(): RecipeSummary[] {

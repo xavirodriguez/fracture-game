@@ -13,6 +13,7 @@ import {
   createNativePlatformRuntime,
   type NativePlatformRuntime,
 } from './src/adapters/platformRuntime.native';
+import { CampaignFinaleModal } from './src/components/CampaignFinaleModal';
 import { ErrorBoundary } from './src/components/ErrorBoundary';
 import {
   DEFAULT_PROGRESS,
@@ -20,7 +21,13 @@ import {
   FractureLoopCoordinator,
   FractureReplaySession,
   FractureSimulation,
+  REPLAY_FORMAT_VERSION,
   SUPPORTED_LOCALES,
+  advanceToConfessionChoice,
+  advanceToEpilogue,
+  beginFinalConversation,
+  completeCampaignFinaleState,
+  buildReplayFactionTerritory,
   buildSeedShareUrl,
   createEmptyInput,
   createEmptyTouchState,
@@ -39,11 +46,16 @@ import {
   loadProgressAsync,
   loadSavedReplaysAsync,
   mapEventToHaptic,
+  markCanonSceneSeen,
+  markIntrigueShown,
   purchaseCosmetic,
   reduceProgressForEvent,
   resetTouchState,
+  resolveConfessionChoice,
+  resolveFinalGateChoice,
   resolveNarrativeDilemma,
   resolveTransmissionForEvent,
+  resolveValveChoice,
   sanitizeLocale,
   sanitizeSeed,
   saveProgressAsync,
@@ -53,6 +65,7 @@ import {
   type AppView,
   type ChassisId,
   type ExpeditionMode,
+  type FinalGateChoice,
   type FractureHudSnapshot,
   type FractureInput,
   type FractureLocale,
@@ -108,9 +121,11 @@ function FractureMobileApp() {
   setCurrentLocale(activeLocale);
 
   const touchStateRef = useRef<TouchControlState>(createEmptyTouchState());
+  const interactHeldRef = useRef(false);
   const inputRef = useRef<FractureInput>(createEmptyInput());
 
   if (!simRef.current) {
+    const initialNarr = getNarrativeState(progress);
     simRef.current = new FractureSimulation({
       seed: seedInput,
       chassisId: progress.selectedChassis,
@@ -121,6 +136,8 @@ function FractureMobileApp() {
       bestScore: progress.bestScore,
       bestWave: progress.bestWave,
       muted: progress.muted,
+      factionTerritory: buildReplayFactionTerritory(initialNarr),
+      transponderFragments: initialNarr.transponderFragments,
     });
   }
   if (!rendererRef.current) {
@@ -212,6 +229,7 @@ function FractureMobileApp() {
       sim.reducedMotion = loadedProgress.reducedMotion;
       sim.bestScore = loadedProgress.bestScore;
       sim.bestWave = loadedProgress.bestWave;
+      const hydratedNarr = getNarrativeState(loadedProgress);
       sim.resetRun({
         seed: resolvedSeed,
         chassisId: loadedProgress.selectedChassis,
@@ -222,6 +240,8 @@ function FractureMobileApp() {
         bestScore: loadedProgress.bestScore,
         bestWave: loadedProgress.bestWave,
         muted: loadedProgress.muted,
+        factionTerritory: buildReplayFactionTerritory(hydratedNarr),
+        transponderFragments: hydratedNarr.transponderFragments,
       });
       setHud(sim.getHudSnapshot());
     })();
@@ -263,8 +283,8 @@ function FractureMobileApp() {
         },
       },
       {
-        getInput: () =>
-          fuseControlInput(inputRef.current, {
+        getInput: () => {
+          const fused = fuseControlInput(inputRef.current, {
             touch: touchStateRef.current,
             playerX: sim.player.x,
             playerY: sim.player.y,
@@ -272,7 +292,10 @@ function FractureMobileApp() {
             countersteerAssist: Boolean(progressRef.current.touchCountersteerAssist),
             isDrifting: sim.player.isDrifting,
             slipAngle: sim.player.slipAngle,
-          }),
+          });
+          fused.interact = interactHeldRef.current;
+          return fused;
+        },
         getReplayBinding: () => replayBindingRef.current,
         onRecordStep: (s, inp) => replaySessionRef.current.recordStep(s, inp),
         getActiveGhost: () => activeGhostRef.current?.ghost ?? null,
@@ -335,6 +358,9 @@ function FractureMobileApp() {
       resetTouchState(touchStateRef.current);
       setCanSaveReplay(false);
 
+      const runNarr = getNarrativeState(p);
+      const territory = mode === 'tutorial' ? undefined : buildReplayFactionTerritory(runNarr);
+      const fragments = mode === 'tutorial' ? [] : runNarr.transponderFragments;
       sim.resetRun({
         seed: cleanSeed,
         chassisId: p.selectedChassis,
@@ -345,10 +371,13 @@ function FractureMobileApp() {
         bestScore: p.bestScore,
         bestWave: p.bestWave,
         muted: p.muted,
+        factionTerritory: territory,
+        transponderFragments: fragments,
       });
       sim.setPhase('PLAYING');
 
       if (mode !== 'tutorial') {
+        persistProgress((prev) => markIntrigueShown(prev));
         replaySessionRef.current.start(sim, {
           seed: cleanSeed,
           chassisId: p.selectedChassis,
@@ -357,6 +386,8 @@ function FractureMobileApp() {
           activeMutators: p.activeMutators,
           reducedMotion: p.reducedMotion,
           muted: p.muted,
+          factionTerritory: territory,
+          transponderFragments: fragments,
         });
       }
 
@@ -371,7 +402,7 @@ function FractureMobileApp() {
     const sim = simRef.current!;
     resetTouchState(touchStateRef.current);
     if (sim.phase === 'PLAYING') sim.setPhase('PAUSED');
-    else if (sim.phase === 'PAUSED') sim.setPhase('PLAYING');
+    else if (sim.phase === 'PAUSED' && !sim.campaignFinalePending) sim.setPhase('PLAYING');
     setHud(sim.getHudSnapshot());
   }, []);
 
@@ -488,7 +519,7 @@ function FractureMobileApp() {
 
   const handlePlayReplay = useCallback((entry: SavedReplayEntry) => {
     const m = getMessages(localeRef.current).replay;
-    if ((entry.version ?? 1) < 10) {
+    if ((entry.version ?? 1) < REPLAY_FORMAT_VERSION) {
       setStatusMessage({
         ok: false,
         text: formatText(m.incompatiblePlay, { version: entry.version ?? 1 }),
@@ -509,7 +540,7 @@ function FractureMobileApp() {
   const handleCopyReplayCode = useCallback(
     async (entry: SavedReplayEntry) => {
       const m = getMessages(localeRef.current).replay;
-      if ((entry.version ?? 1) < 10) {
+      if ((entry.version ?? 1) < REPLAY_FORMAT_VERSION) {
         setStatusMessage({
           ok: false,
           text: formatText(m.incompatibleExport, { version: entry.version ?? 1 }),
@@ -561,6 +592,10 @@ function FractureMobileApp() {
 
   const handleTurboChange = useCallback((active: boolean) => {
     touchStateRef.current.turbo = active;
+  }, []);
+
+  const handleInteractHoldChange = useCallback((active: boolean) => {
+    interactHeldRef.current = active;
   }, []);
 
   const showTopNav = activeView !== 'play' || hud.phase === 'TITLE_MENU';
@@ -678,6 +713,7 @@ function FractureMobileApp() {
             onAimStick={handleAimStick}
             onDriftChange={handleDriftChange}
             onTurboChange={handleTurboChange}
+            onInteractHoldChange={handleInteractHoldChange}
             activeTransmission={activeTransmission}
             onDismissTransmission={() => {
               if (transmissionTimerRef.current) {
@@ -760,6 +796,26 @@ function FractureMobileApp() {
               persistProgress(() => res.progress);
               setStatusMessage({ ok: true, text: `+${res.scrapAwarded}` });
             }}
+            onResolveValveChoice={(choice: 'dismantle' | 'detour') => {
+              const res = resolveValveChoice(progressRef.current, choice);
+              if (!res.ok) return;
+              persistProgress(() => res.progress);
+            }}
+            onMarkSceneSeen={(scene: 'chapter_4' | 'chapter_5' | 'common_epilogue') => {
+              const next = markCanonSceneSeen(progressRef.current, scene);
+              if (next === progressRef.current) return;
+              persistProgress(() => next);
+            }}
+            onResolveConfession={(confessed: boolean) => {
+              const res = resolveConfessionChoice(progressRef.current, confessed);
+              if (!res.ok) return;
+              persistProgress(() => res.progress);
+            }}
+            onResolveFinalGate={(choice: FinalGateChoice) => {
+              const res = resolveFinalGateChoice(progressRef.current, choice);
+              if (!res.ok) return;
+              persistProgress(() => res.progress);
+            }}
             isOperationLocked={hud.phase === 'PLAYING'}
           />
         ) : activeView === 'contracts' ? (
@@ -768,6 +824,44 @@ function FractureMobileApp() {
           <GuideScreen />
         )}
       </View>
+      <CampaignFinaleModal
+        narrative={getNarrativeState(progress)}
+        onBeginFinalConversation={() => {
+          const res = beginFinalConversation(progressRef.current);
+          if (!res.ok) return;
+          persistProgress(() => res.progress);
+        }}
+        onAdvanceToConfession={() => {
+          const res = advanceToConfessionChoice(progressRef.current);
+          if (!res.ok) return;
+          persistProgress(() => res.progress);
+        }}
+        onResolveConfession={(confessed: boolean) => {
+          const res = resolveConfessionChoice(progressRef.current, confessed);
+          if (!res.ok) return;
+          persistProgress(() => res.progress);
+        }}
+        onResolveFinalGate={(choice: FinalGateChoice) => {
+          const res = resolveFinalGateChoice(progressRef.current, choice);
+          if (!res.ok) return;
+          persistProgress(() => res.progress);
+        }}
+        onAdvanceToEpilogue={() => {
+          const res = advanceToEpilogue(progressRef.current);
+          if (!res.ok) return;
+          persistProgress(() => res.progress);
+        }}
+        onCompleteFinale={() => {
+          const res = completeCampaignFinaleState(progressRef.current);
+          if (!res.ok) return;
+          persistProgress(() => res.progress);
+          const sim = simRef.current;
+          if (sim && sim.completeCampaignFinale()) {
+            setCanSaveReplay(sim.expeditionMode !== 'tutorial' && sim.simulationTick > 10);
+            setHud(sim.getHudSnapshot());
+          }
+        }}
+      />
       </View>
     </MobileI18nProvider>
   );

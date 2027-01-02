@@ -500,6 +500,7 @@ export interface FractureMessages {
     archiveHeading: string;
     archiveSubtitle: string;
     tabs: {
+      story: string;
       chapters: string;
       operations: string;
       factions: string;
@@ -584,17 +585,19 @@ export interface FractureMessages {
     event: {
       radioTitle: string;
       convoyIntercepted: string;
+      convoyInterceptedAllied: string;
       ambushCleared: string;
       signalLost: string;
     };
     ending: {
       title: string;
+      awaitingTurn: string;
       directorate: string;
       iron_nomads: string;
       salvagers_union: string;
       remnants: string;
     };
-    cast: Record<'sora' | 'brask' | 'maren' | 'kael' | 'custodian', { name: string; role: string }>;
+    cast: Record<'vela' | 'sora' | 'brask' | 'maren' | 'kael' | 'ilan' | 'k9' | 'custodian', { name: string; role: string }>;
     opLabels: {
       heading: string;
       active: string;
@@ -606,7 +609,13 @@ export interface FractureMessages {
       noneActive: string;
     };
     operations: Record<
-      'op_last_convoy' | 'op_unsigned_fire' | 'op_salt_echo',
+      | 'op_last_convoy'
+      | 'op_unsigned_fire'
+      | 'op_salt_echo'
+      | 'op_dir_lockdown'
+      | 'op_nom_convoy_corridor'
+      | 'op_sal_bypass_rig'
+      | 'op_rem_signal_ledger',
       { title: string; summary: string; steps: string[] }
     >;
     relicLabels: {
@@ -635,13 +644,227 @@ export interface FractureMessages {
       | 'dredger_cleared'
       | 'sovereign_fallen'
       | 'warden_opened'
+      | 'line_sealed'
       | 'trusted_contact',
       { title: string; desc: string }
     >;
     props: Record<
-      'abandoned_wreck' | 'signal_relay' | 'warning_beacon' | 'black_box_cache',
+      'abandoned_wreck' | 'signal_relay' | 'warning_beacon' | 'black_box_cache' | 'valve_pump',
       { label: string; scanLine: string; destroyLine: string }
     >;
+    episode: {
+      heading: string;
+      intrigueTitle: string;
+      anticipationTitle: string;
+      openQuestionLabel: string;
+      openArchiveAction: string;
+      pendingDecisionHint: string;
+      beats: Record<'intrigue' | 'discovery' | 'revelation' | 'anticipation', string>;
+      outcomeVictory: string;
+      outcomeDefeat: string;
+      openQuestions: Record<
+        | 'q_who_is_calling'
+        | 'q_valve_price'
+        | 'q_foundry_supplies'
+        | 'q_who_closed_gate'
+        | 'q_full_signal'
+        | 'q_after_the_turn',
+        { title: string; intrigueLine: string; anticipationLine: string }
+      >;
+    };
+    evacuation: {
+      heading: string;
+      levels: Record<'minimal' | 'partial' | 'broad', string>;
+      valveLabel: string;
+      valveStates: Record<'pending' | 'intact' | 'dismantled', string>;
+      pumpLabel: string;
+      pumpStates: {
+        pendingIntact: string;
+        pendingDismantled: string;
+        openIntact: string;
+        openDismantled: string;
+        sealIntact: string;
+        sealDismantled: string;
+      };
+      routeSupportLabel: string;
+      routeSupport: Record<'full' | 'limited' | 'none', string>;
+      convoyLabel: string;
+      convoyStates: Record<'allied' | 'neutral' | 'hostile', string>;
+      neverAllSavedNote: string;
+    };
+    scenes: {
+      heading: string;
+      lockedHint: string;
+      markRead: string;
+      seenTag: string;
+      ch1: {
+        title: string;
+        fragmentLine: string;
+        soraPrompt: string;
+        velaLie: string;
+        note: string;
+      };
+      ch2: {
+        title: string;
+        marenOffer: string;
+        soraContext: string;
+        dismantleCostNote: string;
+        detourCostNote: string;
+        holdToDismantle: string;
+        holdingLabel: string;
+        holdHint: string;
+        detourBtn: string;
+        resolvedDismantled: string;
+        resolvedDetour: string;
+        valveDismantledTitle: string;
+        valveDismantledRadio: string;
+      };
+      ch3: {
+        title: string;
+        summary: string;
+        kaelNote: string;
+      };
+      ch4: {
+        title: string;
+        logLine: string;
+        soraLieFound: string;
+        soraIfIntact: string;
+        soraIfDismantled: string;
+      };
+      ch5: {
+        title: string;
+        fullMessage: string;
+        ilanReason: string;
+        memoryFull: string;
+        memoryFaded: string;
+        techCompleteNote: string;
+      };
+      ch6: {
+        title: string;
+        rulesHeading: string;
+        ruleDischarge: string;
+        ruleManualCut: string;
+        ruleValve: string;
+        ruleOpenVsSeal: string;
+        step1Label: string;
+        zeroPenaltyNote: string;
+        confessBtn: string;
+        silentBtn: string;
+        confessedState: string;
+        silentState: string;
+        step2Label: string;
+        step2Locked: string;
+        openGateBtn: string;
+        sealLineBtn: string;
+      };
+    };
+    endings: Record<
+      'open_confess' | 'open_silent' | 'seal_confess' | 'seal_silent',
+      { title: string; line: string; summary: string; pumpNoteIntact: string; pumpNoteDismantled: string }
+    >;
+    commonEpilogue: {
+      title: string;
+      setting: string;
+      confessedLine: string;
+      silentLine: string;
+      markSeen: string;
+    };
+    transponder: {
+      label: string;
+      radioTitle: string;
+      signalTag: string;
+      delayedTag: string;
+      fragmentsTag: string;
+      holdValveHint: string;
+      holdValveBtn: string;
+      holdingValveBtn: string;
+      valveRemovedTag: string;
+      valveIntactTag: string;
+      previewLines: string[];
+      fragments: Record<
+        'frag_static_echo' | 'frag_squad_callsign' | 'frag_foundry_stamp' | 'frag_full_warning',
+        { label: string; line: string; delayedLine: string }
+      >;
+    };
+    discharge: {
+      heading: string;
+      warning: string;
+      surge: string;
+      interrupted: string;
+      interruptedTitle: string;
+      interruptedLine: string;
+      interruptedDelayedLine: string;
+    };
+    k9Terminal: {
+      heading: string;
+      unitLine: string;
+      uptimeLabel: string;
+      uptimeVal: string;
+      filtersLabel: string;
+      filtersVal: string;
+      priorCloseLabel: string;
+      priorCloseVal: string;
+      currentSealLabel: string;
+      currentSealVal: string;
+      statusLabel: string;
+      statusOpen: string;
+      statusSealed: string;
+    };
+    factionOpsHeading: string;
+    endingsCanvas: {
+      openCaptionIntact: string;
+      openCaptionDismantled: string;
+      sealCaptionIntact: string;
+      sealCaptionDismantled: string;
+      epilogueCaption: string;
+      signalLostLabel: string;
+      pipePressureLabel: string;
+      radioRepairLabel: string;
+    };
+    finale: {
+      stageLabels: {
+        K9_DEFEATED: string;
+        FINAL_CONVERSATION: string;
+        CONFESS_OR_REMAIN_SILENT: string;
+        OPEN_OR_SEAL: string;
+        ENDING_SCENE: string;
+        EPILOGUE: string;
+      };
+      k9DefeatedTitle: string;
+      k9DefeatedBody: string;
+      k9DefeatedCta: string;
+      finalConvTitle: string;
+      finalConvBody: string;
+      finalConvCta: string;
+      confessTitle: string;
+      confessBody: string;
+      confessCta: string;
+      silentCta: string;
+      confessZeroPenaltyNote: string;
+      gateTitle: string;
+      gateBody: string;
+      gateNoThirdWayNote: string;
+      openCta: string;
+      sealCta: string;
+      endingTitle: string;
+      endingContinueCta: string;
+      endingOutcomeLabels: {
+        open_confess: string;
+        open_silent: string;
+        seal_confess: string;
+        seal_silent: string;
+      };
+      evacuationSummaryLabel: string;
+      pumpSummaryLabel: string;
+      pumpIntactLabel: string;
+      pumpDismantledLabel: string;
+      epilogueTitle: string;
+      epilogueConfessText: string;
+      epilogueSilentText: string;
+      epilogueCompleteCta: string;
+      commonEpilogueNote: string;
+      valveSourcePendingNote: string;
+    };
   };
 }
 
@@ -780,12 +1003,12 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
     },
     replay: {
       saveAndVerify: 'Gardar e verificar replay',
-      saveCompactBtn: 'Gardar FR10',
+      saveCompactBtn: 'Gardar FR11',
       verifiedOk: 'Replay verificado · 0 diverxencias',
       divergenceAt: 'Diverxencia no tick {tick}',
       portableCodeLabel: 'Código portable de replay',
-      savedCompactNotice: 'Replay gardado (modo compacto) e código FR10 xerado.',
-      savedNotice: 'Replay gardado e código FR10 xerado.',
+      savedCompactNotice: 'Replay gardado (modo compacto) e código FR11 xerado.',
+      savedNotice: 'Replay gardado e código FR11 xerado.',
       codeLabel: 'Código de replay',
       copiedToClipboard: '{label} copiado ao portapapeis.',
       manualFieldReady: '{label} listo no campo de selección manual.',
@@ -795,21 +1018,21 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
       codeCopyFail: 'Non se puido copiar o código.',
       saveVerifyFail: 'Non se puido verificar o replay determinista desta partida.',
       saveStorageFail: 'Erro ao gardar o replay no almacenamento local.',
-      saveOkMobile: 'Replay FR10 verificado e gardado.',
+      saveOkMobile: 'Replay FR11 verificado e gardado.',
       importedVerified: 'Replay importado e verificado (0 diverxencias) · Semente {seed} · Pantasma activada.',
       importedDivergence: 'Replay importado con aviso de diverxencia no tick {tick}.',
       importedMobile: 'Replay {seed} importado ({status}).',
       importedUnverified: 'sen verificar',
-      incompatiblePlay: 'Replay v{version} incompatible coa física e condución v10.',
-      incompatibleExport: 'Replay v{version} incompatible coa exportación FR10.',
+      incompatiblePlay: 'Replay v{version} incompatible coa física e condución v11.',
+      incompatibleExport: 'Replay v{version} incompatible coa exportación FR11.',
       replayLabelWeb: 'Semente {seed} · {score} pts · Hash {hash}',
       errEmpty: 'Introduce un código de replay válido.',
       errTooLarge: 'O código supera o tamaño máximo permitido.',
-      errLegacyVersion: 'Este código pertence á versión {version} e non é compatible coa física e condución v10.',
-      errBadFormat: 'Formato non válido. O código debe ser FR10-<datos>-<checksum>.',
+      errLegacyVersion: 'Este código pertence á versión {version} e non é compatible coa física e condución v11.',
+      errBadFormat: 'Formato non válido. O código debe ser FR11-<datos>-<checksum>.',
       errBadChecksum: 'Código alterado ou corrupto: o checksum non coincide.',
       errDecodeFail: 'Non se puido decodificar a carga útil do replay.',
-      errSchemaFail: 'O replay non cumpre o esquema de validación v10.',
+      errSchemaFail: 'O replay non cumpre o esquema de validación v11.',
     },
     garage: {
       heading: 'Garaxe e preparación',
@@ -862,20 +1085,20 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
       replaysHeading: 'Replays gardados e pantasma',
       replaysSavedCount: '{count}/5 gardados',
       noReplaysWeb: 'Aínda non hai replays gardados. Ao rematar unha expedición, preme "Gardar e verificar replay" para validar o seu determinismo e competir contra a túa pantasma.',
-      noReplaysMobile: 'Aínda non hai replays gardados. Remata unha expedición ou importa un código FR10-.',
+      noReplaysMobile: 'Aínda non hai replays gardados. Remata unha expedición ou importa un código FR11-.',
       legacyIncompatible: 'Legado v{version} · Incompatible',
-      verifiedTag: 'v10 · 0 diverxencias',
-      divergenceTag: 'v10 · Div. tick {tick}',
+      verifiedTag: 'v11 · 0 diverxencias',
+      divergenceTag: 'v11 · Div. tick {tick}',
       play: 'Reproducir',
       view: 'Ver',
       ghostActive: 'Pantasma activa',
       enableGhost: 'Activar pantasma',
       deleteReplayAria: 'Eliminar replay',
       lastExportedLabel: 'Último código portable exportado (selección manual dispoñible)',
-      importHeading: 'Importar código de replay (FR10-...)',
-      importDesc: 'Valida o formato v10, o checksum e volve simular a partida antes de gardala e activar a súa pantasma.',
-      importPlaceholder: 'Pega aquí un código FR10-...',
-      importPlaceholderMobile: 'Pega código FR10-...',
+      importHeading: 'Importar código de replay (FR11-...)',
+      importDesc: 'Valida o formato v11, o checksum e volve simular a partida antes de gardala e activar a súa pantasma.',
+      importPlaceholder: 'Pega aquí un código FR11-...',
+      importPlaceholderMobile: 'Pega código FR11-...',
       validateAndImport: 'Validar e importar',
       importBtn: 'Importar',
       controlsHeading: 'Controis, idioma e accesibilidade',
@@ -943,8 +1166,8 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
           detail: 'FractureSimulation e FractureLoopCoordinator corren sen DOM nin React no bucle crítico.',
         },
         {
-          id: 'REPLAY-FR10',
-          title: 'Replays deterministas v10',
+          id: 'REPLAY-FR11',
+          title: 'Replays deterministas v11',
           detail: 'Codificación Base64URL pura (encoding.ts) e entradas cuantizadas (inputFusion.ts).',
         },
         {
@@ -1022,7 +1245,7 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
       extraHeading: 'Titorial, replays e accesibilidade',
       extraBullets: [
         'Desde a pantalla inicial ou Garaxe podes lanzar o Titorial rápido (4 pasos) para practicar condución, derrape, disparo e cadeas de barrís, con opción de omitir en calquera momento.',
-        'Cada replay verificado pode exportarse como código portable FR10-... con checksum e validación estrita, ou compartir a semente mediante ?seed=.',
+        'Cada replay verificado pode exportarse como código portable FR11-... con checksum e validación estrita, ou compartir a semente mediante ?seed=.',
         'A cámara aplica zoom adaptativo e o minimapa recolócase automaticamente en pantallas estreitas para non estorbar aos controis táctiles.',
         'O axuste de Movemento reducido (respectando tamén a preferencia do sistema) atenúa sacudidas, escintileos, transicións e ondas nos charcos.',
       ],
@@ -1045,10 +1268,10 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
           ],
         },
         {
-          title: 'Paridade e replays FR10',
+          title: 'Paridade e replays FR11',
           items: [
             'Toda partida usa paso fixo de 60 Hz e entradas cuantizadas compatibles coa versión Web.',
-            'Comparte códigos FR10-... desde o Garaxe para verificar 0 diverxencias entre móbil e escritorio.',
+            'Comparte códigos FR11-... desde o Garaxe para verificar 0 diverxencias entre móbil e escritorio.',
             'O botón Atrás de Android pausa ou reanuda a partida; saír a segundo plano pausa automaticamente.',
           ],
         },
@@ -1454,8 +1677,9 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
     },
     narrative: {
       archiveHeading: 'Arquivo',
-      archiveSubtitle: 'Rexistros fragmentados, faccións do val e sinais da túa antiga escolta.',
+      archiveSubtitle: 'Rexistros da corentena, faccións do val e a última voz que Vela non soubo esquecer.',
       tabs: {
+        story: 'Escenas',
         chapters: 'Capítulos',
         operations: 'Operacións',
         factions: 'Faccións',
@@ -1465,12 +1689,12 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
         dilemma: 'Dilema',
       },
       protagonistName: 'Vela',
-      protagonistRole: 'Antigo escolta de convoi · recuperador independente',
+      protagonistRole: 'Antigo escolta de convoi · recuperadora independente',
       protagonistMotivation:
-        'Un transpondedor incompleto da túa escuadra desaparecida segue captando eco baixo o val.',
+        'Un fragmento de voz pola radio do Salar leva un ano chamando polo nome de Vela. Non volve só por chatarra.',
       mysteryLabel: 'Misterio central',
       mysteryQuestion:
-        'Quen mantén acesas as instalacións automatizadas da Fractura e por que tragan cada convoi que entra?',
+        'Que pasou realmente cando pecharon a compuerta do Salar hai un ano e quen mantén acesa a liña?',
       regionalMysteryLabel: 'Enigma rexional',
       progressChapters: '{count}/{total} capítulos',
       progressLogs: '{count}/{total} rexistros',
@@ -1497,36 +1721,36 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
       radioDismiss: 'Pechar',
       radioTag: 'Radio',
       replayMutedNote: 'Os replays non desbloquean historia nin reputación.',
-      epilogueHeading: 'Epílogo activo · {faction}',
+      epilogueHeading: 'Estado do turno · {faction}',
       chapters: {
         chapter_1: {
-          title: '1. Eco no Patio',
-          summary: 'A primeira incursión atopa manifestos de carga datados despois da evacuación oficial.',
-          unlockHint: 'Completa ou remata unha expedición no Patio Ocre',
+          title: '1. A voz',
+          summary: 'No Patio Ocre chega un fragmento cortado: «Vela… [ruído]… a porta.» Vela cálalle a Sora que era a voz de Ilan.',
+          unlockHint: 'Remata ou cae nunha expedición no Patio Ocre',
         },
         chapter_2: {
-          title: '2. Tráfico na Ruta',
-          summary: 'Unha facción organizada intervén a túa radio tras o primeiro choque nunha ruta de abastecemento.',
+          title: '2. A ruta — O prezo',
+          summary: 'Maren ofrece un atallo rápido se Vela desmonta unha válvula secundaria que protexe a bomba de auga onde traballa a nai de Sora.',
           unlockHint: 'Resolve un evento de sector ou chega ao sector 2',
         },
         chapter_3: {
-          title: '3. O Forno Esperto',
-          summary: 'A Fundición Cinza segue forxando blindaxe baixo unha orde sen sinatura.',
-          unlockHint: 'Entra na Fundición Cinza ou vence ao primeiro xefe',
+          title: '3. O forno',
+          summary: 'A Fundición Cinza fabrica filtros e racións para manter vivo a Ilan. K-9 sostiño alí dentro. Kael sabiao.',
+          unlockHint: 'Entra na Fundición Cinza ou decide a válvula no capítulo 2',
         },
         chapter_4: {
-          title: '4. A Frecuencia Fantasma',
-          summary: 'Baixo o Salar Industrial latexa un protocolo de corentena anterior ao colapso.',
+          title: '4. O rexistro',
+          summary: 'K-9 mostra o rexistro do peche manual dun ano atrás. Vela non tiña a chave para selar a liña, só pechou a compuerta.',
           unlockHint: 'Visita o Salar Industrial ou reúne 4 rexistros',
         },
         chapter_5: {
-          title: '5. Quen Garda a Chave',
-          summary: 'O comandante da fundición admite que o blindaxe non era contra os nómades.',
+          title: '5. A chave',
+          summary: 'A transmisión completa chega sen ruído. Ilan ten medo e quere volver a casa, pero pide non abrir a porta.',
           unlockHint: 'Derrota a 2 xefes distintos ou resolve 3 dilemas',
         },
         chapter_6: {
-          title: '6. A Fractura Real',
-          summary: 'A máquina non atacou á xente: mantén pechado un perigo que todas as faccións queren abrir.',
+          title: '6. O turno',
+          summary: 'Coa chave de K-9, Vela decide primeiro se confesa a Ilan a verdade e despois se abre a porta ou sela a liña para sempre.',
           unlockHint: 'Derrota aos 3 xefes distintos ou completa a campaña',
         },
       },
@@ -1534,91 +1758,91 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
         directorate: {
           name: 'The Directorate',
           philosophy: 'Orde e control',
-          interest: 'Sellar as instalacións e monopolizar a enerxía do val.',
-          tension: 'Sacrifica asentamentos enteiros para conter o risco.',
+          interest: 'Manter a corentena industrial e controlar os corredores do val.',
+          tension: 'Pechou rutas enteiras sen explicar o risco real.',
         },
         iron_nomads: {
           name: 'Iron Nomads',
           philosophy: 'Liberdade e supervivencia',
-          interest: 'Manter abertas as rutas comerciais e os corredores de combustible.',
-          tension: 'Cobra peaxes brutais e desmantela barreiras de seguridade.',
+          interest: 'Manter abertas as rutas comerciais, a auga e os pasos de evacuación.',
+          tension: 'Para pasar rápido, ás veces desmontan proteccións secundarias.',
         },
         salvagers_union: {
           name: 'Salvagers Union',
           philosophy: 'Recuperación tecnolóxica',
-          interest: 'Extraer núcleos, planos e armas antes de que se perdan.',
-          tension: 'A súa cobiza esperta máquinas que arrasan sectores enteiros.',
+          interest: 'Extraer filtros, núcleos e planos da rede industrial.',
+          tension: 'Desmonta sistemas activos antes de entender que sostiñan.',
         },
         remnants: {
           name: 'The Remnants',
           philosophy: 'Preservación',
-          interest: 'Custodiar a memoria e os restos intactos da civilización anterior.',
-          tension: 'Prefire deixar caer aos vivos antes que profanar as ruínas.',
+          interest: 'Custodiar os rexistros da evacuación e a memoria do que pasou.',
+          tension: 'Garda silencios que chegan demasiado tarde para os vivos.',
         },
       },
       regionalMysteries: {
-        patio_ocre: 'Por que os manifestos do patio teñen datas posteriores á evacuación?',
-        fundicion_ceniza: 'Quen volveu acender os fornos autónomos e para quen forxan?',
-        salar_industrial: 'Que repite a transmisión cifrada baixo a costra de salmuera?',
+        patio_ocre: 'Por que alguén segue transmitindo desde dentro despois da evacuación oficial?',
+        fundicion_ceniza: 'Quen segue encargando filtros e racións á Fundición Cinza e por que Kael o ocultou?',
+        salar_industrial: 'Que garda K-9 tras a compuerta do Salar e por que sostén a liña en marcha?',
       },
       logs: {
         patio_manifest: {
           title: 'Manifesto 04-B',
-          body: 'Tres días despois da orde de abandono, alguén asinou a saída de doce tanques de fuel cara ao sur.',
+          body: 'Tres días despois da evacuación oficial, a saída sur seguiu rexistrando caixas de filtros e auga.',
         },
         patio_convoy_ping: {
           title: 'Bucle de baliza',
-          body: 'Un convoi sen matrícula pide paso pola ruta norte. A mesma voz responde con estática metálica.',
+          body: 'Un convoi sen matrícula pide paso pola ruta norte. A mesma portadora corta todas as frases.',
         },
         patio_dredger_box: {
           title: 'Caixa negra Mk-III',
-          body: 'O dragador seguiu excavando porque ninguén revogou o código de evacuación da escuadra de Vela.',
+          body: 'O dragador seguiu excavando baixo a orde de corentena. Sobre o paradoiro do resto da escuadra de Vela non hai confirmación.',
         },
         foundry_ignition: {
           title: 'Rexistro de ignición',
-          body: 'Os queimadores non se reactivaron sós: recibiron un pulso manual desde a estación de mando.',
+          body: 'Os fornos non traballan para a guerra: producen filtros respirables e racións seladas a ritmo constante.',
         },
         foundry_armor_order: {
-          title: 'Orde de blindaxe',
-          body: 'Cada placa saída do forno leva grosor extra contra descargas voltaicas, non contra munición nómada.',
+          title: 'Orde de subministración',
+          body: 'As placas de blindaxe reforzan conductos contra descargas do Salar. Kael asinou o último envío sen deixar nota.',
         },
         foundry_sovereign_tape: {
-          title: 'Cinta do Soberano',
-          body: '«Non construímos isto para reinar. Construímolo para aguantar cando o Salar rompa o selo.»',
+          title: 'Cinta do forno',
+          body: '«O forno só segue aceso porque alguén alí dentro precisa respirar. O resto é problema voso.»',
         },
         salt_carrier_wave: {
           title: 'Onda portadora K-9',
-          body: 'A frecuencia do salar repite tres coordenadas e unha advertencia: non desactivar os relés.',
+          body: 'A frecuencia do salar repite unha mensaxe entrecortada desde o interior. O filtro de ruído deixa pasar só a palabra «porta».',
         },
         salt_quarantine_seal: {
-          title: 'Selo de corentena',
-          body: 'O complexo non colapsou por erro. Illárono desde dentro para frear unha reaccion en cadea.',
+          title: 'Protocolo de corentena',
+          body: 'A Fractura declarouse como evacuación para encubrir un protocolo interno contra unha reacción industrial en cadea.',
         },
         salt_master_archive: {
-          title: 'Arquivo mestre',
-          body: 'Os convois perdidos entraron buscando botín e activaron o peche automático. Vela só seguiu o eco.',
+          title: 'Rexistro de peche',
+          body: 'Hai un ano a compuerta pechouse de forma manual sen usar a chave de K-9. A liña quedou intacta; o que estaba dentro quedou illado.',
         },
         fac_directorate_memo: {
           title: 'Circular de contención',
-          body: 'Directorate autoriza pechar as rutas externas aínda que queden corredores illados.',
+          body: 'Directorate autoriza pechar as rutas externas aínda que queden corredores illados sen evacuación completa.',
         },
         fac_nomads_chart: {
           title: 'Carta de rutas grises',
-          body: 'Os Iron Nomads coñecen un desvío polo perímetro seco que evita os sensores de Directorate.',
+          body: 'Os Iron Nomads coñecen un desvío polo perímetro seco que evita os sensores e deixa as bombas de auga intactas.',
         },
         fac_salvagers_spec: {
-          title: 'Esquema de recuperación',
-          body: 'Salvagers Union marcou tres núcleos activos cos que alimentar unha rede enteira fóra do val.',
+          title: 'Esquema de filtros',
+          body: 'Salvagers Union documentou o circuíto que desvía enerxía dos fornos aos filtros do Salar.',
         },
         fac_remnants_oath: {
           title: 'Xuramento da cinza',
-          body: 'Os Remnants prometen non borrar os nomes da antiga instalación nin entregar a chave mestra.',
+          body: 'Os Remnants conservan os rexistros intactos, incluídos os peches manuais que ninguén quixo asinar.',
         },
       },
       dilemmas: {
         dilemma_first_event: {
           title: 'Manifesto interceptado',
-          prompt: 'O convoi levaba rutas sen cifrar. Dúas faccións reclaman o disco antes de que o sinal se apague.',
+          prompt: 'O convoi levaba rutas de evacuación. Dúas faccións reclaman o disco antes de que o sinal se apague.',
           options: [
             {
               label: 'Entregar a The Directorate',
@@ -1632,7 +1856,7 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
         },
         dilemma_dredger_box: {
           title: 'Caixa negra do Dragador',
-          prompt: 'O núcleo do Mk-III garda datos industriais e o último aviso da túa escuadra.',
+          prompt: 'O núcleo do Mk-III garda datos de subministración e pistas sen pechar sobre a escuadra de Vela.',
           options: [
             {
               label: 'Vender a Salvagers Union',
@@ -1646,7 +1870,7 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
         },
         dilemma_sovereign_ledger: {
           title: 'Libro da Fundición',
-          prompt: 'As listas de blindaxe poden abrir rutas seguras ou reactivar maquinaria antiga.',
+          prompt: 'As listas de filtros poden abrir rutas de evacuación ou acelerar a desmontaxe de válvulas.',
           options: [
             {
               label: 'Compartir con Iron Nomads',
@@ -1659,15 +1883,15 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
           ],
         },
         dilemma_salt_truth: {
-          title: 'A chave do Salar',
-          prompt: 'Despois de K-9, alguén debe decidir se a corentena se reforza ou se preserva intacta.',
+          title: 'Rexistro de evacuación',
+          prompt: 'Co acceso á liña aberto, dúas faccións queren xestionar as rutas de evacuación fóra do Salar.',
           options: [
             {
               label: 'Entregar control a Directorate',
               consequence: '+28 Directorate · -10 Iron Nomads · rexistro exclusivo',
             },
             {
-              label: 'Selar cos Remnants',
+              label: 'Preservar cos Remnants',
               consequence: '+28 The Remnants · -10 Salvagers Union · rexistro exclusivo',
             },
           ],
@@ -1676,55 +1900,60 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
       bosses: {
         dredger_mk3: {
           speaker: 'Núcleo Dragador Mk-III',
-          preTitle: 'Directiva obsoleta · Patio Ocre',
-          preLine: '«Perímetro sen evacuar. Repito: ninguén sae ata completar a escavación.»',
+          preTitle: 'Directiva de corentena · Patio Ocre',
+          preLine: '«Perímetro baixo protocolo interno. Ninguén cruza cara á Fundición sen autorización.»',
           postTitle: 'Caixa negra recuperada',
-          postLine: '«Última gravación: a escuadra de Vela desviouse cara á fundición buscando refuxio.»',
+          postLine: '«Rastro localizado: os últimos filtros saíron cara aos fornos antes do peche.»',
         },
         slag_sovereign: {
           speaker: 'Soberano de Escoria Mk-V',
-          preTitle: 'Comandante da fundición · Fundición Cinza',
-          preLine: '«Outro recadeiro de fóra? Esta chatarra non se apaga mentres eu respire.»',
-          postTitle: 'Transmisión final',
-          postLine: '«As placas eran para frear o que dorme baixo o sal. Agora toca a vosa quenda.»',
+          preTitle: 'Vixía da fundición · Fundición Cinza',
+          preLine: '«Esta cadea non para. Alguén leva un ano recollendo racións e filtros aquí.»',
+          postTitle: 'Cinta do forno',
+          postLine: '«Non era para a guerra. Se paras a descarga, que non chegue á xente do val.»',
         },
         voltaic_guardian: {
           speaker: 'Gardiá Voltaica K-9',
-          preTitle: 'Protocolo de corentena · Salar Industrial',
-          preLine: '«Risco non contido. Cada intruso acelera unha segunda Fractura.»',
-          postTitle: 'Arquivo mestre aberto',
-          postLine: '«Custodia transferida. O selo xa non depende da máquina, senón de quen manda no val.»',
+          preTitle: 'Custodia da liña · Salar Industrial',
+          preLine: '«Peche previo sen chave rexistrado. A liña segue activa. Presenta a autorización.»',
+          postTitle: 'Chave entregada',
+          postLine: '«Agora tes a chave de selado. Podes abrir a compuerta ou destruír a liña.»',
         },
       },
       biomes: {
         fundicion_ceniza: {
-          radioTitle: 'Sinal de Salvagers Union',
-          radioLine: '«Os fornos seguen quentes. Alguén leva anos fabricando aí dentro sen render contas.»',
+          radioTitle: 'Liña da Fundición',
+          radioLine: '«Os fornos seguen quentes. Non producen munición: fan filtros e racións.»',
         },
         salar_industrial: {
-          radioTitle: 'Aviso de The Remnants',
-          radioLine: '«Baixo a salmuera hai máis ca ferruxe. Escoita o relé antes de premer o gatillo.»',
+          radioTitle: 'Onda do Salar',
+          radioLine: '«A portadora repite o nome de Vela. Non é un eco de máquina.»',
         },
       },
       event: {
         radioTitle: 'Interceptación de ruta',
-        convoyIntercepted: '«Convoi asegurado. As faccións xa saben que tes as súas frecuencias.»',
-        ambushCleared: '«Emboscada despejada. Aínda queda eco metálico nos repetidores do sector.»',
+        convoyIntercepted: '«Convoi asegurado. As faccións moven rutas segundo a túa última decisión.»',
+        convoyInterceptedAllied: '«Maren limpa o corredor. Os Iron Nomads abren paso para a evacuación.»',
+        ambushCleared: '«Emboscada despejada. Aínda queda estática nos repetidores do sector.»',
         signalLost: '«O sinal perdeu forza tras o paso do convoi, pero deixou rastro no arquivo.»',
       },
       ending: {
-        title: 'Fin do protocolo · Vela',
-        directorate: 'Directorate volve levantar as barreiras. O val cala, pero o prezo págase fóra.',
-        iron_nomads: 'Os Iron Nomads abren as rutas de par en par. Liberdade de paso, risco permanente.',
-        salvagers_union: 'Salvagers Union acende a nova rede industrial con pezas que ninguén comprendía do todo.',
-        remnants: 'The Remnants pechan os arquivos con respecto. A memoria queda intacta baixo o sal.',
+        title: 'Despois do turno · Vela',
+        awaitingTurn: 'Chegaches á compuerta coa chave de K-9. Abre Escenas no Arquivo para facer o teu turno.',
+        directorate: 'Directorate reforza o perímetro externo. A historia de Vela e Ilan decídese na compuerta.',
+        iron_nomads: 'Os Iron Nomads manteñen corredores abertos para evacuar parte do val.',
+        salvagers_union: 'Salvagers Union mantén activos os fornos e filtros da ruta.',
+        remnants: 'The Remnants gardan o rexistro completo do peche.',
       },
       cast: {
+        vela: { name: 'Vela', role: 'Recuperadora' },
         sora: { name: 'Sora', role: 'Operadora de radio' },
         brask: { name: 'Brask', role: 'Xefe de taller' },
         maren: { name: 'Maren', role: 'Contacto nómada' },
         kael: { name: 'Kael', role: 'Piloto retirado' },
-        custodian: { name: 'Custodio', role: 'Voz antagonista' },
+        ilan: { name: 'Ilan', role: 'Voz trala porta' },
+        k9: { name: 'K-9', role: 'Custodia da liña' },
+        custodian: { name: 'K-9', role: 'Custodia da liña' },
       },
       opLabels: {
         heading: 'Operacións narrativas',
@@ -1739,7 +1968,7 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
       operations: {
         op_last_convoy: {
           title: 'O derradeiro convoi',
-          summary: 'Maren rastrexou un convoi perdido no Patio Ocre antes de que se perdese o seu sinal.',
+          summary: 'Maren rastrexou un envío de filtros perdido no Patio Ocre antes de cortarse o sinal.',
           steps: [
             'Resolve un evento de sector',
             'Escanea ou destrúe un resto no sector',
@@ -1748,7 +1977,7 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
         },
         op_unsigned_fire: {
           title: 'Lume sen sinatura',
-          summary: 'Brask detectou relés que acenden a Fundición Cinza sen orde oficial.',
+          summary: 'Brask detectou relés que manteñen acesos os fornos de filtros sen orde oficial.',
           steps: [
             'Entra na Fundición Cinza',
             'Escanea ou destrúe 2 relés ou restos',
@@ -1757,11 +1986,43 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
         },
         op_salt_echo: {
           title: 'Ecos baixo o sal',
-          summary: 'Kael escoita unha baliza de corentena no Salar Industrial que pide silencio.',
+          summary: 'Kael coñece esa frecuencia do Salar. Non explica por que gardou silencio.',
           steps: [
             'Entra no Salar Industrial',
             'Escanea ou destrúe unha baliza de aviso',
             'Resolve un evento ou enfronta a K-9',
+          ],
+        },
+        op_dir_lockdown: {
+          title: 'Expediente selado',
+          summary: 'O Directorio ofrece paso franco se aseguras os rexistros de acceso no Patio Ocre.',
+          steps: [
+            'Resolve un evento de sector',
+            'Examina un resto ou caixa negra',
+          ],
+        },
+        op_nom_convoy_corridor: {
+          title: 'Corredor da Cuenca',
+          summary: 'Os Iron Nomads abren vehículos de evacuación se protexes o traslado no camiño.',
+          steps: [
+            'Completa un convoi de evacuación',
+            'Supera unha oleada activa',
+          ],
+        },
+        op_sal_bypass_rig: {
+          title: 'Ponte de filtros',
+          summary: 'A Unión de Chatarreiros axusta válvulas e blindaxes para amortecer as descargas.',
+          steps: [
+            'Entra na Fundición Cinza',
+            'Resiste unha descarga do núcleo',
+          ],
+        },
+        op_rem_signal_ledger: {
+          title: 'Frecuencia da escuadra',
+          summary: 'Os Remnants rescatan balizas antigas para reconstruír o transpondedor de Vela.',
+          steps: [
+            'Recupera 2 fragmentos do transpondedor',
+            'Escanea unha baliza no Salar',
           ],
         },
       },
@@ -1777,28 +2038,28 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
       relics: {
         black_box: {
           name: 'Caixa negra',
-          lore: 'Gravación de cabina que confirma o desvío manual do convoi cara aos fornos.',
-          radioLine: '«Caixa negra asegurada. Vela tiña razón: o desvío foi orde humana.»',
+          lore: 'Gravación de cabina con envíos de filtros e racións cara ao interior do val.',
+          radioLine: '«Caixa negra asegurada. Alguén leva un ano enviando subministración cara dentro.»',
         },
         military_log: {
-          name: 'Bitácora militar',
-          lore: 'Rexistro táctico anterior á evacuación que menciona un selo baixo a salmuera.',
-          radioLine: '«Teño a bitácora. O bloqueo do val empezou antes da primeira brecha.»',
+          name: 'Bitácora de evacuación',
+          lore: 'Orde oficial que declara a Fractura como evacuación mentres encobre a corentena.',
+          radioLine: '«Teño a bitácora. O peche declarouse como evacuación antes de informar ao val.»',
         },
         industrial_blueprint: {
-          name: 'Plano industrial',
-          lore: 'Esquema de blindaxe illante pensado para resistir descargas voltaicas prolongadas.',
-          radioLine: '«Ese plano non é para guerra de estradas. Está deseñado contra arcos K-9.»',
+          name: 'Plano de válvula',
+          lore: 'Esquema da válvula secundaria que desvía o rebote da liña lonxe da bomba de auga.',
+          radioLine: '«Ese circuíto non é de armas. Protexe as bombas de auga do exterior.»',
         },
         experimental_core: {
-          name: 'Núcleo experimental',
-          lore: 'Estabilizador térmico que mantén vivo o perímetro autónomo sen combustión.',
-          radioLine: '«Non o abras sen blindaxe. Ese núcleo aínda latexa coa rede antiga.»',
+          name: 'Núcleo de soporte',
+          lore: 'Estabilizador que mantivo funcionando a ventilación e os filtros de K-9.',
+          radioLine: '«Ese núcleo estivo alimentando o soporte vital do Salar.»',
         },
         unknown_tech: {
-          name: 'Tecnoloxía descoñecida',
-          lore: 'Peza resonante sen marca de fabricante que contesta ás frecuencias de radio.',
-          radioLine: '«Non pertence a ningunha facción. Deixádea onde estaba antes de espertala.»',
+          name: 'Peza resonante',
+          lore: 'Módulo de radio sen marca que reenvía a portadora limpa ata a superficie.',
+          radioLine: '«Non responde a ningunha facción. Só reenvía a voz de dentro.»',
         },
       },
       flagLabels: {
@@ -1810,54 +2071,370 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
       worldFlags: {
         convoy_disrupted: {
           title: 'Ruta alterada',
-          desc: 'Os convois da zona xa desvían a súa frecuencia tras a túa interceptación.',
+          desc: 'Os convois da zona desvían a súa frecuencia tras a túa interceptación.',
         },
         foundry_sabotaged: {
           title: 'Forno intervido',
-          desc: 'Brask aproveita os relés alterados para seguir a produción da Fundición.',
+          desc: 'Brask segue a saída de filtros e racións da Fundición.',
         },
         salt_beacon_decoded: {
           title: 'Baliza descifrada',
-          desc: 'A portadora do Salar agora inclúe advertencias para futuras expedicións.',
+          desc: 'A portadora do Salar agora deixa pasar a voz enteira sen tanto ruído.',
         },
         dredger_cleared: {
           title: 'Patio despexado',
-          desc: 'O Dragador Mk-III deixou de bloquear a saída norte do Patio Ocre.',
+          desc: 'O Dragador Mk-III deixou de bloquear o paso cara aos fornos.',
         },
         sovereign_fallen: {
-          title: 'Soberano caído',
-          desc: 'As ordes de blindaxe da Fundición xa non teñen comandante que as firme.',
+          title: 'Forno aberto',
+          desc: 'Os envíos de filtros e racións da Fundición quedaron ao descuberto.',
         },
         warden_opened: {
-          title: 'Selo aberto',
-          desc: 'O protocolo de K-9 pasou de automático a decisión directa das faccións.',
+          title: 'Compuerta aberta',
+          desc: 'Vela abriu a compuerta para sacar a Ilan. A descarga completa acadou a Cuenca Baixa.',
+        },
+        line_sealed: {
+          title: 'Liña selada',
+          desc: 'Vela usou a chave de K-9 para destruír a liña de forma irreversible.',
         },
         trusted_contact: {
           title: 'Contacto de confianza',
-          desc: 'Maren retransmite avisos directos pola radio dos corredores.',
+          desc: 'Maren avisa pola radio cando cambian os corredores.',
         },
       },
       props: {
         abandoned_wreck: {
           label: 'Vehículo abandonado',
-          scanLine: '«Restos da escuadra anterior. O chasis aínda garda telemetría útil.»',
-          destroyLine: '«Chatarra solta entre o óxido. Oxalá non perdesemos a súa cinta.»',
+          scanLine: '«Chasis da anterior escolta. Sen confirmación do destino do resto da escuadra.»',
+          destroyLine: '«Chatarra solta entre o óxido. Parte do rexistro perdeuse.»',
         },
         signal_relay: {
           label: 'Relé de sinal',
-          scanLine: '«Relé sincronizado. O eco da fundición chega moito máis limpo agora.»',
-          destroyLine: '«Relé anulado. Quen escoitase desde o outro lado quedou a cegas.»',
+          scanLine: '«Relé sincronizado. O ruído sobre a voz baixa un pouco.»',
+          destroyLine: '«Relé anulado. Ese corredor perde cobertura de radio.»',
         },
         warning_beacon: {
           label: 'Baliza de aviso',
-          scanLine: '«Baliza lida. Non era un chamamento de auxilio: era unha fronteira.»',
-          destroyLine: '«Baliza silenciada. Alguén no salar acaba de notar o baleiro.»',
+          scanLine: '«Baliza lida. Marca o límite da corentena interna.»',
+          destroyLine: '«Baliza silenciada. Alguén na ruta vai entrar sen aviso.»',
         },
         black_box_cache: {
           label: 'Depósito de caixa negra',
-          scanLine: '«Contedor aberto en limpo. Os datos van directos ao arquivo.»',
-          destroyLine: '«Pechadura reventada. Parte do rexistro sobreviviu ao impacto.»',
+          scanLine: '«Contedor aberto en limpo. Os rexistros van ao arquivo.»',
+          destroyLine: '«Pechadura reventada. Parte da cinta sobreviviu ao golpe.»',
         },
+        valve_pump: {
+          label: 'Bomba e válvula secundaria',
+          scanLine: '«A válvula mantén illada a bomba de auga da Cuenca.»',
+          destroyLine: '«Estrutura reforzada. Só se pode desmontar manualmente.»',
+        },
+      },
+      episode: {
+        heading: 'Episodio {num}',
+        intrigueTitle: 'Antes de saír',
+        anticipationTitle: 'Nova pista ao regresar',
+        openQuestionLabel: 'Pregunta aberta',
+        openArchiveAction: 'Abrir Escenas',
+        pendingDecisionHint: 'Decisión pendente en Escenas',
+        beats: {
+          intrigue: 'Intriga',
+          discovery: 'Descubrimento',
+          revelation: 'Revelación',
+          anticipation: 'Anticipación',
+        },
+        outcomeVictory: 'Volveches coa liña aberta.',
+        outcomeDefeat: 'Caíches na ruta, pero a investigación avanza.',
+        openQuestions: {
+          q_who_is_calling: {
+            title: 'Quen seguía transmitindo?',
+            intrigueLine: 'A gravación repite «Vela… [ruído]… a porta.» Sora pregunta se recoñeces a voz.',
+            anticipationLine: 'No manifesto aparece un envío posterior á evacuación. Quen segue alí dentro?',
+          },
+          q_valve_price: {
+            title: 'Que custa chegar antes?',
+            intrigueLine: 'Maren ofrece desmontar a válvula secundaria para gañar tempo. A bomba de auga depende dela.',
+            anticipationLine: 'A ruta rápida deixa a bomba desprotexida. O desvío custa tempo con Ilan.',
+          },
+          q_foundry_supplies: {
+            title: 'Para quen forxa a Fundición?',
+            intrigueLine: 'Os fornos seguen producindo filtros e racións, non armas. Alguén os recolle.',
+            anticipationLine: 'Kael sabía que Ilan seguía vivo, pero non di por que o calou.',
+          },
+          q_who_closed_gate: {
+            title: 'Que mostra o rexistro de K-9?',
+            intrigueLine: 'A compuerta non fallou soa hai un ano: alguén a pechou a man.',
+            anticipationLine: 'O rexistro non usa a chave de K-9. A liña seguía intacta detrás.',
+          },
+          q_full_signal: {
+            title: 'Que pide Ilan sen ruído?',
+            intrigueLine: 'A portadora do Salar está case limpa. Falta escoitar a mensaxe enteira.',
+            anticipationLine: 'Ilan quere volver a casa e aínda así pide non abrir a porta.',
+          },
+          q_after_the_turn: {
+            title: 'E agora, sen mentiras?',
+            intrigueLine: 'O turno rematou. No taller queda unha radio por reparar.',
+            anticipationLine: 'A relación con Sora e o val xa non volta ao comezo.',
+          },
+        },
+      },
+      evacuation: {
+        heading: 'Situación do val',
+        levels: {
+          minimal: 'Mínima',
+          partial: 'Parcial',
+          broad: 'Ampla',
+        },
+        valveLabel: 'Válvula secundaria',
+        valveStates: {
+          pending: 'Sen decidir',
+          intact: 'Intacta (desvío)',
+          dismantled: 'Desmontada',
+        },
+        pumpLabel: 'Bomba de auga',
+        pumpStates: {
+          pendingIntact: 'Protexida se se conserva a válvula',
+          pendingDismantled: 'Exposta se se desmonta a válvula',
+          openIntact: 'Mitiga parte do impacto (non frea a descarga completa)',
+          openDismantled: 'Exposta á descarga completa',
+          sealIntact: 'Absorbe o rebote final ao selar a liña',
+          sealDismantled: 'Exposta ao rebote final ao selar a liña',
+        },
+        routeSupportLabel: 'Apoio de ruta',
+        routeSupport: {
+          full: 'Corredor aberto',
+          limited: 'Paso limitado',
+          none: 'Sen apoio',
+        },
+        convoyLabel: 'Convois',
+        convoyStates: {
+          allied: 'Aliados',
+          neutral: 'Neutrais',
+          hostile: 'Hostís',
+        },
+        neverAllSavedNote: 'Abrir a porta nunca salva a todo o mundo.',
+      },
+      scenes: {
+        heading: 'Escenas canónicas',
+        lockedHint: 'Avanza nos capítulos para desbloquear esta escena.',
+        markRead: 'Marcar como lida',
+        seenTag: 'Lida',
+        ch1: {
+          title: 'Capítulo 1 · A voz',
+          fragmentLine: '«Vela… [ruído]… a porta.»',
+          soraPrompt: 'Sora: «Recoñeces esa voz?»',
+          velaLie: 'Vela: «Non. Interferencias.»',
+          note: 'A gravación non aclara se pide abrir ou non abrir. Vela oculta a verdade desde o primeiro minuto.',
+        },
+        ch2: {
+          title: 'Capítulo 2 · A ruta — O prezo',
+          marenOffer: 'Maren ofrece un atallo rápido pola válvula secundaria. Mantén a presión da bomba de auga onde traballa a nai de Sora.',
+          soraContext: 'Sora non sabe que a nai pode quedar exposta se a válvula cae.',
+          dismantleCostNote: 'Desmontar: gañas tempo persoal con Ilan; a bomba queda exposta tanto se abres coma se selas.',
+          detourCostNote: 'Desvío: a válvula segue intacta; perdes tempo de memoria persoal con Ilan (as instrucións técnicas chegan completas).',
+          holdToDismantle: 'Manter premido para desmontar',
+          holdingLabel: 'Desmontando…',
+          holdHint: 'Mantén premido o botón ou Espazo / Enter para confirmar.',
+          detourBtn: 'Rexeitar e coller o desvío',
+          resolvedDismantled: 'Válvula desmontada. A bomba de auga está exposta en ambos finais.',
+          resolvedDetour: 'Desvío escollido. A válvula segue intacta; as lembranzas persoais con Ilan serán máis breves.',
+          valveDismantledTitle: 'Válvula secundaria desmontada',
+          valveDismantledRadio: '«Queda feito. A bomba da Cuenca perde a protección secundaria. Seguimos pola ruta rápida.»',
+        },
+        ch3: {
+          title: 'Capítulo 3 · O forno',
+          summary: 'A Fundición Cinza fabrica filtros e racións para manter vivo a Ilan. K-9 sostiño dentro todo este ano.',
+          kaelNote: 'Kael sabía que Ilan seguía vivo. Por que o ocultou segue sen responderse.',
+        },
+        ch4: {
+          title: 'Capítulo 4 · O rexistro',
+          logLine: 'Rexistro de K-9: peche manual da compuerta hai un ano. Non se usou a chave de K-9. A liña permaneceu intacta.',
+          soraLieFound: 'Sora descobre a primeira mentira: «Dixeches que eran interferencias.»',
+          soraIfIntact: 'Sora mira a válvula intacta, logo mira a Vela, e garda o rexistro sen engadir nada máis.',
+          soraIfDismantled: 'Sora le a orde da válvula desmontada. Non berra: colle o casco e sae fóra.',
+        },
+        ch5: {
+          title: 'Capítulo 5 · A chave',
+          fullMessage: '«Vela, pase o que pase, non deixes que ninguén abra a porta.»',
+          ilanReason: '«Pensaba que estabas ao outro lado, intentando abrila.»',
+          memoryFull: 'Ilan ten medo e quere volver a casa. Fala despacio e lembra contigo os anos antes do peche sen présas.',
+          memoryFaded: 'Ilan ten medo e quere volver a casa. A conversa persoal córtase pronto antes de despedirse.',
+          techCompleteNote: 'As instrucións técnicas para o turno chegan completas nos dous casos.',
+        },
+        ch6: {
+          title: 'Capítulo 6 · O turno',
+          rulesHeading: 'Regras físicas antes de decidir',
+          ruleDischarge: 'A liña ten unha descarga periódica e un corte manual que require a chave de K-9.',
+          ruleManualCut: 'O corte manual só destrúe a liña coa chave de K-9. Hai un ano Vela non a tiña: só pechou a compuerta.',
+          ruleValve: 'Válvula intacta: absorbe o rebote final se selas e mitiga parte do impacto se abres. Desmontada: a bomba queda exposta nos dous finais.',
+          ruleOpenVsSeal: 'Abrir salva a Ilan pero libera a descarga completa (nunca salva a todos). Selar usa a chave de K-9 para destruír a liña: mata a Ilan cun rebote final máis débil.',
+          step1Label: '1 · Relación con Ilan (sen penalización de xogo)',
+          zeroPenaltyNote: 'Confesar ou calar non cambia chatarra, tempo, evacuación nin supervivencia.',
+          confessBtn: 'Confesar que pechaches a compuerta',
+          silentBtn: 'Manter silencio',
+          confessedState: 'Confesaches a verdade antes da acción física.',
+          silentState: 'Non llo dixeches antes da acción física.',
+          step2Label: '2 · Acción física (só dúas opcións)',
+          step2Locked: 'Escolle primeiro se confesas ou calas.',
+          openGateBtn: 'Abrir a porta',
+          sealLineBtn: 'Selar a liña',
+        },
+      },
+      endings: {
+        open_confess: {
+          title: 'Abrir + Confesar',
+          line: 'Ilan sae sabendo que Vela o encerrou. Non a abraza: busca primeiro á nai de Sora.',
+          summary: 'A porta abriuse con Ilan sabendo toda a verdade.',
+          pumpNoteIntact: 'A válvula intacta mitiga parte da descarga, pero non detén o golpe completo.',
+          pumpNoteDismantled: 'Coa válvula desmontada, a bomba de auga recibe a descarga completa.',
+        },
+        open_silent: {
+          title: 'Abrir + Calar',
+          line: 'Ilan abraza a Vela crendo que ela nunca deixou de intentar sacalo. Sora míraos e aparta a vista.',
+          summary: 'A porta abriuse mantendo o silencio sobre o peche manual.',
+          pumpNoteIntact: 'A válvula intacta mitiga parte da descarga, pero non detén o golpe completo.',
+          pumpNoteDismantled: 'Coa válvula desmontada, a bomba de auga recibe a descarga completa.',
+        },
+        seal_confess: {
+          title: 'Selar + Confesar',
+          line: '«Entón xa sabes o que custa. Non me fagas pedircho outra vez.»',
+          summary: 'A liña selouse coa chave de K-9 despois da confesión.',
+          pumpNoteIntact: 'A válvula intacta absorbe o rebote final máis débil.',
+          pumpNoteDismantled: 'Coa válvula desmontada, a bomba de auga recibe o rebote final.',
+        },
+        seal_silent: {
+          title: 'Selar + Calar',
+          line: '«Grazas por volver.» Vela non responde.',
+          summary: 'A liña selouse coa chave de K-9 en silencio.',
+          pumpNoteIntact: 'A válvula intacta absorbe o rebote final máis débil.',
+          pumpNoteDismantled: 'Coa válvula desmontada, a bomba de auga recibe o rebote final.',
+        },
+      },
+      commonEpilogue: {
+        title: 'Epílogo común · A radio',
+        setting: 'No taller, Sora e Vela reparan unha radio avariada en silencio.',
+        confessedLine: 'Sora pousa o soldador e pídelle a Vela que lle fale de Ilan.',
+        silentLine: 'Sora segue traballando sen facer ningunha pregunta.',
+        markSeen: 'Pechar epílogo',
+      },
+      transponder: {
+        label: 'Transpondedor',
+        radioTitle: 'Sinal de transpondedor',
+        signalTag: 'SINAL {pct}%',
+        delayedTag: 'DEGRADADO',
+        fragmentsTag: '{count}/{total} FRAG',
+        holdValveHint: 'Mantén [E] ou o botón xunto á bomba para desmontar a válvula',
+        holdValveBtn: 'Desmontar válvula',
+        holdingValveBtn: 'Desmontando {pct}%',
+        valveRemovedTag: 'VÁLVULA DESMONTADA',
+        valveIntactTag: 'VÁLVULA INTACTA',
+        previewLines: [
+          '«…[ruído]…»',
+          '«Vela… [ruído]… a porta.»',
+          '«Vela… non deixes que ninguén… [ruído]…»',
+          '«Vela, pase o que pase… non deixes que abra…»',
+          '«Vela, pase o que pase, non deixes que ninguén abra a porta.»',
+        ],
+        fragments: {
+          frag_static_echo: {
+            label: 'Eco en estática',
+            line: '«Vela… [ruído]… a porta.»',
+            delayedLine: '«Vela… [pausa longa]… porta…»',
+          },
+          frag_squad_callsign: {
+            label: 'Indicativo borrado',
+            line: '«…non… [respiración]… ninguén…»',
+            delayedLine: '«…o nome… non me lembro do… a porta.»',
+          },
+          frag_foundry_stamp: {
+            label: 'Selo de subministración',
+            line: '«…envío de filtros ao Salar… pase o que pase…»',
+            delayedLine: '«…filtros… [tos]… aínda aguanto o corte…»',
+          },
+          frag_full_warning: {
+            label: 'Mensaxe completa',
+            line: '«Vela, pase o que pase, non deixes que ninguén abra a porta.»',
+            delayedLine: '«Non deixes que… a porta. [silencio] Xa non me lembro do resto da foto.»',
+          },
+        },
+      },
+      discharge: {
+        heading: 'Núcleo do Salar',
+        warning: 'Pulso de carga en curso',
+        surge: 'Descarga nas tuberías',
+        interrupted: 'Corte manual detectado',
+        interruptedTitle: 'Interrupción manual',
+        interruptedLine: '«Cortei o retorno… aguanta uns segundos.»',
+        interruptedDelayedLine: '«[respiración] …cortado. Non sei cantas máis.»',
+      },
+      k9Terminal: {
+        heading: 'Terminal de diagnóstico · K-9',
+        unitLine: 'Unidade de custodia · Liña Salar–Cuenca',
+        uptimeLabel: 'Horas activas',
+        uptimeVal: '8 764 h',
+        filtersLabel: 'Filtros enviados ao Salar',
+        filtersVal: '312 cartuchos',
+        priorCloseLabel: 'Peche previo (hai 1 ano)',
+        priorCloseVal: 'SEN CHAVE · reversible',
+        currentSealLabel: 'Selado con chave K-9',
+        currentSealVal: 'IRREVERSIBLE · liña morta',
+        statusLabel: 'Estado da compuerta',
+        statusOpen: 'ABERTA',
+        statusSealed: 'SELADA',
+      },
+      factionOpsHeading: 'Operacións exclusivas por facción',
+      endingsCanvas: {
+        openCaptionIntact: 'A descarga percorre o Salar. A válvula secundaria contén parte do golpe sobre a bomba.',
+        openCaptionDismantled: 'Sen a válvula secundaria, a bomba da Cuenca absorbe toda a descarga.',
+        sealCaptionIntact: 'Explosión contida. O sinal de Ilan apágase e a válvula absorbe o derradeiro rebote.',
+        sealCaptionDismantled: 'Silencio no Salar. O sinal de Ilan morre e o último rebote dana a bomba sen protección.',
+        epilogueCaption: 'Taller de madrugada · Reparación da radio local',
+        signalLostLabel: 'SINAL DE ILAN · PERDIDO',
+        pipePressureLabel: 'LIÑA PRINCIPAL · DESCARGA',
+        radioRepairLabel: 'FRECUENCIA LOCAL · ESTABLE',
+      },
+      finale: {
+        stageLabels: {
+          K9_DEFEATED: 'K-9 neutralizado',
+          FINAL_CONVERSATION: 'Conversa final',
+          CONFESS_OR_REMAIN_SILENT: 'Confesión',
+          OPEN_OR_SEAL: 'Compuerta',
+          ENDING_SCENE: 'Desenlace',
+          EPILOGUE: 'Epílogo',
+        },
+        k9DefeatedTitle: 'K-9 deixou de responder',
+        k9DefeatedBody: 'A sala da compuerta está en silencio. O terminal de diagnóstico permanece activo e a radio local aínda sostén unha portadora débil. Antes de tocar a chave, revisa o que quedou rexistrado.',
+        k9DefeatedCta: 'Abrir conversa final',
+        finalConvTitle: 'O rexistro completo',
+        finalConvBody: 'O peche de hai un ano fíxose sen chave: era reversible. A selaxe que agora che pide o sistema é definitiva. Na mesma fita aparece a mensaxe enteira antes da evacuación, e o motivo real de K-9 segue sen figurar nos arquivos.',
+        finalConvCta: 'Ir á decisión con Ilan',
+        confessTitle: 'Dicirlle a verdade a Ilan',
+        confessBody: 'Esta decisión afecta só á vosa relación e ao epílogo. Non cambia os recursos, o tempo, a reputación das faccións nin o estado da evacuación.',
+        confessCta: 'Confesar o que pasou',
+        silentCta: 'Gardar silencio',
+        confessZeroPenaltyNote: 'Sen penalizacións de simulación, recursos nin faccións.',
+        gateTitle: 'A última compuerta',
+        gateBody: 'Só existen dúas accións físicas sobre a liña Salar–Cuenca. Calquera das dúas deixa un dano e un silencio distintos.',
+        gateNoThirdWayNote: 'Non existe unha terceira saída nin un peche sen consecuencias.',
+        openCta: 'Abrir a compuerta',
+        sealCta: 'Selar a liña',
+        endingTitle: 'Consecuencia rexistrada',
+        endingContinueCta: 'Ir ao epílogo',
+        endingOutcomeLabels: {
+          open_confess: 'Aberta · Con confesión',
+          open_silent: 'Aberta · En silencio',
+          seal_confess: 'Selada · Con confesión',
+          seal_silent: 'Selada · En silencio',
+        },
+        evacuationSummaryLabel: 'Evacuación',
+        pumpSummaryLabel: 'Bomba secundaria',
+        pumpIntactLabel: 'Válvula intacta · amortiguamento activo',
+        pumpDismantledLabel: 'Válvula desmontada · impacto directo',
+        epilogueTitle: 'Epílogo · Taller de madrugada',
+        epilogueConfessText: 'Sora e Vela reparan unha radio local antes do amencer. O que se dixo sobre Ilan queda entre as dúas: non hai perdón automático, só un sinal novo que volve entrar en sintonía.',
+        epilogueSilentText: 'Sora e Vela reparan unha radio local antes do amencer. Falan só de frecuencias e soldaduras; o silencio sobre Ilan permanece como un peso que ningunha das dúas move.',
+        epilogueCompleteCta: 'Pechar campaña',
+        commonEpilogueNote: 'Epílogo común: só varía segundo a confesión, nunca pola facción dominante.',
+        valveSourcePendingNote: 'A orixe exacta da orde sobre a válvula segue aberta nos arquivos.',
       },
     },
   },
@@ -1995,12 +2572,12 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
     },
     replay: {
       saveAndVerify: 'Save & verify replay',
-      saveCompactBtn: 'Save FR10',
+      saveCompactBtn: 'Save FR11',
       verifiedOk: 'Replay verified · 0 divergences',
       divergenceAt: 'Divergence at tick {tick}',
       portableCodeLabel: 'Portable replay code',
-      savedCompactNotice: 'Replay saved (compact mode) and FR10 code generated.',
-      savedNotice: 'Replay saved and FR10 code generated.',
+      savedCompactNotice: 'Replay saved (compact mode) and FR11 code generated.',
+      savedNotice: 'Replay saved and FR11 code generated.',
       codeLabel: 'Replay code',
       copiedToClipboard: '{label} copied to clipboard.',
       manualFieldReady: '{label} ready in the manual selection field.',
@@ -2010,21 +2587,21 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
       codeCopyFail: 'Could not copy code.',
       saveVerifyFail: 'Could not verify the deterministic replay for this run.',
       saveStorageFail: 'Failed to save replay to local storage.',
-      saveOkMobile: 'FR10 replay verified and saved.',
+      saveOkMobile: 'FR11 replay verified and saved.',
       importedVerified: 'Replay imported and verified (0 divergences) · Seed {seed} · Ghost enabled.',
       importedDivergence: 'Replay imported with divergence warning at tick {tick}.',
       importedMobile: 'Replay {seed} imported ({status}).',
       importedUnverified: 'unverified',
-      incompatiblePlay: 'Replay v{version} is incompatible with v10 physics and driving.',
-      incompatibleExport: 'Replay v{version} is incompatible with FR10 export.',
+      incompatiblePlay: 'Replay v{version} is incompatible with v11 physics and driving.',
+      incompatibleExport: 'Replay v{version} is incompatible with FR11 export.',
       replayLabelWeb: 'Seed {seed} · {score} pts · Hash {hash}',
       errEmpty: 'Enter a valid replay code.',
       errTooLarge: 'The code exceeds the maximum allowed length.',
-      errLegacyVersion: 'This code belongs to version {version} and is incompatible with v10 physics and driving.',
-      errBadFormat: 'Invalid format. Code must be FR10-<data>-<checksum>.',
+      errLegacyVersion: 'This code belongs to version {version} and is incompatible with v11 physics and driving.',
+      errBadFormat: 'Invalid format. Code must be FR11-<data>-<checksum>.',
       errBadChecksum: 'Tampered or corrupt code: checksum mismatch.',
       errDecodeFail: 'Could not decode replay payload.',
-      errSchemaFail: 'Replay does not match the v10 validation schema.',
+      errSchemaFail: 'Replay does not match the v11 validation schema.',
     },
     garage: {
       heading: 'Garage & loadout',
@@ -2077,20 +2654,20 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
       replaysHeading: 'Saved replays & ghost',
       replaysSavedCount: '{count}/5 saved',
       noReplaysWeb: 'No saved replays yet. After completing a run, press "Save & verify replay" to validate determinism and race your ghost.',
-      noReplaysMobile: 'No saved replays yet. Finish a run or import an FR10- code.',
+      noReplaysMobile: 'No saved replays yet. Finish a run or import an FR11- code.',
       legacyIncompatible: 'Legacy v{version} · Incompatible',
-      verifiedTag: 'v10 · 0 divergences',
-      divergenceTag: 'v10 · Div. tick {tick}',
+      verifiedTag: 'v11 · 0 divergences',
+      divergenceTag: 'v11 · Div. tick {tick}',
       play: 'Play',
       view: 'Watch',
       ghostActive: 'Ghost active',
       enableGhost: 'Enable ghost',
       deleteReplayAria: 'Delete replay',
       lastExportedLabel: 'Last exported portable code (manual selection available)',
-      importHeading: 'Import replay code (FR10-...)',
-      importDesc: 'Validates v10 format, checksum, and re-simulates the run before saving it and activating its ghost.',
-      importPlaceholder: 'Paste an FR10-... code here',
-      importPlaceholderMobile: 'Paste FR10-... code',
+      importHeading: 'Import replay code (FR11-...)',
+      importDesc: 'Validates v11 format, checksum, and re-simulates the run before saving it and activating its ghost.',
+      importPlaceholder: 'Paste an FR11-... code here',
+      importPlaceholderMobile: 'Paste FR11-... code',
       validateAndImport: 'Validate & import',
       importBtn: 'Import',
       controlsHeading: 'Controls, language & accessibility',
@@ -2158,8 +2735,8 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
           detail: 'FractureSimulation and FractureLoopCoordinator run without DOM or React on the hot loop.',
         },
         {
-          id: 'REPLAY-FR10',
-          title: 'Deterministic v10 replays',
+          id: 'REPLAY-FR11',
+          title: 'Deterministic v11 replays',
           detail: 'Pure Base64URL encoding (encoding.ts) and quantized inputs (inputFusion.ts).',
         },
         {
@@ -2237,7 +2814,7 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
       extraHeading: 'Tutorial, replays & accessibility',
       extraBullets: [
         'Launch the Quick Tutorial (4 steps) from the title screen or Garage to practice driving, drifting, firing, and barrel chains — skippable anytime.',
-        'Every verified replay can be exported as a portable FR10-... code with strict checksum validation, or share seeds via ?seed=.',
+        'Every verified replay can be exported as a portable FR11-... code with strict checksum validation, or share seeds via ?seed=.',
         'Adaptive camera zoom and automatic minimap repositioning keep narrow screens clear of touch controls.',
         'Reduced motion (also respecting system preference) softens camera shake, flashes, transitions, and puddle ripples.',
       ],
@@ -2260,10 +2837,10 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
           ],
         },
         {
-          title: 'Parity & FR10 replays',
+          title: 'Parity & FR11 replays',
           items: [
             'Every run uses a fixed 60 Hz step and quantized inputs compatible with the Web build.',
-            'Share FR10-... codes from the Garage to verify 0 divergences between mobile and desktop.',
+            'Share FR11-... codes from the Garage to verify 0 divergences between mobile and desktop.',
             'Android Back pauses or resumes the run; backgrounding auto-pauses.',
           ],
         },
@@ -2669,8 +3246,9 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
     },
     narrative: {
       archiveHeading: 'Archive',
-      archiveSubtitle: 'Fragmented field logs, valley factions, and echoes from your lost escort.',
+      archiveSubtitle: 'Quarantine logs, valley factions, and the last voice Vela could not stop chasing.',
       tabs: {
+        story: 'Scenes',
         chapters: 'Chapters',
         operations: 'Operations',
         factions: 'Factions',
@@ -2682,10 +3260,10 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
       protagonistName: 'Vela',
       protagonistRole: 'Former convoy escort · independent salvager',
       protagonistMotivation:
-        'An incomplete transponder from your vanished squad still catches faint echoes beneath the valley.',
+        'A broken voice fragment on the Salt Basin frequency has been calling Vela’s name for a year. She is not returning only for scrap.',
       mysteryLabel: 'Central mystery',
       mysteryQuestion:
-        'Who keeps the Fracture facilities running—and why do they swallow every convoy that approaches?',
+        'What really happened when the Salt Basin gate closed a year ago, and who keeps the line alive?',
       regionalMysteryLabel: 'Regional mystery',
       progressChapters: '{count}/{total} chapters',
       progressLogs: '{count}/{total} logs',
@@ -2712,36 +3290,36 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
       radioDismiss: 'Close',
       radioTag: 'Radio',
       replayMutedNote: 'Replays do not unlock story progress or reputation.',
-      epilogueHeading: 'Active epilogue · {faction}',
+      epilogueHeading: 'Shift status · {faction}',
       chapters: {
         chapter_1: {
-          title: '1. Echo in the Yard',
-          summary: 'Your first run turns up cargo manifests stamped days after the official evacuation.',
+          title: '1. The Voice',
+          summary: 'In Ochre Yard, a broken fragment comes through: “Vela… [noise]… the door.” Vela hides from Sora that it was Ilan’s voice.',
           unlockHint: 'Finish or fall in an expedition in Ochre Yard',
         },
         chapter_2: {
-          title: '2. Traffic on the Route',
-          summary: 'An organized faction cuts into your radio after the first clash along a supply corridor.',
+          title: '2. The Route — The Price',
+          summary: 'Maren offers a fast shortcut if Vela dismantles a secondary valve protecting the water pump where Sora’s mother works.',
           unlockHint: 'Resolve a sector event or reach sector 2',
         },
         chapter_3: {
-          title: '3. The Awake Furnace',
-          summary: 'Ash Foundry keeps forging armor plates under an unsigned directive.',
-          unlockHint: 'Enter Ash Foundry or defeat the first boss',
+          title: '3. The Furnace',
+          summary: 'Ash Foundry manufactures filters and rations to keep Ilan alive. K-9 sustained him inside. Kael knew.',
+          unlockHint: 'Enter Ash Foundry or resolve the valve in Chapter 2',
         },
         chapter_4: {
-          title: '4. The Ghost Frequency',
-          summary: 'Beneath Salt Basin pulses a pre-collapse quarantine protocol still on repeat.',
+          title: '4. The Log',
+          summary: 'K-9 shows the manual closure log from a year ago. Vela lacked K-9’s key to seal the line; she only shut the gate.',
           unlockHint: 'Visit Salt Basin or gather 4 field logs',
         },
         chapter_5: {
-          title: '5. Keeper of the Key',
-          summary: 'The foundry commander admits the heavy armor was never built for nomad raids.',
+          title: '5. The Key',
+          summary: 'The full transmission arrives clear. Ilan is scared and wants to come home, yet begs not to open the door.',
           unlockHint: 'Defeat 2 distinct bosses or resolve 3 dilemmas',
         },
         chapter_6: {
-          title: '6. The Real Fracture',
-          summary: 'The machines never waged war: they guard a quarantine every faction wants to crack.',
+          title: '6. The Turn',
+          summary: 'Holding K-9’s key, Vela chooses first whether to confess to Ilan, then whether to open the door or seal the line for good.',
           unlockHint: 'Defeat all 3 distinct bosses or complete the campaign',
         },
       },
@@ -2749,91 +3327,91 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
         directorate: {
           name: 'The Directorate',
           philosophy: 'Order and control',
-          interest: 'Seal facilities and monopolize the valley power grid.',
-          tension: 'Sacrifices entire settlements to contain any threat.',
+          interest: 'Maintain the industrial quarantine and control valley corridors.',
+          tension: 'Closed entire lanes without explaining the real hazard.',
         },
         iron_nomads: {
           name: 'Iron Nomads',
           philosophy: 'Freedom and survival',
-          interest: 'Keep trade routes and fuel corridors open for independent crews.',
-          tension: 'Enforces harsh tolls and strips down security barriers.',
+          interest: 'Keep trade routes, water lines, and evacuation corridors open.',
+          tension: 'To move faster, they sometimes strip secondary safeguards.',
         },
         salvagers_union: {
           name: 'Salvagers Union',
           philosophy: 'Tech recovery',
-          interest: 'Pull cores, blueprints, and weapons before they vanish.',
-          tension: 'Their greed wakes dormant machines across whole sectors.',
+          interest: 'Pull filters, cores, and schematics from the industrial network.',
+          tension: 'Dismantles live hardware before understanding what it held together.',
         },
         remnants: {
           name: 'The Remnants',
           philosophy: 'Preservation',
-          interest: 'Guard the ruins and memory of the earlier civilization untouched.',
-          tension: 'Would let the living fall rather than disturb the past.',
+          interest: 'Guard evacuation records and the memory of what happened.',
+          tension: 'Keeps silences that arrive too late for the living.',
         },
       },
       regionalMysteries: {
-        patio_ocre: 'Why are the yard manifests dated after the evacuation order?',
-        fundicion_ceniza: 'Who relit the autonomous furnaces—and who receives the armor?',
-        salar_industrial: 'What repeats the encrypted carrier wave under the brine crust?',
+        patio_ocre: 'Why is someone still transmitting from inside after the official evacuation?',
+        fundicion_ceniza: 'Who keeps ordering filters and rations from Ash Foundry, and why did Kael hide it?',
+        salar_industrial: 'What does K-9 guard behind the Salt Basin gate, and why does it keep the line running?',
       },
       logs: {
         patio_manifest: {
           title: 'Manifest 04-B',
-          body: 'Three days past the shutdown decree, someone signed off twelve fuel tankers heading south.',
+          body: 'Three days past the official evacuation, the south lane still logged crates of filters and water.',
         },
         patio_convoy_ping: {
           title: 'Beacon loop',
-          body: 'An unmarked convoy requests clearance on the north lane. The same metallic voice answers.',
+          body: 'An unmarked convoy asks clearance on the north lane. The same carrier clips every sentence.',
         },
         patio_dredger_box: {
           title: 'Mk-III black box',
-          body: 'The dredger kept digging because nobody revoked the evacuation code tied to Vela’s squad.',
+          body: 'The dredger kept working under quarantine protocol. The fate of the rest of Vela’s squad remains unconfirmed.',
         },
         foundry_ignition: {
           title: 'Ignition log',
-          body: 'The burners never restarted by accident: a manual pulse fired from the command deck.',
+          body: 'The furnaces are not forging for war: they turn out breathable filters and sealed rations on a steady schedule.',
         },
         foundry_armor_order: {
-          title: 'Armor work order',
-          body: 'Every plate out of the smelter carries extra insulation against voltaic arcs, not nomad fire.',
+          title: 'Supply order',
+          body: 'Shield plates reinforce conduits against Salt Basin discharges. Kael signed the last shipment with no note.',
         },
         foundry_sovereign_tape: {
-          title: 'Sovereign tape',
-          body: '“We didn’t build this to rule. We built it to hold when the Salt breaks its seal.”',
+          title: 'Furnace tape',
+          body: '“The furnace only stays lit because someone inside needs to breathe. The rest is your problem.”',
         },
         salt_carrier_wave: {
           title: 'K-9 carrier wave',
-          body: 'The basin frequency repeats three coordinates and one warning: do not drop the relays.',
+          body: 'The basin frequency repeats a broken message from inside. Noise filtering only lets the word “door” through.',
         },
         salt_quarantine_seal: {
-          title: 'Quarantine seal',
-          body: 'The complex never failed by mistake. It locked itself from inside to stop a chain collapse.',
+          title: 'Quarantine protocol',
+          body: 'The Fracture was declared an evacuation to cover up an internal protocol against an industrial chain reaction.',
         },
         salt_master_archive: {
-          title: 'Master archive',
-          body: 'Lost convoys pushed in for salvage and tripped the lockdown. Vela only followed their echo.',
+          title: 'Closure log',
+          body: 'A year ago the gate was closed manually without K-9’s key. The line stayed intact; whoever was inside stayed isolated.',
         },
         fac_directorate_memo: {
           title: 'Containment memo',
-          body: 'Directorate authorizes closing outer roads even when whole corridors remain stranded.',
+          body: 'Directorate authorizes closing outer roads even when whole corridors remain without full evacuation.',
         },
         fac_nomads_chart: {
           title: 'Grey route chart',
-          body: 'Iron Nomads mapped a dry perimeter bypass beyond Directorate sensor sweep.',
+          body: 'Iron Nomads mapped a dry perimeter bypass that skips sensors and leaves the water pumps intact.',
         },
         fac_salvagers_spec: {
-          title: 'Recovery schematic',
-          body: 'Salvagers Union marked three live cores strong enough to power a network outside the valley.',
+          title: 'Filter schematic',
+          body: 'Salvagers Union logged the circuit diverting furnace power to the Salt Basin air filters.',
         },
         fac_remnants_oath: {
           title: 'Oath of ash',
-          body: 'The Remnants vow to keep the old names intact and deny the master key to every claimant.',
+          body: 'The Remnants preserve intact records, including the manual closures nobody wanted to sign.',
         },
       },
       dilemmas: {
         dilemma_first_event: {
           title: 'Intercepted manifest',
-          prompt: 'The convoy carried unencrypted route keys. Two factions demand the drive before it fades.',
+          prompt: 'The convoy carried evacuation lanes. Two factions demand the drive before the signal fades.',
           options: [
             {
               label: 'Hand to The Directorate',
@@ -2847,7 +3425,7 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
         },
         dilemma_dredger_box: {
           title: 'Dredger black box',
-          prompt: 'The Mk-III core stores industrial specs alongside your squad’s final warning.',
+          prompt: 'The Mk-III core stores supply records alongside unresolved leads on Vela’s squad.',
           options: [
             {
               label: 'Sell to Salvagers Union',
@@ -2861,7 +3439,7 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
         },
         dilemma_sovereign_ledger: {
           title: 'Foundry ledger',
-          prompt: 'The armor manifests can open safe corridors or wake ancient industrial rigs.',
+          prompt: 'The filter lists can open evacuation routes or speed up dismantling secondary valves.',
           options: [
             {
               label: 'Share with Iron Nomads',
@@ -2874,15 +3452,15 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
           ],
         },
         dilemma_salt_truth: {
-          title: 'Key to the Salt',
-          prompt: 'With K-9 down, someone must decide whether the quarantine gets reinforced or preserved.',
+          title: 'Evacuation ledger',
+          prompt: 'With access to the line open, two factions want to manage evacuation corridors outside the Salt.',
           options: [
             {
               label: 'Grant control to Directorate',
               consequence: '+28 Directorate · -10 Iron Nomads · exclusive log',
             },
             {
-              label: 'Seal with The Remnants',
+              label: 'Preserve with The Remnants',
               consequence: '+28 The Remnants · -10 Salvagers Union · exclusive log',
             },
           ],
@@ -2891,55 +3469,60 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
       bosses: {
         dredger_mk3: {
           speaker: 'Dredger Core Mk-III',
-          preTitle: 'Obsolete directive · Ochre Yard',
-          preLine: '“Perimeter un-evacuated. Repeat: no exit until excavation completes.”',
+          preTitle: 'Quarantine directive · Ochre Yard',
+          preLine: '“Perimeter under internal protocol. Nobody crosses toward the Foundry without clearance.”',
           postTitle: 'Black box recovered',
-          postLine: '“Last log: Vela’s squad diverted toward the foundry looking for shelter.”',
+          postLine: '“Trail located: the last filter crates moved toward the furnaces before closure.”',
         },
         slag_sovereign: {
           speaker: 'Slag Sovereign Mk-V',
-          preTitle: 'Foundry commander · Ash Foundry',
-          preLine: '“Another runner from outside? These furnaces stay lit as long as I breathe.”',
-          postTitle: 'Final broadcast',
-          postLine: '“Those plates weren’t meant for nomads. Wait until the Salt cracks open.”',
+          preTitle: 'Foundry watch · Ash Foundry',
+          preLine: '“This line does not stop. Someone has been pulling rations and filters here for a year.”',
+          postTitle: 'Furnace tape',
+          postLine: '“It was never for war. If you trigger a discharge, keep it off the valley towns.”',
         },
         voltaic_guardian: {
           speaker: 'Voltaic Warden K-9',
-          preTitle: 'Quarantine protocol · Salt Basin',
-          preLine: '“Hazard uncontained. Every intruder speeds up a second Fracture.”',
-          postTitle: 'Master archive opened',
-          postLine: '“Custody transferred. The seal no longer rests on a machine—it rests on the valley.”',
+          preTitle: 'Line custodian · Salt Basin',
+          preLine: '“Prior keyless closure logged. The line remains active. Present clearance.”',
+          postTitle: 'Key released',
+          postLine: '“You now hold the sealing key. You may open the gate or destroy the line.”',
         },
       },
       biomes: {
         fundicion_ceniza: {
-          radioTitle: 'Salvagers Union ping',
-          radioLine: '“The smelters are still hot. Someone has been forging in there off the books.”',
+          radioTitle: 'Foundry line',
+          radioLine: '“The smelters are still hot. Not for weapons—filters and rations.”',
         },
         salar_industrial: {
-          radioTitle: 'The Remnants warning',
-          radioLine: '“More than rust sleeps under the brine. Hear the relay before pulling the trigger.”',
+          radioTitle: 'Salt carrier wave',
+          radioLine: '“The carrier repeats Vela’s name. That is not a machine echo.”',
         },
       },
       event: {
         radioTitle: 'Route intercept',
-        convoyIntercepted: '“Convoy secured. The factions know you hold their frequencies now.”',
-        ambushCleared: '“Ambush cleared. Metallic echo still rides the sector repeaters.”',
+        convoyIntercepted: '“Convoy secured. The factions shift corridors after your latest decision.”',
+        convoyInterceptedAllied: '“Maren clears the lane. Iron Nomads hold the corridor open for evacuation.”',
+        ambushCleared: '“Ambush cleared. Static still rides the sector repeaters.”',
         signalLost: '“The signal faded after the convoy passed, leaving a trace in the archive.”',
       },
       ending: {
-        title: 'Protocol closed · Vela',
-        directorate: 'Directorate raises the barriers again. The valley falls quiet at a heavy cost outside.',
-        iron_nomads: 'Iron Nomads throw the corridors wide open. Free passage, constant risk.',
-        salvagers_union: 'Salvagers Union lights a new industrial grid from tech nobody fully understands.',
-        remnants: 'The Remnants seal the archives in silence. Memory endures intact beneath the salt.',
+        title: 'After the shift · Vela',
+        awaitingTurn: 'You reached the gate with K-9’s key. Open Scenes in the Archive to take your turn.',
+        directorate: 'Directorate reinforces the outer perimeter. Vela and Ilan’s fate is decided at the gate.',
+        iron_nomads: 'Iron Nomads keep corridors open to evacuate part of the valley.',
+        salvagers_union: 'Salvagers Union keeps the route furnaces and filters running.',
+        remnants: 'The Remnants hold the full closure log.',
       },
       cast: {
+        vela: { name: 'Vela', role: 'Salvager' },
         sora: { name: 'Sora', role: 'Radio operator' },
         brask: { name: 'Brask', role: 'Workshop chief' },
         maren: { name: 'Maren', role: 'Nomad contact' },
         kael: { name: 'Kael', role: 'Former pilot' },
-        custodian: { name: 'Custodian', role: 'Antagonist voice' },
+        ilan: { name: 'Ilan', role: 'Voice behind the door' },
+        k9: { name: 'K-9', role: 'Line custodian' },
+        custodian: { name: 'K-9', role: 'Line custodian' },
       },
       opLabels: {
         heading: 'Narrative operations',
@@ -2954,7 +3537,7 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
       operations: {
         op_last_convoy: {
           title: 'The Last Convoy',
-          summary: 'Maren tracked a missing convoy across Ochre Yard right before its signal vanished.',
+          summary: 'Maren tracked a missing filter shipment across Ochre Yard right before its signal dropped.',
           steps: [
             'Resolve a sector event',
             'Scan or destroy a wreck/cache',
@@ -2963,7 +3546,7 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
         },
         op_unsigned_fire: {
           title: 'Unsigned Fire',
-          summary: 'Brask traced live relays lighting Ash Foundry with no official directive.',
+          summary: 'Brask traced live relays keeping the filter furnaces lit with no official directive.',
           steps: [
             'Enter Ash Foundry',
             'Scan or destroy 2 relays or wrecks',
@@ -2972,11 +3555,43 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
         },
         op_salt_echo: {
           title: 'Echoes Under Salt',
-          summary: 'Kael hears a quarantine beacon beneath Salt Basin begging for silence.',
+          summary: 'Kael recognizes that Salt Basin frequency. He still does not say why he stayed quiet.',
           steps: [
             'Enter Salt Basin',
             'Scan or destroy a warning beacon',
             'Resolve an event or face K-9',
+          ],
+        },
+        op_dir_lockdown: {
+          title: 'Sealed Dossier',
+          summary: 'The Directorate grants priority clearance if you lock down the Ochre Yard logs.',
+          steps: [
+            'Resolve a sector event',
+            'Inspect a wreck or black-box cache',
+          ],
+        },
+        op_nom_convoy_corridor: {
+          title: 'Basin Corridor',
+          summary: 'Iron Nomads open evacuation transports when you protect the route convoy.',
+          steps: [
+            'Complete an evacuation convoy',
+            'Clear an active wave',
+          ],
+        },
+        op_sal_bypass_rig: {
+          title: 'Filter Bridge',
+          summary: 'Salvagers Union tunes valves and plating to soften core discharge surges.',
+          steps: [
+            'Enter Ash Foundry',
+            'Weather a core discharge surge',
+          ],
+        },
+        op_rem_signal_ledger: {
+          title: 'Squad Frequency',
+          summary: 'The Remnants recover old beacons to piece Vela’s transponder back together.',
+          steps: [
+            'Recover 2 transponder fragments',
+            'Scan a beacon in Salt Basin',
           ],
         },
       },
@@ -2992,28 +3607,28 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
       relics: {
         black_box: {
           name: 'Black box',
-          lore: 'Cockpit tape proving the convoy was manually diverted toward the furnaces.',
-          radioLine: '“Black box secured. Vela was right—someone routed them in on purpose.”',
+          lore: 'Cockpit tape logging filter and ration shipments heading deeper into the valley.',
+          radioLine: '“Black box secured. Someone has been sending supplies inside for a year.”',
         },
         military_log: {
-          name: 'Military log',
-          lore: 'Pre-evacuation tactical file citing a quarantine seal under the brine crust.',
-          radioLine: '“Log extracted. The valley lockdown started before the first breach.”',
+          name: 'Evacuation log',
+          lore: 'Official order declaring the Fracture an evacuation while covering up the quarantine.',
+          radioLine: '“Log extracted. The closure was announced as an evacuation before anyone warned the valley.”',
         },
         industrial_blueprint: {
-          name: 'Industrial blueprint',
-          lore: 'Insulated armor schematics engineered against sustained voltaic discharges.',
-          radioLine: '“This plate isn’t for road wars. It was forged against K-9 arcs.”',
+          name: 'Valve schematic',
+          lore: 'Wiring diagram for the secondary valve routing line rebounds away from the water pump.',
+          radioLine: '“This circuit isn’t weapons tech. It protects the outer water pumps.”',
         },
         experimental_core: {
-          name: 'Experimental core',
-          lore: 'Thermal stabilizer keeping the autonomous perimeter alive without fuel.',
-          radioLine: '“Keep it sealed. That core is still humming on the old grid.”',
+          name: 'Life-support core',
+          lore: 'Stabilizer that kept K-9’s ventilation and air filters running inside.',
+          radioLine: '“That core has been powering life support under Salt Basin.”',
         },
         unknown_tech: {
-          name: 'Unknown tech',
-          lore: 'Unmarked resonant assembly answering live radio carrier waves.',
-          radioLine: '“No faction stamped this. Put it back before it wakes up.”',
+          name: 'Resonant module',
+          lore: 'Unmarked radio assembly forwarding the clean carrier wave up to the surface.',
+          radioLine: '“No faction stamped this. It only carries the voice from inside.”',
         },
       },
       flagLabels: {
@@ -3025,54 +3640,370 @@ export const MESSAGES: Record<FractureLocale, FractureMessages> = {
       worldFlags: {
         convoy_disrupted: {
           title: 'Disrupted route',
-          desc: 'Local convoys now shift frequencies after your interception.',
+          desc: 'Local convoys shift frequencies after your interception.',
         },
         foundry_sabotaged: {
           title: 'Tapped furnace',
-          desc: 'Brask monitors the altered relays to trace Ash Foundry output.',
+          desc: 'Brask monitors the altered relays to trace filter and ration output.',
         },
         salt_beacon_decoded: {
           title: 'Decoded beacon',
-          desc: 'The Salt Basin carrier wave now broadcasts warnings to future runs.',
+          desc: 'The Salt Basin carrier lets more of the voice through the noise.',
         },
         dredger_cleared: {
           title: 'Yard cleared',
-          desc: 'Dredger Mk-III no longer locks the northern Ochre Yard exit.',
+          desc: 'Dredger Mk-III no longer blocks the lane toward the furnaces.',
         },
         sovereign_fallen: {
-          title: 'Sovereign fallen',
-          desc: 'Foundry armor orders no longer carry a commander’s signature.',
+          title: 'Furnace open',
+          desc: 'Foundry filter and ration shipments are now exposed.',
         },
         warden_opened: {
-          title: 'Seal opened',
-          desc: 'K-9 quarantine moved from automated lockdown to faction control.',
+          title: 'Gate opened',
+          desc: 'Vela opened the gate to pull Ilan out. The full discharge hit the Lower Basin.',
+        },
+        line_sealed: {
+          title: 'Line sealed',
+          desc: 'Vela used K-9’s key to irreversibly destroy the discharge line.',
         },
         trusted_contact: {
           title: 'Trusted contact',
-          desc: 'Maren relays direct warnings along corridor radio frequencies.',
+          desc: 'Maren relays direct warnings when corridor status changes.',
         },
       },
       props: {
         abandoned_wreck: {
           label: 'Abandoned wreck',
-          scanLine: '“Remains of an earlier crew. The chassis still holds live telemetry.”',
-          destroyLine: '“Loose scrap in the rust. Hope we didn’t lose their tape.”',
+          scanLine: '“Chassis from an earlier escort. Fate of the rest of the squad remains unconfirmed.”',
+          destroyLine: '“Loose scrap in the rust. Part of the log was lost.”',
         },
         signal_relay: {
           label: 'Signal relay',
-          scanLine: '“Relay synced. The foundry echo reads a lot cleaner now.”',
-          destroyLine: '“Relay dropped. Whoever was listening just went blind.”',
+          scanLine: '“Relay synced. The noise over the voice drops a little.”',
+          destroyLine: '“Relay dropped. That corridor loses radio coverage.”',
         },
         warning_beacon: {
           label: 'Warning beacon',
-          scanLine: '“Beacon read. That wasn’t a distress call—it was a border.”',
-          destroyLine: '“Beacon silenced. Something in the salt noticed the gap.”',
+          scanLine: '“Beacon read. It marks the boundary of the internal quarantine.”',
+          destroyLine: '“Beacon silenced. Someone on the route will cross unwarned.”',
         },
         black_box_cache: {
           label: 'Black box cache',
-          scanLine: '“Cache opened clean. Data routed straight to the archive.”',
-          destroyLine: '“Latch blown open. Enough of the log survived the hit.”',
+          scanLine: '“Cache opened clean. Logs routed straight to the archive.”',
+          destroyLine: '“Latch blown open. Part of the tape survived the hit.”',
         },
+        valve_pump: {
+          label: 'Water pump & secondary valve',
+          scanLine: '“The valve keeps the Basin water pump shielded from surge rebound.”',
+          destroyLine: '“Reinforced housing. It can only be dismantled by hand.”',
+        },
+      },
+      episode: {
+        heading: 'Episode {num}',
+        intrigueTitle: 'Before launch',
+        anticipationTitle: 'New lead on return',
+        openQuestionLabel: 'Open question',
+        openArchiveAction: 'Open Scenes',
+        pendingDecisionHint: 'Decision waiting in Scenes',
+        beats: {
+          intrigue: 'Intrigue',
+          discovery: 'Discovery',
+          revelation: 'Revelation',
+          anticipation: 'Anticipation',
+        },
+        outcomeVictory: 'You returned with the line open.',
+        outcomeDefeat: 'You fell on the route, but the investigation moves forward.',
+        openQuestions: {
+          q_who_is_calling: {
+            title: 'Who kept transmitting?',
+            intrigueLine: 'The recording repeats “Vela… [noise]… the door.” Sora asks if you recognize the voice.',
+            anticipationLine: 'The manifest logs a shipment dated after evacuation. Who is still inside?',
+          },
+          q_valve_price: {
+            title: 'What does a faster route cost?',
+            intrigueLine: 'Maren offers to strip the secondary valve to save time. The water pump relies on it.',
+            anticipationLine: 'The fast route leaves the pump exposed. The detour costs time with Ilan.',
+          },
+          q_foundry_supplies: {
+            title: 'Who is the Foundry feeding?',
+            intrigueLine: 'The furnaces keep turning out filters and rations, not weapons. Someone picks them up.',
+            anticipationLine: 'Kael knew Ilan was alive, yet refuses to say why he kept it hidden.',
+          },
+          q_who_closed_gate: {
+            title: 'What does K-9’s log show?',
+            intrigueLine: 'The gate did not fail on its own a year ago: someone closed it by hand.',
+            anticipationLine: 'The log never used K-9’s key. The line stayed intact behind it.',
+          },
+          q_full_signal: {
+            title: 'What does Ilan ask without static?',
+            intrigueLine: 'The Salt Basin carrier is nearly clear. The full message still awaits.',
+            anticipationLine: 'Ilan wants to come home and still begs not to open the door.',
+          },
+          q_after_the_turn: {
+            title: 'And now, without lies?',
+            intrigueLine: 'The shift is over. One broken radio sits on the bench.',
+            anticipationLine: 'Things with Sora and the valley cannot go back to the start.',
+          },
+        },
+      },
+      evacuation: {
+        heading: 'Valley status',
+        levels: {
+          minimal: 'Minimal',
+          partial: 'Partial',
+          broad: 'Broad',
+        },
+        valveLabel: 'Secondary valve',
+        valveStates: {
+          pending: 'Undecided',
+          intact: 'Intact (detour)',
+          dismantled: 'Dismantled',
+        },
+        pumpLabel: 'Water pump',
+        pumpStates: {
+          pendingIntact: 'Protected if the valve stays intact',
+          pendingDismantled: 'Exposed if the valve is dismantled',
+          openIntact: 'Mitigates part of the impact (cannot stop full discharge)',
+          openDismantled: 'Exposed to full discharge',
+          sealIntact: 'Absorbs the final rebound when sealing the line',
+          sealDismantled: 'Exposed to the final rebound when sealing the line',
+        },
+        routeSupportLabel: 'Route support',
+        routeSupport: {
+          full: 'Open corridor',
+          limited: 'Limited passage',
+          none: 'No support',
+        },
+        convoyLabel: 'Convoys',
+        convoyStates: {
+          allied: 'Allied',
+          neutral: 'Neutral',
+          hostile: 'Hostile',
+        },
+        neverAllSavedNote: 'Opening the gate never saves everyone.',
+      },
+      scenes: {
+        heading: 'Canon scenes',
+        lockedHint: 'Progress through chapters to unlock this scene.',
+        markRead: 'Mark as read',
+        seenTag: 'Read',
+        ch1: {
+          title: 'Chapter 1 · The Voice',
+          fragmentLine: '“Vela… [noise]… the door.”',
+          soraPrompt: 'Sora: “Do you recognize that voice?”',
+          velaLie: 'Vela: “No. Static.”',
+          note: 'The broken fragment never asks unambiguously to open. Vela hides the truth from the very first minute.',
+        },
+        ch2: {
+          title: 'Chapter 2 · The Route — The Price',
+          marenOffer: 'Maren offers a fast shortcut through the secondary valve. It stabilizes the water pump where Sora’s mother works.',
+          soraContext: 'Sora does not know her mother’s pump may be left exposed if the valve falls.',
+          dismantleCostNote: 'Dismantle: keeps full personal time with Ilan; the pump is exposed in both endings.',
+          detourCostNote: 'Detour: valve stays intact; costs personal memory time with Ilan (technical instructions arrive complete).',
+          holdToDismantle: 'Hold to dismantle valve',
+          holdingLabel: 'Dismantling…',
+          holdHint: 'Hold the button or Space / Enter to confirm.',
+          detourBtn: 'Refuse and take the detour',
+          resolvedDismantled: 'Valve dismantled. The water pump is exposed in both endings.',
+          resolvedDetour: 'Detour taken. Valve stays intact; personal memories with Ilan will be shorter.',
+          valveDismantledTitle: 'Secondary valve dismantled',
+          valveDismantledRadio: '“Done. The Basin pump just lost its secondary shield. Taking the fast route.”',
+        },
+        ch3: {
+          title: 'Chapter 3 · The Furnace',
+          summary: 'Ash Foundry makes filters and rations to keep Ilan alive. K-9 sustained him inside all year.',
+          kaelNote: 'Kael knew Ilan was alive. Why he kept it hidden remains unanswered.',
+        },
+        ch4: {
+          title: 'Chapter 4 · The Log',
+          logLine: 'K-9 log: manual gate closure one year ago. K-9’s key was never used. The line stayed intact.',
+          soraLieFound: 'Sora catches the first lie: “You said it was static.”',
+          soraIfIntact: 'Sora checks the intact valve, looks up at Vela, and closes the log without adding another word.',
+          soraIfDismantled: 'Sora reads the order for the dismantled valve. She does not shout; she picks up her helmet and walks outside.',
+        },
+        ch5: {
+          title: 'Chapter 5 · The Key',
+          fullMessage: '“Vela, no matter what happens, don’t let anyone open the door.”',
+          ilanReason: '“I thought you were on the other side, trying to open it.”',
+          memoryFull: 'Ilan is scared and wants to come home. He speaks slowly, recalling the years before the closure with you.',
+          memoryFaded: 'Ilan is scared and wants to come home. The personal talk cuts short before goodbye.',
+          techCompleteNote: 'Technical instructions for the shift arrive complete either way.',
+        },
+        ch6: {
+          title: 'Chapter 6 · The Turn',
+          rulesHeading: 'Physical rules before you choose',
+          ruleDischarge: 'The line carries a periodic discharge and a manual cut requiring K-9’s key.',
+          ruleManualCut: 'The manual cut only destroys the line with K-9’s key. A year ago Vela did not have it: she only shut the gate.',
+          ruleValve: 'Valve intact: absorbs the weaker final rebound when sealing and mitigates part of opening. Dismantled: the pump is exposed in both endings.',
+          ruleOpenVsSeal: 'Opening saves Ilan but releases the full discharge (never saves everyone). Sealing uses K-9’s key to destroy the line: kills Ilan with a weaker final rebound.',
+          step1Label: '1 · Relationship with Ilan (zero gameplay penalty)',
+          zeroPenaltyNote: 'Confessing or staying silent never changes scrap, time, evacuation, or survival.',
+          confessBtn: 'Confess you closed the gate',
+          silentBtn: 'Stay silent',
+          confessedState: 'You confessed the truth before taking physical action.',
+          silentState: 'You kept silent before taking physical action.',
+          step2Label: '2 · Physical action (only two options)',
+          step2Locked: 'Choose first whether to confess or stay silent.',
+          openGateBtn: 'Open the door',
+          sealLineBtn: 'Seal the line',
+        },
+      },
+      endings: {
+        open_confess: {
+          title: 'Open + Confess',
+          line: 'Ilan steps out knowing Vela locked him in. He does not hug her: he goes looking for Sora’s mother first.',
+          summary: 'The door opened with Ilan knowing the full truth.',
+          pumpNoteIntact: 'The intact valve mitigates part of the discharge, without stopping the full blast.',
+          pumpNoteDismantled: 'With the valve dismantled, the water pump takes the full discharge.',
+        },
+        open_silent: {
+          title: 'Open + Silent',
+          line: 'Ilan hugs Vela believing she never stopped trying to get him out. Sora watches them and looks away.',
+          summary: 'The door opened while keeping silent about the manual closure.',
+          pumpNoteIntact: 'The intact valve mitigates part of the discharge, without stopping the full blast.',
+          pumpNoteDismantled: 'With the valve dismantled, the water pump takes the full discharge.',
+        },
+        seal_confess: {
+          title: 'Seal + Confess',
+          line: '“Then you already know what it costs. Don’t make me ask you again.”',
+          summary: 'The line was sealed with K-9’s key after the confession.',
+          pumpNoteIntact: 'The intact valve absorbs the weaker final rebound.',
+          pumpNoteDismantled: 'With the valve dismantled, the water pump takes the final rebound.',
+        },
+        seal_silent: {
+          title: 'Seal + Silent',
+          line: '“Thank you for coming back.” Vela does not answer.',
+          summary: 'The line was sealed with K-9’s key in silence.',
+          pumpNoteIntact: 'The intact valve absorbs the weaker final rebound.',
+          pumpNoteDismantled: 'With the valve dismantled, the water pump takes the final rebound.',
+        },
+      },
+      commonEpilogue: {
+        title: 'Common epilogue · The Radio',
+        setting: 'In the workshop, Sora and Vela repair a broken radio together in silence.',
+        confessedLine: 'Sora sets down the soldering iron and asks Vela to tell her about Ilan.',
+        silentLine: 'Sora keeps working without asking a single question.',
+        markSeen: 'Close epilogue',
+      },
+      transponder: {
+        label: 'Transponder',
+        radioTitle: 'Transponder signal',
+        signalTag: 'SIGNAL {pct}%',
+        delayedTag: 'DEGRADED',
+        fragmentsTag: '{count}/{total} FRAG',
+        holdValveHint: 'Hold [E] or the button beside the pump to dismantle the valve',
+        holdValveBtn: 'Dismantle valve',
+        holdingValveBtn: 'Dismantling {pct}%',
+        valveRemovedTag: 'VALVE DISMANTLED',
+        valveIntactTag: 'VALVE INTACT',
+        previewLines: [
+          '“…[noise]…”',
+          '“Vela… [noise]… the door.”',
+          '“Vela… don’t let anyone… [noise]…”',
+          '“Vela, no matter what happens… don’t let it open…”',
+          '“Vela, no matter what happens, don’t let anyone open the door.”',
+        ],
+        fragments: {
+          frag_static_echo: {
+            label: 'Static echo',
+            line: '“Vela… [noise]… the door.”',
+            delayedLine: '“Vela… [long pause]… door…”',
+          },
+          frag_squad_callsign: {
+            label: 'Faded callsign',
+            line: '“…don’t… [breathing]… anyone…”',
+            delayedLine: '“…the name… can’t place the… the door.”',
+          },
+          frag_foundry_stamp: {
+            label: 'Supply stamp',
+            line: '“…filter shipment to the Salt Basin… no matter what…”',
+            delayedLine: '“…filters… [cough]… still holding the cut…”',
+          },
+          frag_full_warning: {
+            label: 'Full message',
+            line: '“Vela, no matter what happens, don’t let anyone open the door.”',
+            delayedLine: '“Don’t let… the door. [silence] I can’t remember the rest of the photo.”',
+          },
+        },
+      },
+      discharge: {
+        heading: 'Salt Core',
+        warning: 'Charge pulse building',
+        surge: 'Pipe discharge active',
+        interrupted: 'Manual cut detected',
+        interruptedTitle: 'Manual interruption',
+        interruptedLine: '“Cut the return line… you have a few seconds.”',
+        interruptedDelayedLine: '“[breathing] …cut it. Don’t know how many more.”',
+      },
+      k9Terminal: {
+        heading: 'Diagnostic terminal · K-9',
+        unitLine: 'Custody unit · Salt–Basin line',
+        uptimeLabel: 'Operating hours',
+        uptimeVal: '8,764 h',
+        filtersLabel: 'Filters shipped to Salt Basin',
+        filtersVal: '312 cartridges',
+        priorCloseLabel: 'Prior closure (1 year ago)',
+        priorCloseVal: 'KEYLESS · reversible',
+        currentSealLabel: 'Seal with K-9 key',
+        currentSealVal: 'IRREVERSIBLE · dead line',
+        statusLabel: 'Gate status',
+        statusOpen: 'OPEN',
+        statusSealed: 'SEALED',
+      },
+      factionOpsHeading: 'Exclusive faction operations',
+      endingsCanvas: {
+        openCaptionIntact: 'Discharge runs down the Salt Basin. The secondary valve absorbs part of the shock on the pump.',
+        openCaptionDismantled: 'Without the secondary valve, the Basin water pump takes the full discharge.',
+        sealCaptionIntact: 'Contained blast. Ilan’s signal fades out while the valve absorbs the final rebound.',
+        sealCaptionDismantled: 'Silence across the Salt Basin. Ilan’s signal dies and the final rebound hits the unprotected pump.',
+        epilogueCaption: 'Early dawn workshop · Local radio repair',
+        signalLostLabel: 'ILAN SIGNAL · LOST',
+        pipePressureLabel: 'MAIN LINE · DISCHARGE',
+        radioRepairLabel: 'LOCAL FREQUENCY · STABLE',
+      },
+      finale: {
+        stageLabels: {
+          K9_DEFEATED: 'K-9 neutralized',
+          FINAL_CONVERSATION: 'Final conversation',
+          CONFESS_OR_REMAIN_SILENT: 'Confession',
+          OPEN_OR_SEAL: 'Gate',
+          ENDING_SCENE: 'Outcome',
+          EPILOGUE: 'Epilogue',
+        },
+        k9DefeatedTitle: 'K-9 stopped responding',
+        k9DefeatedBody: 'The gate chamber is silent. The diagnostic terminal stays powered and the local radio still holds a weak carrier. Before touching the key, review what remains on record.',
+        k9DefeatedCta: 'Open final conversation',
+        finalConvTitle: 'The full record',
+        finalConvBody: 'Last year’s closure was keyless and reversible. The seal requested now is permanent. On the same tape sits the full pre-evacuation message, and K-9’s real motive still does not appear in the logs.',
+        finalConvCta: 'Continue to Ilan decision',
+        confessTitle: 'Tell Ilan the truth',
+        confessBody: 'This choice only changes your relationship and the epilogue. It never alters resources, time, faction reputation, or evacuation progress.',
+        confessCta: 'Confess what happened',
+        silentCta: 'Remain silent',
+        confessZeroPenaltyNote: 'Zero penalty to simulation, resources, or factions.',
+        gateTitle: 'The final gate',
+        gateBody: 'Only two physical actions exist on the Salt–Basin line. Each leaves a different kind of damage and silence.',
+        gateNoThirdWayNote: 'There is no third way and no consequence-free closure.',
+        openCta: 'Open the gate',
+        sealCta: 'Seal the line',
+        endingTitle: 'Outcome recorded',
+        endingContinueCta: 'Continue to epilogue',
+        endingOutcomeLabels: {
+          open_confess: 'Open · Confessed',
+          open_silent: 'Open · Silent',
+          seal_confess: 'Sealed · Confessed',
+          seal_silent: 'Sealed · Silent',
+        },
+        evacuationSummaryLabel: 'Evacuation',
+        pumpSummaryLabel: 'Secondary pump',
+        pumpIntactLabel: 'Valve intact · shock buffered',
+        pumpDismantledLabel: 'Valve dismantled · direct hit',
+        epilogueTitle: 'Epilogue · Early dawn workshop',
+        epilogueConfessText: 'Sora and Vela repair a local radio before sunrise. What was said about Ilan stays between them: there is no automatic forgiveness, only a weak new signal coming into tune.',
+        epilogueSilentText: 'Sora and Vela repair a local radio before sunrise. They talk only about solder and frequencies; the silence about Ilan remains untouched between them.',
+        epilogueCompleteCta: 'Finish campaign',
+        commonEpilogueNote: 'Common epilogue: varies only by confession, never by dominant faction.',
+        valveSourcePendingNote: 'The exact faction behind the valve order remains open in the record.',
       },
     },
   },

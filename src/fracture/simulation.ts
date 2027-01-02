@@ -68,8 +68,12 @@ import {
   type ChallengeState,
   type ChassisId,
   type ChassisSpec,
+  type CoreDischargeState,
+  type DischargePhase,
   type EnemyRole,
   type ExpeditionMode,
+  type FactionId,
+  type FactionStanding,
   type FractureBarrel,
   type FractureBlastRing,
   type FractureBossState,
@@ -90,6 +94,7 @@ import {
   type ImpactTier,
   type LightningArcFX,
   type RelicId,
+  type ReplayFactionTerritory,
   type RouteChoiceOption,
   type SectorEventState,
   type SectorModuleId,
@@ -97,7 +102,9 @@ import {
   type StoryPropKind,
   type SynergyDefinition,
   type SynergyId,
+  type TransponderFragmentId,
   type TutorialStepState,
+  type ValveStatus,
   type WeaponId,
   type WeaponSpec,
   type WeatherKind,
@@ -126,7 +133,7 @@ function hashCanonicalString64(input: string): string {
 }
 
 export interface FractureDomainSnapshot {
-  version: 10;
+  version: 11;
   simulationTick: number;
   seed: number;
   gameplayRngState: [number, number, number, number];
@@ -260,7 +267,24 @@ export interface FractureDomainSnapshot {
     intensity: number;
     windAngle: number;
   };
-  storyProps: Array<[number, string, number, number, number, number, number, number, string]>;
+  storyProps: Array<[number, string, number, number, number, number, number, number, string, string, number, string]>;
+  territory: null | {
+    s: [FactionStanding, FactionStanding, FactionStanding, FactionStanding];
+    v: number;
+    d: number;
+    o: string;
+    e: number;
+    f: TransponderFragmentId[];
+  };
+  fragments: TransponderFragmentId[];
+  valveStatus: ValveStatus;
+  delayedRoute: number;
+  discharge: {
+    p: DischargePhase;
+    t: number;
+    c: number;
+  };
+  evac: number;
 }
 
 interface ModuleDefinition {
@@ -397,6 +421,8 @@ export interface FractureSimulationOptions {
   weaponId: WeaponId;
   expeditionMode?: ExpeditionMode;
   activeMutators?: string[];
+  factionTerritory?: ReplayFactionTerritory;
+  transponderFragments?: TransponderFragmentId[];
   reducedMotion?: boolean;
   bestScore?: number;
   bestWave?: number;
@@ -487,6 +513,20 @@ export class FractureSimulation {
   public boss: FractureBossState | null = null;
   public weather: WeatherState | null = null;
   public storyProps: StoryProp[] = [];
+  public factionTerritory: ReplayFactionTerritory | null = null;
+  public valveStatus: ValveStatus = 'pending';
+  public delayedRoute = false;
+  public discharge: CoreDischargeState = {
+    phase: 'idle',
+    timer: 7.5,
+    maxTimer: 7.5,
+    cycleCount: 0,
+    intensity: 0,
+  };
+  public recoveredFragments: TransponderFragmentId[] = [];
+  public evacuationDeliveredInRun = 0;
+  public campaignFinalePending = false;
+  private valveHoldEmitTimer = 0;
   private weatherTriggeredThisSector = false;
   private weatherDelayTimer = 0;
   private voltaicDriftCooldown = 0;
@@ -618,6 +658,41 @@ export class FractureSimulation {
     this.bestWave = options.bestWave ?? 0;
     this.muted = Boolean(options.muted);
     this.onListenerError = options.onListenerError;
+    const initialFragments = Array.from(
+      new Set(
+        Array.isArray(options.transponderFragments)
+          ? options.transponderFragments
+          : options.factionTerritory?.transponderFragmentsAtStart ?? [],
+      ),
+    ).sort() as TransponderFragmentId[];
+    this.factionTerritory = options.factionTerritory
+      ? {
+          standings: {
+            directorate: options.factionTerritory.standings.directorate,
+            iron_nomads: options.factionTerritory.standings.iron_nomads,
+            salvagers_union: options.factionTerritory.standings.salvagers_union,
+            remnants: options.factionTerritory.standings.remnants,
+          },
+          valveRemovedAtStart: Boolean(options.factionTerritory.valveRemovedAtStart),
+          delayedRouteAtStart: Boolean(options.factionTerritory.delayedRouteAtStart),
+          activeOperationId: options.factionTerritory.activeOperationId ?? null,
+          evacuationBonus: Math.max(0, Math.floor(options.factionTerritory.evacuationBonus || 0)),
+          transponderFragmentsAtStart: Array.from(
+            new Set(
+              options.factionTerritory.transponderFragmentsAtStart?.length
+                ? options.factionTerritory.transponderFragmentsAtStart
+                : initialFragments,
+            ),
+          ).sort() as TransponderFragmentId[],
+        }
+      : null;
+    this.delayedRoute = Boolean(this.factionTerritory?.delayedRouteAtStart);
+    this.valveStatus = this.factionTerritory?.valveRemovedAtStart
+      ? 'dismantled'
+      : this.delayedRoute
+        ? 'intact'
+        : 'pending';
+    this.recoveredFragments = initialFragments;
 
     this.world = new World();
     const worldBus = this.world.getEventBus() as unknown as EventBus<FractureEventsMap> | undefined;
@@ -850,6 +925,51 @@ export class FractureSimulation {
     this.activeSynergies = [];
     this.weather = null;
     this.storyProps = [];
+    const initialFragments = Array.from(
+      new Set(
+        Array.isArray(options.transponderFragments)
+          ? options.transponderFragments
+          : options.factionTerritory?.transponderFragmentsAtStart ?? [],
+      ),
+    ).sort() as TransponderFragmentId[];
+    this.factionTerritory = options.factionTerritory
+      ? {
+          standings: {
+            directorate: options.factionTerritory.standings.directorate,
+            iron_nomads: options.factionTerritory.standings.iron_nomads,
+            salvagers_union: options.factionTerritory.standings.salvagers_union,
+            remnants: options.factionTerritory.standings.remnants,
+          },
+          valveRemovedAtStart: Boolean(options.factionTerritory.valveRemovedAtStart),
+          delayedRouteAtStart: Boolean(options.factionTerritory.delayedRouteAtStart),
+          activeOperationId: options.factionTerritory.activeOperationId ?? null,
+          evacuationBonus: Math.max(0, Math.floor(options.factionTerritory.evacuationBonus || 0)),
+          transponderFragmentsAtStart: Array.from(
+            new Set(
+              options.factionTerritory.transponderFragmentsAtStart?.length
+                ? options.factionTerritory.transponderFragmentsAtStart
+                : initialFragments,
+            ),
+          ).sort() as TransponderFragmentId[],
+        }
+      : null;
+    this.delayedRoute = Boolean(this.factionTerritory?.delayedRouteAtStart);
+    this.valveStatus = this.factionTerritory?.valveRemovedAtStart
+      ? 'dismantled'
+      : this.delayedRoute
+        ? 'intact'
+        : 'pending';
+    this.discharge = {
+      phase: 'idle',
+      timer: 7.5,
+      maxTimer: 7.5,
+      cycleCount: 0,
+      intensity: 0,
+    };
+    this.recoveredFragments = initialFragments;
+    this.evacuationDeliveredInRun = 0;
+    this.campaignFinalePending = false;
+    this.valveHoldEmitTimer = 0;
     this.weatherTriggeredThisSector = false;
     this.weatherDelayTimer = 7.5;
     this.voltaicDriftCooldown = 0;
@@ -948,10 +1068,24 @@ export class FractureSimulation {
   }
 
   public continueEndless(): void {
-    if (this.phase !== 'VICTORY') return;
+    if (this.phase !== 'VICTORY' || this.campaignFinalePending) return;
     this.expeditionMode = 'endless';
     this.openRouteChoice();
     this.setNotice(getMessages().sim.endlessUnlocked);
+  }
+
+  /**
+   * Transitions campaign from EPILOGUE -> CAMPAIGN_COMPLETED.
+   * Only authorized point to emit `campaignVictory` and enter `VICTORY`.
+   */
+  public completeCampaignFinale(): boolean {
+    if (this.expeditionMode !== 'campaign' || !this.campaignFinalePending) return false;
+    this.campaignFinalePending = false;
+    this.phase = 'VICTORY';
+    if (this.score > this.bestScore) this.bestScore = this.score;
+    if (this.wave > this.bestWave) this.bestWave = this.wave;
+    this.emit({ type: 'campaignVictory', bossKind: 'voltaic_guardian', x: this.player.x, y: this.player.y });
+    return true;
   }
 
   public getTutorialStepState(): TutorialStepState | null {
@@ -1260,12 +1394,15 @@ export class FractureSimulation {
             sp.scanned ? 1 : 0,
             sp.destroyed ? 1 : 0,
             sp.relicId ?? '',
-          ] as [number, string, number, number, number, number, number, number, string],
+            sp.fragmentId ?? '',
+            q(sp.holdProgress ?? 0, 1000),
+            sp.valveStatus ?? '',
+          ] as [number, string, number, number, number, number, number, number, string, string, number, string],
       )
       .sort((a, b) => a[0] - b[0]);
 
     return {
-      version: 10,
+      version: 11,
       simulationTick: this.simulationTick,
       seed: hashSeedToUint32(this.seedString),
       gameplayRngState,
@@ -1341,6 +1478,30 @@ export class FractureSimulation {
           }
         : null,
       storyProps: storyPropsSnap,
+      territory: this.factionTerritory
+        ? {
+            s: [
+              this.factionTerritory.standings.directorate,
+              this.factionTerritory.standings.iron_nomads,
+              this.factionTerritory.standings.salvagers_union,
+              this.factionTerritory.standings.remnants,
+            ],
+            v: this.factionTerritory.valveRemovedAtStart ? 1 : 0,
+            d: this.factionTerritory.delayedRouteAtStart ? 1 : 0,
+            o: this.factionTerritory.activeOperationId ?? '',
+            e: this.factionTerritory.evacuationBonus,
+            f: this.factionTerritory.transponderFragmentsAtStart.slice().sort(),
+          }
+        : null,
+      fragments: this.recoveredFragments.slice().sort(),
+      valveStatus: this.valveStatus,
+      delayedRoute: this.delayedRoute ? 1 : 0,
+      discharge: {
+        p: this.discharge.phase,
+        t: q(this.discharge.timer, 1000),
+        c: this.discharge.cycleCount,
+      },
+      evac: this.evacuationDeliveredInRun,
     };
   }
 
@@ -1691,7 +1852,8 @@ export class FractureSimulation {
     } else {
       this.updateSectorEvent(safeDt);
       this.updateWeather(safeDt);
-      this.updateStoryProps(safeDt);
+      this.updateStoryProps(safeDt, Boolean(input.interact));
+      this.updateCoreDischarge(safeDt);
     }
 
     // Desvanecimiento suave de marcas de derrape
@@ -1719,6 +1881,7 @@ export class FractureSimulation {
     if (
       this.expeditionMode !== 'tutorial' &&
       !this.isChallengeMode() &&
+      !this.campaignFinalePending &&
       this.enemies.length === 0 &&
       !this.boss
     ) {
@@ -4505,17 +4668,15 @@ export class FractureSimulation {
     return false;
   }
 
+  private isBossSector(sector: number): boolean {
+    if (this.expeditionMode === 'campaign' && sector <= CAMPAIGN_FINAL_SECTOR) {
+      return sector === 2 || sector === 4 || sector === 6;
+    }
+    return sector === 2 || sector === 4 || sector === 6 || (sector >= 9 && sector % 3 === 0);
+  }
+
   private getBossSpecForSector(sector: number): { kind: BossKind; name: string; radius: number; hpBase: number; phase1Label: string } {
     if (sector === 6) {
-      return {
-        kind: 'slag_sovereign',
-        name: 'Soberano de Escoria Mk-V',
-        radius: 54,
-        hpBase: 1450,
-        phase1Label: 'Doble barrido y nodos',
-      };
-    }
-    if (sector >= 9 && (sector / 3) % 2 === 1) {
       return {
         kind: 'voltaic_guardian',
         name: 'Guardiana Voltáica K-9',
@@ -4524,13 +4685,41 @@ export class FractureSimulation {
         phase1Label: 'Embestida eléctrica',
       };
     }
-    if (sector >= 12 && (sector / 3) % 2 === 0) {
+    if (sector === 4) {
       return {
         kind: 'slag_sovereign',
         name: 'Soberano de Escoria Mk-V',
         radius: 54,
-        hpBase: 1550,
+        hpBase: 1450,
         phase1Label: 'Doble barrido y nodos',
+      };
+    }
+    if (sector >= 9 && sector % 3 === 0) {
+      const slot = ((Math.floor(sector / 3) - 3) % 3 + 3) % 3;
+      if (slot === 0) {
+        return {
+          kind: 'dredger_mk3',
+          name: 'Núcleo Dragador Mk-III',
+          radius: 48,
+          hpBase: 900 + Math.max(0, sector - 9) * 35,
+          phase1Label: 'Barrido láser',
+        };
+      }
+      if (slot === 1) {
+        return {
+          kind: 'slag_sovereign',
+          name: 'Soberano de Escoria Mk-V',
+          radius: 54,
+          hpBase: 1450 + Math.max(0, sector - 12) * 40,
+          phase1Label: 'Doble barrido y nodos',
+        };
+      }
+      return {
+        kind: 'voltaic_guardian',
+        name: 'Guardiana Voltáica K-9',
+        radius: 40,
+        hpBase: 1320 + Math.max(0, sector - 15) * 40,
+        phase1Label: 'Embestida eléctrica',
       };
     }
     return {
@@ -4544,7 +4733,7 @@ export class FractureSimulation {
 
   private openRouteChoice(): void {
     const nextSector = this.sector + 1;
-    const nextIsBoss = nextSector % 3 === 0;
+    const nextIsBoss = this.isBossSector(nextSector);
     const nextBossName = nextIsBoss ? this.getBossSpecForSector(nextSector).name : undefined;
     const unowned = MODULE_CATALOG.filter((m) => !this.hasModule(m.id));
     const pool = unowned.length >= 2 ? unowned : MODULE_CATALOG;
@@ -4682,7 +4871,7 @@ export class FractureSimulation {
 
     const msgs = getMessages();
     const localizedBiome = getLocalizedBiome(nextBiome.id);
-    if (this.sector % 3 === 0) {
+    if (this.isBossSector(this.sector)) {
       this.spawnBoss();
       const bossName = this.boss ? getLocalizedBossName(this.boss.kind) : msgs.sim.bossGeneric;
       this.addFloatingText(this.player.x, this.player.y - 36, formatText(msgs.sim.bossIncoming, { name: bossName, heal }), FRACTURE_PALETTE.amber);
@@ -5122,12 +5311,13 @@ export class FractureSimulation {
 
       this.emit({ type: 'bossDefeated', bossKind: defeatedKind, x: bx, y: by });
 
-      // Cierre de campaña en Sector 6: Victoria con opción de modo infinito
+      // Cierre de campaña en Sector 6: NO emitir campaignVictory al derrotar a K-9.
+      // Congelar combate y transitar a la máquina de estados del desenlace (K9_DEFEATED -> ... -> CAMPAIGN_COMPLETED).
       if (this.expeditionMode === 'campaign' && this.sector >= CAMPAIGN_FINAL_SECTOR && this.phase === 'PLAYING') {
-        this.phase = 'VICTORY';
+        this.campaignFinalePending = true;
+        this.phase = 'PAUSED';
         if (this.score > this.bestScore) this.bestScore = this.score;
         if (this.wave > this.bestWave) this.bestWave = this.wave;
-        this.emit({ type: 'campaignVictory', bossKind: defeatedKind, x: bx, y: by });
       }
     }
   }
@@ -5571,6 +5761,44 @@ export class FractureSimulation {
       weather: this.weather ? { ...this.weather } : null,
       activeSynergies: this.activeSynergies.slice(),
       storyProps: this.storyProps.map((sp) => ({ ...sp })),
+      transponder: {
+        fragments: this.recoveredFragments.length,
+        totalFragments: 4,
+        signalStrength: Math.min(1, 0.2 + this.recoveredFragments.length * 0.2),
+        delayed: this.delayedRoute,
+        lastFragmentId: this.recoveredFragments[this.recoveredFragments.length - 1] ?? null,
+      },
+      discharge:
+        this.biomeId === 'fundicion_ceniza' || this.biomeId === 'salar_industrial'
+          ? { ...this.discharge }
+          : null,
+      valveInteract: (() => {
+        const vp = this.storyProps.find((item) => item.kind === 'valve_pump' && !item.destroyed);
+        if (!vp) return null;
+        const inRange = Math.hypot(this.player.x - vp.x, this.player.y - vp.y) <= vp.radius + 78;
+        return {
+          propId: vp.id,
+          status: vp.valveStatus ?? this.valveStatus,
+          holdProgress: vp.holdProgress ?? 0,
+          inRange,
+        };
+      })(),
+      evacuationInSector: {
+        delivered: this.evacuationDeliveredInRun,
+        alliedEscort:
+          this.factionTerritory?.standings.iron_nomads === 'allied' ||
+          this.factionTerritory?.activeOperationId === 'op_nom_convoy_corridor',
+        hostilesBoosted: this.factionTerritory?.standings.directorate === 'hostile',
+      },
+      valveStatus: this.valveStatus,
+      delayedRoute: this.delayedRoute,
+      campaignFinalePending: this.campaignFinalePending,
+      factionTerritory: this.factionTerritory
+        ? {
+            ...this.factionTerritory,
+            standings: { ...this.factionTerritory.standings },
+          }
+        : null,
     };
   }
 
@@ -5599,22 +5827,31 @@ export class FractureSimulation {
       return;
     }
     this.storyProps = [];
-    const specs: Array<{ kind: StoryPropKind; relicId?: RelicId; radius: number; maxHp: number }> =
+    const specs: Array<{
+      kind: StoryPropKind;
+      relicId?: RelicId;
+      fragmentId?: TransponderFragmentId;
+      radius: number;
+      maxHp: number;
+    }> =
       this.biomeId === 'fundicion_ceniza'
         ? [
-            { kind: 'signal_relay', radius: 22, maxHp: 46 },
+            { kind: 'signal_relay', fragmentId: 'frag_foundry_stamp', radius: 22, maxHp: 46 },
             { kind: 'signal_relay', relicId: 'industrial_blueprint', radius: 22, maxHp: 52 },
             { kind: 'abandoned_wreck', radius: 26, maxHp: 62 },
           ]
         : this.biomeId === 'salar_industrial'
           ? [
-              { kind: 'warning_beacon', relicId: 'experimental_core', radius: 21, maxHp: 48 },
+              { kind: 'warning_beacon', relicId: 'experimental_core', fragmentId: 'frag_full_warning', radius: 21, maxHp: 48 },
               { kind: 'black_box_cache', relicId: 'unknown_tech', radius: 20, maxHp: 42 },
               { kind: 'signal_relay', radius: 22, maxHp: 48 },
             ]
           : [
-              { kind: 'abandoned_wreck', relicId: 'military_log', radius: 26, maxHp: 58 },
-              { kind: 'black_box_cache', relicId: 'black_box', radius: 20, maxHp: 40 },
+              { kind: 'abandoned_wreck', relicId: 'military_log', fragmentId: 'frag_static_echo', radius: 26, maxHp: 58 },
+              { kind: 'black_box_cache', relicId: 'black_box', fragmentId: 'frag_squad_callsign', radius: 20, maxHp: 40 },
+              ...(this.sector >= 2
+                ? [{ kind: 'valve_pump' as StoryPropKind, radius: 30, maxHp: 9999 }]
+                : []),
             ];
 
     const cx = ARENA_WIDTH / 2;
@@ -5645,28 +5882,167 @@ export class FractureSimulation {
         x: px,
         y: py,
         radius: spec.radius,
-        angle: this.gameplayRng.range(0, Math.PI * 2),
+        angle: spec.kind === 'valve_pump' ? 0 : this.gameplayRng.range(0, Math.PI * 2),
         hp: spec.maxHp,
         maxHp: spec.maxHp,
         scanProgress: 0,
-        scanned: false,
+        scanned: spec.kind === 'valve_pump' && this.valveStatus === 'dismantled',
         destroyed: false,
         relicId: spec.relicId,
+        fragmentId: spec.fragmentId,
+        holdProgress: 0,
+        valveStatus: spec.kind === 'valve_pump' ? this.valveStatus : undefined,
         hitFlash: 0,
       });
     }
   }
 
-  private updateStoryProps(dt: number): void {
+  private updateCoreDischarge(dt: number): void {
+    if (this.biomeId !== 'fundicion_ceniza' && this.biomeId !== 'salar_industrial') {
+      if (this.discharge.phase !== 'idle') {
+        this.discharge = { phase: 'idle', timer: 7.5, maxTimer: 7.5, cycleCount: 0, intensity: 0 };
+      }
+      return;
+    }
+    const isSalt = this.biomeId === 'salar_industrial';
+    const salvagerDamp =
+      this.factionTerritory?.standings.salvagers_union === 'allied' ||
+      this.factionTerritory?.activeOperationId === 'op_sal_bypass_rig'
+        ? 0.72
+        : 1;
+    const d = this.discharge;
+    d.timer -= dt;
+    if (d.phase === 'idle') {
+      d.intensity = 0;
+      if (d.timer <= 0) {
+        d.phase = 'warning';
+        d.maxTimer = 2.2;
+        d.timer = 2.2;
+        d.intensity = 0.45 * salvagerDamp;
+        this.emit({ type: 'dischargeCyclePhase', dischargePhase: 'warning', biomeId: this.biomeId });
+      }
+    } else if (d.phase === 'warning') {
+      const p = 1 - clamp(d.timer / Math.max(0.01, d.maxTimer), 0, 1);
+      d.intensity = (0.35 + p * 0.55) * salvagerDamp;
+      if (d.timer <= 0) {
+        d.phase = 'surge';
+        d.maxTimer = 1.05;
+        d.timer = 1.05;
+        d.cycleCount += 1;
+        d.intensity = 1 * salvagerDamp;
+        if (!this.reducedMotion) {
+          this.camera.shake = Math.max(this.camera.shake, isSalt ? 5.2 * salvagerDamp : 3.2 * salvagerDamp);
+        }
+        this.emit({ type: 'dischargeCyclePhase', dischargePhase: 'surge', biomeId: this.biomeId });
+      }
+    } else if (d.phase === 'surge') {
+      const p = clamp(d.timer / Math.max(0.01, d.maxTimer), 0, 1);
+      d.intensity = p * salvagerDamp;
+      // En el Salar Industrial, Ilan interrumpe manualmente el pulso antes del pico sostenido
+      if (isSalt && d.timer <= 0.48) {
+        d.phase = 'interrupted';
+        d.maxTimer = 0.85;
+        d.timer = 0.85;
+        d.intensity = 0.25;
+        this.emit({ type: 'dischargeCyclePhase', dischargePhase: 'interrupted', biomeId: this.biomeId });
+      } else if (d.timer <= 0) {
+        d.phase = 'idle';
+        d.maxTimer = isSalt ? 7.2 : 10.5;
+        d.timer = d.maxTimer;
+        d.intensity = 0;
+        this.emit({ type: 'dischargeCyclePhase', dischargePhase: 'idle', biomeId: this.biomeId });
+      }
+    } else if (d.phase === 'interrupted') {
+      d.intensity = clamp(d.timer / Math.max(0.01, d.maxTimer), 0, 1) * 0.25;
+      if (d.timer <= 0) {
+        d.phase = 'idle';
+        d.maxTimer = 7.4;
+        d.timer = d.maxTimer;
+        d.intensity = 0;
+        this.emit({ type: 'dischargeCyclePhase', dischargePhase: 'idle', biomeId: this.biomeId });
+      }
+    }
+  }
+
+  private updateStoryProps(dt: number, interactHeld = false): void {
     const p = this.player;
+    const remnantsBoost =
+      this.factionTerritory?.standings.remnants === 'allied' ||
+      this.factionTerritory?.activeOperationId === 'op_rem_signal_ledger'
+        ? 1.35
+        : 1;
     for (const sp of this.storyProps) {
       if (sp.hitFlash > 0) {
         sp.hitFlash = Math.max(0, sp.hitFlash - dt);
       }
-      if (sp.destroyed || sp.scanned) continue;
+      if (sp.destroyed) continue;
+
+      if (sp.kind === 'valve_pump') {
+        sp.valveStatus = this.valveStatus;
+        if (this.valveStatus === 'dismantled' || this.valveStatus === 'intact' || this.delayedRoute) {
+          sp.scanned = this.valveStatus === 'dismantled';
+          sp.holdProgress = this.valveStatus === 'dismantled' ? 1 : 0;
+          continue;
+        }
+        const dist = Math.hypot(p.x - sp.x, p.y - sp.y);
+        const inRange = dist <= sp.radius + 78;
+        const prevHold = sp.holdProgress ?? 0;
+        if (inRange && interactHeld) {
+          const nextHold = Math.min(1, prevHold + dt / 1.2);
+          sp.holdProgress = nextHold;
+          this.valveHoldEmitTimer -= dt;
+          if (this.valveHoldEmitTimer <= 0 || prevHold === 0) {
+            this.valveHoldEmitTimer = 0.22;
+            this.emit({
+              type: 'valveHoldProgress',
+              x: sp.x,
+              y: sp.y,
+              propKind: sp.kind,
+              valveHoldProgress: nextHold,
+            });
+          }
+          if (nextHold >= 1) {
+            this.valveStatus = 'dismantled';
+            sp.valveStatus = 'dismantled';
+            sp.scanned = true;
+            this.scrap += 35;
+            this.score += 180;
+            this.blastRings.push({
+              x: sp.x,
+              y: sp.y,
+              radius: 12,
+              maxRadius: sp.radius + 64,
+              life: 0.42,
+              maxLife: 0.42,
+              color: FRACTURE_PALETTE.amber,
+            });
+            this.addFloatingText(sp.x, sp.y - 22, '+35', FRACTURE_PALETTE.amberHot);
+            this.emit({
+              type: 'valveDismantled',
+              x: sp.x,
+              y: sp.y,
+              propKind: sp.kind,
+              valveHoldProgress: 1,
+            });
+          }
+        } else if (prevHold > 0) {
+          sp.holdProgress = 0;
+          this.valveHoldEmitTimer = 0;
+          this.emit({
+            type: 'valveHoldCancelled',
+            x: sp.x,
+            y: sp.y,
+            propKind: sp.kind,
+            valveHoldProgress: 0,
+          });
+        }
+        continue;
+      }
+
+      if (sp.scanned) continue;
       const dist = Math.hypot(p.x - sp.x, p.y - sp.y);
       if (dist <= sp.radius + 64) {
-        sp.scanProgress = Math.min(1, sp.scanProgress + dt * 1.05);
+        sp.scanProgress = Math.min(1, sp.scanProgress + dt * 1.05 * remnantsBoost);
         if (sp.scanProgress >= 1) {
           this.completeStoryPropScan(sp);
         }
@@ -5674,6 +6050,20 @@ export class FractureSimulation {
         sp.scanProgress = Math.max(0, sp.scanProgress - dt * 0.25);
       }
     }
+  }
+
+  private recordFragmentIfPresent(sp: StoryProp): void {
+    if (!sp.fragmentId) return;
+    if (!this.recoveredFragments.includes(sp.fragmentId)) {
+      this.recoveredFragments.push(sp.fragmentId);
+    }
+    this.emit({
+      type: 'fragmentRecovered',
+      x: sp.x,
+      y: sp.y,
+      propKind: sp.kind,
+      fragmentId: sp.fragmentId,
+    });
   }
 
   private completeStoryPropScan(sp: StoryProp): void {
@@ -5709,10 +6099,11 @@ export class FractureSimulation {
         relicId: sp.relicId,
       });
     }
+    this.recordFragmentIfPresent(sp);
   }
 
   private damageStoryProp(sp: StoryProp, amount: number, hitX: number, hitY: number): void {
-    if (sp.destroyed) return;
+    if (sp.destroyed || sp.kind === 'valve_pump') return;
     sp.hp = Math.max(0, sp.hp - Math.max(1, amount));
     sp.hitFlash = 0.1;
     if (sp.hp > 0) {
@@ -5754,6 +6145,9 @@ export class FractureSimulation {
         relicId: sp.relicId,
       });
     }
+    if (!sp.scanned) {
+      this.recordFragmentIfPresent(sp);
+    }
   }
 
   private startSectorEvent(kind: 'convoy' | 'ambush'): void {
@@ -5788,9 +6182,21 @@ export class FractureSimulation {
     ev.timer = 1.6;
     ev.maxTimer = 1.6;
     if (outcome === 'intercepted') {
-      this.scrap += 65;
+      const alliedNomads =
+        this.factionTerritory?.standings.iron_nomads === 'allied' ||
+        this.factionTerritory?.activeOperationId === 'op_nom_convoy_corridor';
+      this.scrap += alliedNomads ? 85 : 65;
       this.addScore(650);
       this.setNotice('CONVOY INTERCEPTADO');
+      const delta = 1 + (this.factionTerritory?.evacuationBonus ?? 0) + (alliedNomads ? 1 : 0);
+      this.evacuationDeliveredInRun += delta;
+      this.emit({
+        type: 'evacuationConvoyResolved',
+        sectorEventKind: ev.kind,
+        sectorEventOutcome: outcome,
+        evacuationDelta: delta,
+        territoryFaction: alliedNomads ? 'iron_nomads' : undefined,
+      });
     } else if (outcome === 'escaped') {
       if (ev.targetId) {
         const idx = this.enemies.findIndex((en) => en.id === ev.targetId);
@@ -5860,12 +6266,14 @@ export class FractureSimulation {
           });
           ev.targetId = transportId;
           ev.waypointIndex = 1;
-          for (let k = 0; k < 2; k++) {
+          const extraDirectorate = this.factionTerritory?.standings.directorate === 'hostile' ? 1 : 0;
+          const escortCount = 2 + extraDirectorate;
+          for (let k = 0; k < escortCount; k++) {
             this.spawnEnemy('drone', this.wave);
             const esc = this.enemies[this.enemies.length - 1];
             if (esc) {
-              esc.x = clamp(start.x + (k === 0 ? -48 : 48), 110, ARENA_WIDTH - 110);
-              esc.y = clamp(start.y + (k === 0 ? -42 : 42), 110, ARENA_HEIGHT - 110);
+              esc.x = clamp(start.x + (k === 0 ? -48 : k === 1 ? 48 : 0), 110, ARENA_WIDTH - 110);
+              esc.y = clamp(start.y + (k === 0 ? -42 : k === 1 ? 42 : -62), 110, ARENA_HEIGHT - 110);
               ev.escortIds.push(esc.id);
             }
           }

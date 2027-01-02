@@ -215,6 +215,83 @@ export class FractureAudioEngine implements FractureAudioSink {
     src.start();
   }
 
+  /**
+   * Secuencias sonoras sintetizadas para los finales (Abrir / Sellar) y el
+   * epílogo común de reparación de radio. Respeta el estado `muted`.
+   */
+  public playEndingSequence(kind: 'open' | 'seal' | 'epilogue'): void {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+
+    if (kind === 'open') {
+      // Pipe rumble + slow harmonic resonance
+      const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(58, now);
+      osc.frequency.exponentialRampToValueAtTime(92, now + 1.8);
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(220, now);
+      filter.frequency.exponentialRampToValueAtTime(540, now + 1.5);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.11, now + 0.35);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 2.4);
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 2.45);
+      return;
+    }
+
+    if (kind === 'seal') {
+      // Discharge blast followed by deliberate silence and falling Ilan carrier tone
+      this.play('discharge', 0.55, 0.72);
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(640, now + 0.95);
+      osc.frequency.exponentialRampToValueAtTime(175, now + 2.55);
+      gain.gain.setValueAtTime(0.0001, now + 0.9);
+      gain.gain.linearRampToValueAtTime(0.085, now + 1.0);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 2.6);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + 0.9);
+      osc.stop(now + 2.65);
+      return;
+    }
+
+    // Epilogue: three soft radio tuner clicks + warm steady carrier
+    const clickTimes = [0, 0.28, 0.62];
+    for (const dt of clickTimes) {
+      const clickOsc = ctx.createOscillator();
+      const clickGain = ctx.createGain();
+      clickOsc.type = 'triangle';
+      clickOsc.frequency.setValueAtTime(980 + dt * 360, now + dt);
+      clickGain.gain.setValueAtTime(0.001, now + dt);
+      clickGain.gain.linearRampToValueAtTime(0.06, now + dt + 0.01);
+      clickGain.gain.exponentialRampToValueAtTime(0.001, now + dt + 0.07);
+      clickOsc.connect(clickGain);
+      clickGain.connect(ctx.destination);
+      clickOsc.start(now + dt);
+      clickOsc.stop(now + dt + 0.08);
+    }
+    const carrier = ctx.createOscillator();
+    const carrierGain = ctx.createGain();
+    carrier.type = 'sine';
+    carrier.frequency.setValueAtTime(440, now + 0.72);
+    carrierGain.gain.setValueAtTime(0.0001, now + 0.72);
+    carrierGain.gain.linearRampToValueAtTime(0.045, now + 0.95);
+    carrierGain.gain.exponentialRampToValueAtTime(0.0001, now + 2.2);
+    carrier.connect(carrierGain);
+    carrierGain.connect(ctx.destination);
+    carrier.start(now + 0.72);
+    carrier.stop(now + 2.25);
+  }
+
   public dispose(): void {
     this.disposed = true;
     try {

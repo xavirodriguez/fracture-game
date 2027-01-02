@@ -20,6 +20,9 @@ export const FRACTURE_SOUND_IDS = [
   'mine',
   'deflect',
   'victory',
+  'fragment',
+  'ratchet',
+  'discharge',
 ] as const;
 
 export type FractureSoundId = (typeof FRACTURE_SOUND_IDS)[number];
@@ -194,6 +197,35 @@ export function mapEventToSoundCue(
       return { recipeId: 'victory', gain: 0.44, rate: 1.18 };
     case 'biomeChanged':
       return { recipeId: 'pickup', gain: 0.36, rate: 0.72 };
+    case 'fragmentRecovered':
+      return {
+        recipeId: 'fragment',
+        gain: 0.42,
+        rate: 0.96 + Math.min(0.28, (event.count ?? 1) * 0.06),
+      };
+    case 'valveHoldProgress':
+      return {
+        recipeId: 'ratchet',
+        gain: 0.14,
+        rate: 0.9 + Math.min(0.4, (event.intensity ?? 0) * 0.35),
+      };
+    case 'valveDismantled':
+      return { recipeId: 'ratchet', gain: 0.54, rate: 0.68 };
+    case 'valveHoldCancelled':
+      return { recipeId: 'ratchet', gain: 0.22, rate: 1.32 };
+    case 'evacuationConvoyResolved':
+      return { recipeId: 'pickup', gain: 0.36, rate: 1.12 };
+    case 'dischargeCyclePhase':
+      if (event.dischargePhase === 'warning') {
+        return { recipeId: 'discharge', gain: 0.32, rate: 0.76 };
+      }
+      if (event.dischargePhase === 'surge') {
+        return { recipeId: 'discharge', gain: 0.46, rate: 1.16 };
+      }
+      if (event.dischargePhase === 'interrupted') {
+        return { recipeId: 'deflect', gain: 0.44, rate: 0.68 };
+      }
+      return null;
     default:
       return null;
   }

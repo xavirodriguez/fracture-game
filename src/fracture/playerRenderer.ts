@@ -716,6 +716,43 @@ export function drawDetailedPlayer(
   ctx.fillStyle = p.isTurbo || sim.driftBonusActive ? FRACTURE_PALETTE.cyanCore : FRACTURE_PALETTE.cyan;
   ctx.fillRect(-p.radius * 0.78, -3.5, p.radius * 1.5, 7);
 
+  // Identidad visual de la antigua escuadra: marcas desgastadas + insignia de 4 plazas (1 vacía = Ilan)
+  ctx.save();
+  ctx.globalAlpha = 0.42;
+  ctx.strokeStyle = '#E7E5E4';
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  ctx.moveTo(-p.radius * 0.52, -p.radius * 0.62);
+  ctx.lineTo(-p.radius * 0.24, -p.radius * 0.38);
+  ctx.moveTo(-p.radius * 0.42, p.radius * 0.62);
+  ctx.lineTo(-p.radius * 0.16, p.radius * 0.38);
+  ctx.stroke();
+  if (typeof ctx.fillText === 'function') {
+    ctx.fillStyle = 'rgba(244, 243, 239, 0.52)';
+    ctx.font = 'bold 6.5px ui-monospace, SFMono-Regular, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('04', -p.radius * 0.42, -p.radius * 0.26);
+  }
+  // Insignia de 4 plazas: 3 presentes, 1 hueco vacío (Ilan)
+  const pipX = p.radius * 0.22;
+  const pipY = p.radius * 0.34;
+  for (let i = 0; i < 4; i++) {
+    const ox = pipX + (i % 2) * 4.6;
+    const oy = pipY - 2.3 + Math.floor(i / 2) * 4.6;
+    if (i === 3) {
+      if (typeof ctx.strokeRect === 'function') {
+        ctx.strokeStyle = 'rgba(244, 243, 239, 0.7)';
+        ctx.lineWidth = 0.9;
+        ctx.strokeRect(ox - 1.5, oy - 1.5, 3, 3);
+      }
+    } else {
+      ctx.fillStyle = 'rgba(244, 243, 239, 0.68)';
+      ctx.fillRect(ox - 1.4, oy - 1.4, 2.8, 2.8);
+    }
+  }
+  ctx.restore();
+
   // Daño de batalla progresivo compartido
   drawBattleDamageOverlay(ctx, p.radius * 0.92, hpRatio, sim.tickCount, 901, sim.reducedMotion);
 

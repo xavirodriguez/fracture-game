@@ -8,6 +8,7 @@ import {
   COSMETIC_CATALOG,
   DEFAULT_PROGRESS,
   FACTION_IDS,
+  FACTION_OPERATION_CATALOG,
   FractureLoopCoordinator,
   FractureReplayAdapter,
   FractureReplaySession,
@@ -18,18 +19,35 @@ import {
   PROGRESS_STORAGE_KEY,
   RADIO_CAST_IDS,
   RELIC_CATALOG,
+  REPLAY_FORMAT_VERSION,
   REPLAY_STORAGE_KEY,
   SYNERGY_CATALOG,
+  TRANSPONDER_FRAGMENT_IDS,
   WORLD_FLAG_IDS,
+  advanceToConfessionChoice,
+  advanceToEpilogue,
+  beginFinalConversation,
+  buildReplayFactionTerritory,
   claimRelicReward,
+  completeCampaignFinaleState,
+  computeEvacuationLevel,
+  computePumpImpactSummary,
   createReplayPlayer,
   equipCosmetic,
+  getEndingKey,
+  getFactionConsequenceSummary,
   getFactionStanding,
+  getLastSignalState,
   getNarrativeState,
+  markCanonSceneSeen,
+  markIntrigueShown,
   purchaseCosmetic,
   reduceProgressForEvent,
+  resolveConfessionChoice,
+  resolveFinalGateChoice,
   resolveNarrativeDilemma,
   resolveTransmissionForEvent,
+  resolveValveChoice,
   sanitizeProgress,
   selectNarrativeOperation,
   encodeReplayCode,
@@ -377,11 +395,11 @@ async function main(): Promise<void> {
     assert.ok(compiled);
     assert.equal(compiled.result.verified, true);
     assert.equal(compiled.result.divergenceTick, -1);
-    assert.equal(compiled.entry.version, 10);
+    assert.equal(compiled.entry.version, REPLAY_FORMAT_VERSION);
     assert.equal(compiled.entry.totalTicks, compiled.entry.inputs.length);
 
     const code = encodeReplayCode(compiled.entry);
-    assert.ok(code.startsWith('FR10-'));
+    assert.ok(code.startsWith('FR11-'));
     const imp = importReplayCode(code);
     assert.equal(imp.ok, true);
     if (imp.ok) {
@@ -390,7 +408,8 @@ async function main(): Promise<void> {
       assert.equal(imp.entry.totalTicks, imp.entry.inputs.length);
     }
 
-    // Legacy rejection (FR9, FR8, FR7, FR6, FR5, FR4, FR3, FR1) & accidental corruption check (F-14)
+    // Legacy rejection (FR10..FR1) & accidental corruption check (F-14)
+    assert.equal(importReplayCode('FR10-abc-00000000').ok, false);
     assert.equal(importReplayCode('FR9-abc-00000000').ok, false);
     assert.equal(importReplayCode('FR8-abc-00000000').ok, false);
     assert.equal(importReplayCode('FR7-abc-00000000').ok, false);
@@ -406,34 +425,36 @@ async function main(): Promise<void> {
     const rawBody = code.split('-')[1];
     const validObj = JSON.parse(fromBase64Url(rawBody)) as { totalTicks: number; inputs: Array<{ t: number; b: number }> };
     const mismatchBody = toBase64Url(JSON.stringify({ ...validObj, totalTicks: validObj.inputs.length + 5 }));
-    assert.equal(importReplayCode(`FR10-${mismatchBody}-${fnv1aHex(mismatchBody)}`).ok, false);
+    assert.equal(importReplayCode(`FR11-${mismatchBody}-${fnv1aHex(mismatchBody)}`).ok, false);
 
     // F-13: Non-increasing input frame ticks MUST be rejected even with valid checksum
     const nonMonoInputs = validObj.inputs.map((inp, idx) => (idx === 5 ? { ...inp, t: validObj.inputs[4].t } : inp));
     const nonMonoBody = toBase64Url(JSON.stringify({ ...validObj, inputs: nonMonoInputs }));
-    assert.equal(importReplayCode(`FR10-${nonMonoBody}-${fnv1aHex(nonMonoBody)}`).ok, false);
+    assert.equal(importReplayCode(`FR11-${nonMonoBody}-${fnv1aHex(nonMonoBody)}`).ok, false);
 
-    // F-09 / F-13: Local storage drops corrupt v10 (including totalTicks mismatch) and keeps valid v10 + legacy v9/v8/v7/v6/v5
+    // F-09 / F-13: Local storage drops corrupt v11 (including totalTicks mismatch) and keeps valid v11 + legacy v10..v5
     const mixStore = makeMemStorage({
       [REPLAY_STORAGE_KEY]: JSON.stringify([
         compiled.entry,
-        { ...compiled.entry, id: 'mismatch-v10', totalTicks: compiled.entry.inputs.length + 1 },
+        { ...compiled.entry, id: 'mismatch-v11', totalTicks: compiled.entry.inputs.length + 1 },
+        { id: 'leg-10', version: 10, seed: 'OLD-10', inputs: [], ghost: [] },
         { id: 'leg-9', version: 9, seed: 'OLD-9', inputs: [], ghost: [] },
         { id: 'leg-8', version: 8, seed: 'OLD-8', inputs: [], ghost: [] },
         { id: 'leg-7', version: 7, seed: 'OLD-7', inputs: [], ghost: [] },
         { id: 'leg-6', version: 6, seed: 'OLD-6', inputs: [], ghost: [] },
         { id: 'leg-5', version: 5, seed: 'OLD-5', inputs: [], ghost: [] },
-        { id: 'bad-10', version: 10, seed: 'BAD', inputs: 'not-an-array' },
+        { id: 'bad-11', version: 11, seed: 'BAD', inputs: 'not-an-array' },
       ]),
     });
     const loadedMix = loadSavedReplays(mixStore);
-    assert.equal(loadedMix.length, 6);
+    assert.equal(loadedMix.length, 7);
     assert.equal(loadedMix[0].id, compiled.entry.id);
-    assert.equal(loadedMix[1].id, 'leg-9');
-    assert.equal(loadedMix[2].id, 'leg-8');
-    assert.equal(loadedMix[3].id, 'leg-7');
-    assert.equal(loadedMix[4].id, 'leg-6');
-    assert.equal(loadedMix[5].id, 'leg-5');
+    assert.equal(loadedMix[1].id, 'leg-10');
+    assert.equal(loadedMix[2].id, 'leg-9');
+    assert.equal(loadedMix[3].id, 'leg-8');
+    assert.equal(loadedMix[4].id, 'leg-7');
+    assert.equal(loadedMix[5].id, 'leg-6');
+    assert.equal(loadedMix[6].id, 'leg-5');
 
     // F-10: saved / saved-compact / failed
     assert.equal(saveReplayEntry(compiled.entry, makeMemStorage()).outcome, 'saved');
@@ -1215,7 +1236,7 @@ async function main(): Promise<void> {
     sim.enemies = [];
     const h1 = sim.computeDeterministicHash();
     assert.ok(h1.length === 16);
-    assert.equal(sim.getAuthoritativeDomainSnapshot().version, 10);
+    assert.equal(sim.getAuthoritativeDomainSnapshot().version, REPLAY_FORMAT_VERSION);
   });
 
   // DRIVE-06: Presentation isolation (locale gl/en, reducedMotion, muted) + i18n placeholder parity
@@ -1604,9 +1625,9 @@ async function main(): Promise<void> {
           session.recordStep(rSim, inp);
         }
         const compiled = session.compileAndVerify(rSim);
-        assert.ok(compiled && compiled.result.verified && compiled.entry.version === 10);
+        assert.ok(compiled && compiled.result.verified && compiled.entry.version === REPLAY_FORMAT_VERSION);
         const imp = importReplayCode(encodeReplayCode(compiled.entry));
-        assert.equal(imp.ok && imp.verified, true, 'FR10 time_trial replay must round-trip with 0 divergences');
+        assert.equal(imp.ok && imp.verified, true, 'FR11 time_trial replay must round-trip with 0 divergences');
       }
     }
   });
@@ -1845,7 +1866,7 @@ async function main(): Promise<void> {
       sess.recordStep(repSim, inp);
     }
     const comp = sess.compileAndVerify(repSim);
-    assert.ok(comp && comp.result.verified && comp.entry.version === 10);
+    assert.ok(comp && comp.result.verified && comp.entry.version === REPLAY_FORMAT_VERSION);
     const imp = importReplayCode(encodeReplayCode(comp.entry));
     assert.equal(imp.ok && imp.verified, true);
 
@@ -1883,7 +1904,7 @@ async function main(): Promise<void> {
     p = reduceProgressForEvent(p, { type: 'gameOver' }, runCtx);
     p = reduceProgressForEvent(p, { type: 'gameOver' }, runCtx); // repeat run must NOT reset or duplicate
     const nAfterEvent = getNarrativeState(p);
-    assert.ok(nAfterEvent.unlockedChapters.includes('chapter_2'));
+    assert.deepEqual(nAfterEvent.unlockedChapters, ['chapter_1'], 'Events and defeats must NEVER auto-unlock chapters (INV-08)');
     assert.equal(nAfterEvent.pendingDilemmaId, 'dilemma_first_event');
     assert.equal(
       nAfterEvent.unlockedLogs.filter((id) => id === 'patio_manifest').length,
@@ -1918,10 +1939,13 @@ async function main(): Promise<void> {
     assert.equal(CHAPTER_IDS.length, 6);
     assert.equal(NARRATIVE_DILEMMA_CATALOG.length, 4);
     assert.ok(NARRATIVE_LOG_CATALOG.length >= 13);
-    assert.ok(nFinal.unlockedChapters.includes('chapter_6'));
-    assert.equal(nFinal.epilogueFaction, 'iron_nomads');
+    assert.deepEqual(nFinal.unlockedChapters, ['chapter_1'], 'Defeating bosses alone must NOT bypass canonical milestones or finale (INV-07/INV-08)');
+    assert.ok(nFinal.unlockedLogs.includes('salt_master_archive'));
+    assert.equal(nFinal.worldFlags.includes('warden_opened'), false, 'warden_opened must only be set when player chooses open');
+    assert.equal(nFinal.epilogueFaction, null, 'Canon endings must not overwrite Vela choice with political epilogueFaction');
+    assert.equal(computeEvacuationLevel(nFinal), 'partial');
 
-    // 5. Simulation hash is 100% isolated from narrative state (FR9 preserved)
+    // 5. Simulation hash is 100% isolated from narrative state (FR10 preserved)
     const simA = new FractureSimulation({ seed: 'NARR-ISO', chassisId: 'interceptor', weaponId: 'cannon' });
     const simB = new FractureSimulation({ seed: 'NARR-ISO', chassisId: 'interceptor', weaponId: 'cannon' });
     simA.setPhase('PLAYING');
@@ -1951,7 +1975,7 @@ async function main(): Promise<void> {
       JSON.stringify(simB.storyProps.map((p) => [p.kind, p.x, p.y, p.relicId])),
       'storyProps placement must be deterministic for identical seeds',
     );
-    assert.equal(simA.getAuthoritativeDomainSnapshot().version, 10);
+    assert.equal(simA.getAuthoritativeDomainSnapshot().version, REPLAY_FORMAT_VERSION);
 
     // Tutorial & challenge modes exclude storyProps
     const tut = new FractureSimulation({ seed: 'ENV-TUT', chassisId: 'interceptor', weaponId: 'cannon', expeditionMode: 'tutorial' });
@@ -1981,10 +2005,37 @@ async function main(): Promise<void> {
 
   // OPS-01: 3 multi-step narrative operations, 5 recurring radio cast, 5 relics, 7 worldFlags & i18n parity
   await runTest('OPS-01 narrative operations, relics double-claim guard, worldFlags, radio cast & i18n parity', () => {
-    assert.equal(OPERATION_CATALOG.length, 3);
+    assert.equal(OPERATION_CATALOG.length, 7);
+    assert.equal(OPERATION_CATALOG.filter((o) => o.category === 'story_core').length, 3);
+    assert.equal(OPERATION_CATALOG.filter((o) => o.category === 'faction_exclusive').length, 4);
+    assert.equal(FACTION_OPERATION_CATALOG.length, 4);
+    assert.equal(new Set(FACTION_OPERATION_CATALOG.map((o) => o.faction)).size, 4);
     assert.equal(RELIC_CATALOG.length, 5);
-    assert.equal(WORLD_FLAG_IDS.length, 7);
-    assert.equal(RADIO_CAST_IDS.length, 5);
+    assert.equal(WORLD_FLAG_IDS.length, 8);
+    assert.ok(RADIO_CAST_IDS.length >= 5);
+
+    // Gating: hostile faction cannot select its exclusive op; preserved active/completed stays accessible
+    const hostileProgress = sanitizeProgress({
+      totalScrap: 100,
+      narrative: {
+        unlockedChapters: ['chapter_1', 'chapter_2'],
+        factionReputation: { directorate: -25, iron_nomads: 20, salvagers_union: 0, remnants: 0 },
+      },
+    });
+    assert.equal(selectNarrativeOperation(hostileProgress, 'op_dir_lockdown').ok, false);
+    assert.equal(selectNarrativeOperation(hostileProgress, 'op_dir_lockdown').reason, 'locked');
+    assert.equal(selectNarrativeOperation(hostileProgress, 'op_nom_convoy_corridor').ok, true);
+    const preservedSave = sanitizeProgress({
+      narrative: {
+        factionReputation: { directorate: -30, iron_nomads: 0, salvagers_union: 0, remnants: 0 },
+        activeOperationId: 'op_dir_lockdown',
+        completedOperationIds: ['op_unsigned_fire'],
+        operationStepProgress: { op_dir_lockdown: [1, 0] },
+      },
+    });
+    assert.equal(getNarrativeState(preservedSave).activeOperationId, 'op_dir_lockdown');
+    assert.deepEqual(getNarrativeState(preservedSave).completedOperationIds, ['op_unsigned_fire']);
+    assert.deepEqual(getNarrativeState(preservedSave).operationStepProgress.op_dir_lockdown, [1, 0]);
 
     const base = sanitizeProgress({ totalScrap: 100 });
     const sel = selectNarrativeOperation(base, 'op_last_convoy');
@@ -2003,6 +2054,7 @@ async function main(): Promise<void> {
     const ns = getNarrativeState(p);
     assert.ok(ns.completedOperationIds.includes('op_last_convoy'));
     assert.equal(ns.activeOperationId, null);
+    assert.deepEqual(ns.unlockedChapters, ['chapter_1'], 'Completing optional operations must NEVER unlock story chapters (INV-08)');
     assert.ok(ns.recoveredRelics.includes('black_box'));
     assert.ok(ns.worldFlags.includes('convoy_disrupted'));
     assert.ok(ns.worldFlags.includes('trusted_contact'));
@@ -2026,7 +2078,7 @@ async function main(): Promise<void> {
     const propTx = resolveTransmissionForEvent({ type: 'storyPropScanned', propKind: 'signal_relay' }, ns);
     assert.ok(propTx && propTx.speaker === 'sora' && propTx.priority === 1);
     const relicTx = resolveTransmissionForEvent({ type: 'relicRecovered', relicId: 'unknown_tech' }, ns);
-    assert.ok(relicTx && relicTx.speaker === 'custodian' && relicTx.priority === 3);
+    assert.ok(relicTx && (relicTx.speaker === 'k9' || relicTx.speaker === 'custodian') && relicTx.priority === 3);
     const eventTx = resolveTransmissionForEvent({ type: 'sectorEventResolved', sectorEventKind: 'convoy', sectorEventOutcome: 'intercepted' }, ns);
     assert.ok(eventTx && eventTx.speaker === 'maren' && eventTx.priority === 2);
 
@@ -2040,7 +2092,548 @@ async function main(): Promise<void> {
     assert.equal(ph(getMessages('gl').replay.errLegacyVersion), ph(getMessages('en').replay.errLegacyVersion));
   });
 
-  console.log('\nALL_FRACTURE_AUDIT_TESTS_PASSED (F-01..F-15 + AI-01..AI-05 + R-01..R-08 + DRIVE-01..DRIVE-11 + FUN-01..FUN-05 + META-01 + SYN-01 + WTH-01 + NARR-01 + ENV-01 + OPS-01)');
+  // CANON-01: NARRATIVE_BIBLES.md continuity rules, episodic 4-beat progression, living factions & 2x2 endings
+  await runTest('CANON-01 bible continuity rules, 2x2 endings, zero-penalty confession, valve physics & failed-run episodes', () => {
+    // 1. Legacy save with epilogueFaction migrates cleanly without losing compatibility
+    const legacy = sanitizeProgress({
+      totalScrap: 250,
+      narrative: {
+        unlockedChapters: ['chapter_1', 'chapter_2'],
+        epilogueFaction: 'directorate',
+        factionReputation: { directorate: 30, iron_nomads: -20, salvagers_union: 0, remnants: 0 },
+      },
+    });
+    const ln = getNarrativeState(legacy);
+    assert.equal(ln.valveStatus, 'pending');
+    assert.equal(ln.valveFactionId, 'iron_nomads');
+    assert.equal(ln.ilanMemoryLevel, 'full');
+    assert.equal(ln.confessedToIlan, null);
+    assert.equal(ln.finalGateChoice, null);
+    assert.equal(ln.episode.episodeNumber, 1);
+
+    // 2. Living faction consequences reflect standing without altering canon ending choice
+    assert.equal(getFactionConsequenceSummary('directorate', ln).convoyPresence, 'allied');
+    assert.equal(getFactionConsequenceSummary('iron_nomads', ln).hostileEscalation, true);
+    assert.equal(computeEvacuationLevel({
+      ...ln,
+      factionReputation: { directorate: 30, iron_nomads: 25, salvagers_union: 0, remnants: 0 },
+      resolvedDilemmas: { dilemma_first_event: 0 },
+    }), 'broad');
+
+    // 3. Failed expedition advances episodic beats & emits anticipation transmission
+    let p = markIntrigueShown(sanitizeProgress({ totalScrap: 100 }));
+    assert.equal(getNarrativeState(p).episode.intrigueShown, true);
+    p = reduceProgressForEvent(p, { type: 'gameOver' }, {
+      score: 400, elapsedSec: 25, wave: 2, scrap: 30, chainDetonations: 0,
+      expeditionMode: 'campaign',
+    });
+    const nAfterDefeat = getNarrativeState(p);
+    assert.equal(nAfterDefeat.episode.discoveryUnlocked, true);
+    assert.equal(nAfterDefeat.episode.anticipationPending, true);
+    assert.equal(nAfterDefeat.episode.lastOutcome, 'defeat');
+    assert.deepEqual(nAfterDefeat.unlockedChapters, ['chapter_1'], 'Defeat must NEVER unlock chapter_2 or skip episodes (INV-08)');
+    assert.equal(nAfterDefeat.episode.episodeNumber, 1);
+    const defeatTx = resolveTransmissionForEvent({ type: 'gameOver' }, nAfterDefeat);
+    assert.ok(defeatTx && defeatTx.channel === 'episode' && defeatTx.speaker === 'sora');
+
+    // 4. Ch. 2 detour affects ilanMemoryLevel only — NEVER scrap, reputation, or evacuation level
+    const scrapBeforeValve = p.totalScrap;
+    const evacBeforeValve = computeEvacuationLevel(nAfterDefeat);
+    const detourRes = resolveValveChoice(p, 'detour');
+    assert.equal(detourRes.ok, true);
+    const nDetour = getNarrativeState(detourRes.progress);
+    assert.equal(nDetour.valveStatus, 'intact');
+    assert.equal(nDetour.detourTaken, true);
+    assert.equal(nDetour.ilanMemoryLevel, 'faded');
+    assert.equal(detourRes.progress.totalScrap, scrapBeforeValve);
+    assert.equal(computeEvacuationLevel(nDetour), evacBeforeValve);
+    // Double-resolve blocked
+    assert.equal(resolveValveChoice(detourRes.progress, 'dismantle').ok, false);
+
+    // 5. Valve dismantle exposes pump in BOTH endings; intact absorbs rebound in seal & mitigates open
+    assert.equal(computePumpImpactSummary('open', 'dismantled').pumpExposed, true);
+    assert.equal(computePumpImpactSummary('seal', 'dismantled').pumpExposed, true);
+    assert.equal(computePumpImpactSummary('seal', 'intact').valveAbsorbs, true);
+    assert.equal(computePumpImpactSummary('open', 'intact').mitigatesPartial, true);
+    assert.equal(computePumpImpactSummary('open', 'intact').everyoneSaved, false);
+    assert.equal(computePumpImpactSummary('open', 'dismantled').everyoneSaved, false);
+
+    // 6. Ch. 4 & Ch. 5 scene flags
+    let pScene = markCanonSceneSeen(detourRes.progress, 'chapter_4');
+    pScene = markCanonSceneSeen(pScene, 'chapter_5');
+    assert.equal(getNarrativeState(pScene).chapter4Seen, true);
+    assert.equal(getNarrativeState(pScene).chapter5Seen, true);
+
+    // 7. Ch. 6 requires confession choice before physical gate action; ZERO penalty for confessing
+    assert.equal(resolveFinalGateChoice(pScene, 'open').ok, false);
+    const confTrue = resolveConfessionChoice(pScene, true);
+    const confFalse = resolveConfessionChoice(pScene, false);
+    assert.equal(confTrue.progress.totalScrap, confFalse.progress.totalScrap);
+    assert.deepEqual(
+      getNarrativeState(confTrue.progress).factionReputation,
+      getNarrativeState(confFalse.progress).factionReputation,
+    );
+    assert.equal(
+      computeEvacuationLevel(getNarrativeState(confTrue.progress)),
+      computeEvacuationLevel(getNarrativeState(confFalse.progress)),
+    );
+
+    // 8. 2x2 Ending matrix produces exactly 4 unique outcomes (no third ending)
+    const endings = [
+      getEndingKey('open', true),
+      getEndingKey('open', false),
+      getEndingKey('seal', true),
+      getEndingKey('seal', false),
+    ];
+    assert.deepEqual(endings, ['open_confess', 'open_silent', 'seal_confess', 'seal_silent']);
+
+    const finalRun = resolveFinalGateChoice(confTrue.progress, 'seal');
+    assert.equal(finalRun.ok, true);
+    const nDone = getNarrativeState(finalRun.progress);
+    assert.equal(nDone.finalGateChoice, 'seal');
+    const victoryTx = resolveTransmissionForEvent({ type: 'campaignVictory' }, nDone);
+    assert.ok(victoryTx && victoryTx.bodyKey === 'endings.seal_confess.summary');
+
+    // 9. Copy sanity & gl/en placeholder parity
+    const ph = (s: string) => [...s.matchAll(/\{[a-zA-Z0-9_]+\}/g)].map((m) => m[0]).sort().join(',');
+    const gl = getMessages('gl').narrative;
+    const en = getMessages('en').narrative;
+    assert.equal(ph(gl.episode.heading), ph(en.episode.heading));
+    assert.equal(gl.scenes.ch1.fragmentLine.toLowerCase().includes('abre'), false);
+    assert.equal(en.scenes.ch1.fragmentLine.toLowerCase().includes('open'), false);
+    assert.ok(gl.scenes.ch5.fullMessage.includes('non deixes que ninguén abra a porta'));
+    assert.ok(en.scenes.ch5.fullMessage.toLowerCase().includes('don’t let anyone open the door'));
+    assert.ok(gl.scenes.ch5.ilanReason.includes('Pensaba que estabas ao outro lado'));
+    assert.ok(en.scenes.ch5.ilanReason.includes('I thought you were on the other side'));
+    // Ensure old rogue-AI/dead-squad phrases are gone
+    const glBlob = JSON.stringify(gl).toLowerCase();
+    const enBlob = JSON.stringify(en).toLowerCase();
+    assert.equal(glBlob.includes('a escuadra de vela morreu'), false);
+    assert.equal(enBlob.includes("vela's squad died"), false);
+    assert.equal(glBlob.includes('máquina rebelde'), false);
+    assert.equal(enBlob.includes('rogue ai'), false);
+  });
+
+  // P0P1P2-01: Boss reordering, FR11 interact & territory, valve hold, fragments, discharges & i18n
+  await runTest('P0P1P2-01 boss order, FR11 territory/interact, valve hold, discharges, fragments & living factions', () => {
+    // 1. Campaign boss reordering: S2 dredger_mk3, S4 slag_sovereign, S6 voltaic_guardian (K-9)
+    const bossSim = new FractureSimulation({ seed: 'BOSS-ORDER', chassisId: 'interceptor', weaponId: 'cannon', expeditionMode: 'campaign' });
+    const getBossSpec = (bossSim as unknown as { getBossSpecForSector: (s: number) => { kind: string } }).getBossSpecForSector.bind(bossSim);
+    assert.equal(getBossSpec(2).kind, 'dredger_mk3');
+    assert.equal(getBossSpec(4).kind, 'slag_sovereign');
+    assert.equal(getBossSpec(6).kind, 'voltaic_guardian');
+    assert.equal(getBossSpec(9).kind, 'dredger_mk3');
+    assert.equal(getBossSpec(12).kind, 'slag_sovereign');
+    assert.equal(getBossSpec(15).kind, 'voltaic_guardian');
+    assert.equal(getBossSpec(18).kind, 'dredger_mk3');
+
+    // 2. FR11 header freezes factionTerritory & BTN_INTERACT round-trips deterministically
+    const baseNar = getNarrativeState(sanitizeProgress({
+      narrative: {
+        factionReputation: { directorate: -25, iron_nomads: 30, salvagers_union: 25, remnants: 20 },
+        valveStatus: 'pending',
+        activeOperationId: 'op_nom_convoy_corridor',
+      },
+    }));
+    const territory = buildReplayFactionTerritory(baseNar);
+    assert.equal(territory.standings.directorate, 'hostile');
+    assert.equal(territory.standings.iron_nomads, 'allied');
+    assert.equal(territory.activeOperationId, 'op_nom_convoy_corridor');
+
+    const runOpts = {
+      seed: 'FR11-TERR',
+      chassisId: 'interceptor' as const,
+      weaponId: 'cannon' as const,
+      expeditionMode: 'campaign' as const,
+      factionTerritory: territory,
+      transponderFragments: ['frag_static_echo'] as ('frag_static_echo')[],
+    };
+    const rec = new FractureSimulation(runOpts);
+    rec.setPhase('PLAYING');
+    const sess = new FractureReplaySession();
+    sess.start(rec, runOpts);
+    for (let i = 0; i < 60; i++) {
+      const inp = {
+        throttle: 1,
+        steer: i % 20 < 10 ? 1 : -1,
+        drift: false,
+        turbo: false,
+        fire: i % 10 === 0,
+        aimWorldX: 900,
+        aimWorldY: 500,
+        interact: i >= 15 && i < 45,
+      };
+      rec.step(1 / 60, inp);
+      sess.recordStep(rec, inp);
+    }
+    const comp = sess.compileAndVerify(rec);
+    assert.ok(comp && comp.result.verified && comp.entry.version === 11);
+    assert.deepEqual(comp.entry.territory?.standings, territory.standings);
+    const imp = importReplayCode(encodeReplayCode(comp.entry));
+    assert.equal(imp.ok && imp.verified, true, 'FR11 replay with territory + interact must verify identically');
+
+    // 3. In-world valve_pump hold-to-dismantle (1.2s) & cancel on release
+    const vSim = new FractureSimulation({ seed: 'VALVE-HOLD', chassisId: 'interceptor', weaponId: 'cannon', expeditionMode: 'campaign' });
+    vSim.sector = 2;
+    vSim.biomeId = 'patio_ocre';
+    vSim.setPhase('PLAYING');
+    vSim.enemies = [];
+    (vSim as unknown as { waveClearTimer: number }).waveClearTimer = -999;
+    (vSim as unknown as { spawnStoryPropsForSector: () => void }).spawnStoryPropsForSector();
+    const vp = vSim.storyProps.find((sp) => sp.kind === 'valve_pump');
+    assert.ok(vp, 'Sector 2 Patio Ocre must spawn valve_pump prop');
+    const vEvents: FractureEventPayload[] = [];
+    vSim.subscribe((e) => vEvents.push(e));
+    vSim.player.x = vp.x;
+    vSim.player.y = vp.y + 10;
+    const holdInp = { throttle: 0, steer: 0, drift: false, turbo: false, fire: false, aimWorldX: vp.x, aimWorldY: vp.y, interact: true };
+    const relInp = { ...holdInp, interact: false };
+    // Partial hold then cancel
+    for (let i = 0; i < 20; i++) vSim.step(1 / 60, holdInp);
+    assert.ok((vp.holdProgress ?? 0) > 0.1 && (vp.holdProgress ?? 0) < 1);
+    vSim.step(1 / 60, relInp);
+    assert.equal(vp.holdProgress ?? 0, 0);
+    assert.ok(vEvents.some((e) => e.type === 'valveHoldCancelled'));
+    // Full 1.2s hold completes dismantle
+    for (let i = 0; i < 90; i++) vSim.step(1 / 60, holdInp);
+    assert.equal(vSim.valveStatus, 'dismantled');
+    assert.ok(vEvents.some((e) => e.type === 'valveDismantled'));
+
+    // Locked valve_pump when detour route was already taken (INV-02/INV-04)
+    const detTerritory = buildReplayFactionTerritory(getNarrativeState(sanitizeProgress({
+      narrative: { valveStatus: 'intact', detourTaken: true, chapter2Resolved: true },
+    })));
+    const lockSim = new FractureSimulation({
+      seed: 'VALVE-LOCK',
+      chassisId: 'interceptor',
+      weaponId: 'cannon',
+      expeditionMode: 'campaign',
+      factionTerritory: detTerritory,
+    });
+    lockSim.sector = 2;
+    lockSim.biomeId = 'patio_ocre';
+    lockSim.setPhase('PLAYING');
+    lockSim.enemies = [];
+    (lockSim as unknown as { waveClearTimer: number }).waveClearTimer = -999;
+    (lockSim as unknown as { spawnStoryPropsForSector: () => void }).spawnStoryPropsForSector();
+    const lockedVp = lockSim.storyProps.find((sp) => sp.kind === 'valve_pump');
+    assert.ok(lockedVp && lockedVp.valveStatus === 'intact');
+    lockSim.player.x = lockedVp.x;
+    lockSim.player.y = lockedVp.y + 10;
+    for (let i = 0; i < 90; i++) lockSim.step(1 / 60, holdInp);
+    assert.equal(lockSim.valveStatus, 'intact', 'valve_pump must stay locked intact after detour');
+
+    // 4. Core discharge cycle emits warning -> surge -> interrupted in Salar Industrial
+    const dSim = new FractureSimulation({ seed: 'SALT-DISC', chassisId: 'interceptor', weaponId: 'cannon', expeditionMode: 'campaign' });
+    dSim.sector = 5;
+    dSim.biomeId = 'salar_industrial';
+    dSim.setPhase('PLAYING');
+    dSim.enemies = [];
+    (dSim as unknown as { waveClearTimer: number }).waveClearTimer = -999;
+    dSim.discharge.timer = 0.05;
+    const dPhases: string[] = [];
+    dSim.subscribe((e) => {
+      if (e.type === 'dischargeCyclePhase' && e.dischargePhase) dPhases.push(e.dischargePhase);
+    });
+    for (let i = 0; i < 240; i++) {
+      dSim.step(1 / 60, { throttle: 0, steer: 0, drift: false, turbo: false, fire: false, aimWorldX: dSim.player.x + 100, aimWorldY: dSim.player.y });
+    }
+    assert.ok(dPhases.includes('warning') && dPhases.includes('surge') && dPhases.includes('interrupted'), `Salt discharges expected warning->surge->interrupted, got ${dPhases.join(',')}`);
+
+    // 5. Transponder fragments & LastSignalState progression + truthRevealedToSora on Ch. 4
+    let np = sanitizeProgress({ totalScrap: 50 });
+    const runCtx = { score: 500, elapsedSec: 20, wave: 2, scrap: 10, chainDetonations: 0, expeditionMode: 'campaign' as const };
+    for (const fId of TRANSPONDER_FRAGMENT_IDS) {
+      np = reduceProgressForEvent(np, { type: 'fragmentRecovered', fragmentId: fId }, runCtx);
+    }
+    const nFrag = getNarrativeState(np);
+    assert.equal(nFrag.transponderFragments.length, 4);
+    assert.equal(getLastSignalState(nFrag).transponderFragments, 4);
+    np = markCanonSceneSeen(np, 'chapter_4');
+    assert.equal(getNarrativeState(np).truthRevealedToSora, true);
+
+    // 6. Placeholder parity for new transponder / valve / discharge / endings copy
+    const ph = (s: string) => [...s.matchAll(/\{[a-zA-Z0-9_]+\}/g)].map((m) => m[0]).sort().join(',');
+    const gl = getMessages('gl').narrative;
+    const en = getMessages('en').narrative;
+    assert.equal(ph(gl.transponder.fragmentsTag), ph(en.transponder.fragmentsTag));
+    assert.equal(ph(gl.transponder.signalTag), ph(en.transponder.signalTag));
+    assert.equal(ph(gl.transponder.holdingValveBtn), ph(en.transponder.holdingValveBtn));
+    assert.equal(gl.transponder.previewLines.length, en.transponder.previewLines.length);
+    for (const fId of TRANSPONDER_FRAGMENT_IDS) {
+      assert.ok(gl.transponder.fragments[fId].line.length > 0 && en.transponder.fragments[fId].line.length > 0);
+      assert.ok(gl.transponder.fragments[fId].delayedLine.length > 0 && en.transponder.fragments[fId].delayedLine.length > 0);
+    }
+    assert.ok(gl.k9Terminal.heading.length > 0 && en.k9Terminal.heading.length > 0);
+    assert.ok(gl.endingsCanvas.openCaptionIntact.length > 0 && en.endingsCanvas.openCaptionIntact.length > 0);
+  });
+
+  // FR11-01: Self-contained FR11 replay header (territory + transponderFragmentsAtStart + canonical hash + FR10 rejection)
+  await runTest('FR11-01 self-contained header, fragments frozen, canonical tuple, progress isolation & FR10 rejection', () => {
+    const startNar = getNarrativeState(sanitizeProgress({
+      narrative: {
+        factionReputation: { directorate: 25, iron_nomads: -20, salvagers_union: 0, remnants: 20 },
+        valveStatus: 'pending',
+        detourTaken: true,
+        activeOperationId: 'op_dir_lockdown',
+        transponderFragments: ['frag_full_warning', 'frag_static_echo', 'frag_static_echo'],
+      },
+    }));
+    const territory = buildReplayFactionTerritory(startNar);
+    assert.deepEqual(territory.transponderFragmentsAtStart, ['frag_full_warning', 'frag_static_echo']);
+    assert.equal(territory.delayedRouteAtStart, true);
+
+    const runOpts = {
+      seed: 'FR11-ISO',
+      chassisId: 'interceptor' as const,
+      weaponId: 'cannon' as const,
+      expeditionMode: 'campaign' as const,
+      factionTerritory: territory,
+      transponderFragments: territory.transponderFragmentsAtStart,
+    };
+    const sim = new FractureSimulation(runOpts);
+    sim.setPhase('PLAYING');
+    const sess = new FractureReplaySession();
+    sess.start(sim, runOpts);
+    for (let i = 0; i < 45; i++) {
+      const inp = {
+        throttle: 1,
+        steer: i % 16 < 8 ? 1 : -1,
+        drift: i > 20,
+        turbo: false,
+        fire: i % 9 === 0,
+        aimWorldX: 900,
+        aimWorldY: 500,
+        interact: i >= 10 && i < 25,
+      };
+      sim.step(1 / 60, inp);
+      sess.recordStep(sim, inp);
+    }
+    const snap = sim.getAuthoritativeDomainSnapshot();
+    assert.equal(snap.version, 11);
+    assert.ok(Array.isArray(snap.territory?.s) && snap.territory?.s.length === 4);
+    assert.deepEqual(snap.territory?.s, ['allied', 'hostile', 'neutral', 'allied']);
+    assert.deepEqual(snap.territory?.f, ['frag_full_warning', 'frag_static_echo']);
+    assert.deepEqual(snap.fragments, ['frag_full_warning', 'frag_static_echo']);
+
+    const compiled = sess.compileAndVerify(sim);
+    assert.ok(compiled && compiled.result.verified);
+    assert.deepEqual(
+      compiled.entry.territory?.transponderFragmentsAtStart,
+      ['frag_full_warning', 'frag_static_echo'],
+    );
+    const code = encodeReplayCode(compiled.entry);
+    assert.ok(code.startsWith('FR11-'));
+
+    // Mutate external progress completely before verifying replay code
+    const mutatedNar = getNarrativeState(sanitizeProgress({
+      narrative: {
+        factionReputation: { directorate: -30, iron_nomads: 30, salvagers_union: 30, remnants: -30 },
+        valveStatus: 'dismantled',
+        detourTaken: false,
+        transponderFragments: ['frag_foundry_stamp', 'frag_squad_callsign'],
+      },
+    }));
+    const mutatedSim = new FractureSimulation({
+      seed: 'OTHER-SEED',
+      chassisId: 'siege',
+      weaponId: 'rail',
+      factionTerritory: buildReplayFactionTerritory(mutatedNar),
+      transponderFragments: mutatedNar.transponderFragments,
+    });
+    const imp = importReplayCode(code);
+    assert.equal(imp.ok, true);
+    if (imp.ok) {
+      assert.equal(imp.verified, true);
+      assert.equal(imp.entry.finalHash, compiled.result.finalHash);
+      const { player, adapter } = createReplayPlayer(imp.entry, mutatedSim);
+      while (!player.isFinished()) {
+        player.playNextTick(adapter);
+      }
+      assert.equal(mutatedSim.computeDeterministicHash(), compiled.result.finalHash);
+      assert.deepEqual(mutatedSim.recoveredFragments, ['frag_full_warning', 'frag_static_echo']);
+      assert.equal(mutatedSim.delayedRoute, true);
+      assert.equal(mutatedSim.valveStatus, 'intact');
+    }
+
+    // Legacy FR10- and older portable codes must be rejected cleanly
+    for (const prefix of ['FR10', 'FR9', 'FR5', 'FR4', 'FR3', 'FR1']) {
+      const legacy = importReplayCode(`${prefix}-AAAA-00000000`);
+      assert.equal(legacy.ok, false, `${prefix}- must be rejected as legacy`);
+    }
+  });
+
+  await runTest('FINALE-01: campaña K-9 -> máquina de estados de desenlace -> 4 finales -> epílogo común -> campaignVictory único', () => {
+    // 1. K-9 defeat in Campaign S6 enters K9_DEFEATED without emitting campaignVictory
+    const sim = new FractureSimulation({
+      seed: 'FINALE-TEST',
+      chassisId: 'interceptor',
+      weaponId: 'cannon',
+      expeditionMode: 'campaign',
+    });
+    sim.setPhase('PLAYING');
+    sim.sector = 6;
+    sim.wave = 18;
+    const emitted: FractureEventPayload[] = [];
+    let progress = sanitizeProgress({
+      ...DEFAULT_PROGRESS,
+      narrative: {
+        ...getNarrativeState(DEFAULT_PROGRESS),
+        valveStatus: 'intact',
+        detourTaken: true,
+        chapter2Resolved: true,
+      },
+    });
+    const runMetrics = () => ({
+      score: sim.score,
+      elapsedSec: sim.elapsedSec,
+      wave: sim.wave,
+      scrap: sim.scrap,
+      chainDetonations: sim.chainDetonations,
+      expeditionMode: sim.expeditionMode,
+    });
+    sim.subscribe((payload) => {
+      emitted.push(payload);
+      progress = reduceProgressForEvent(progress, payload, runMetrics());
+    });
+
+    // Spawn and defeat K-9 via real damageBoss path
+    sim.spawnBoss();
+    assert.ok(sim.boss && sim.boss.kind === 'voltaic_guardian', 'S6 boss must be K-9 (voltaic_guardian)');
+    (sim as unknown as { damageBoss: (dmg: number, x: number, y: number) => void }).damageBoss(
+      sim.boss.hp + 1000,
+      sim.boss.x,
+      sim.boss.y,
+    );
+
+    assert.equal(sim.campaignFinalePending, true, 'K-9 defeat must set campaignFinalePending = true');
+    assert.equal(sim.phase, 'PAUSED', 'K-9 defeat must freeze combat in PAUSED');
+    assert.equal(
+      emitted.some((e) => e.type === 'campaignVictory'),
+      false,
+      'K-9 defeat must NOT emit campaignVictory prematurely',
+    );
+    assert.equal(progress.campaignWins, 0, 'campaignWins must remain 0 until epilogue completes');
+    assert.equal(getNarrativeState(progress).finaleStage, 'K9_DEFEATED');
+    assert.equal(getNarrativeState(progress).worldFlags.includes('warden_opened'), false);
+    assert.equal(getNarrativeState(progress).worldFlags.includes('line_sealed'), false);
+
+    // continueEndless must be blocked while finale is pending
+    sim.continueEndless();
+    assert.equal(sim.campaignFinalePending, true);
+    assert.equal(sim.phase, 'PAUSED');
+
+    // Out-of-order transitions must be rejected
+    assert.equal(advanceToConfessionChoice(progress).reason, 'invalid-stage');
+    assert.equal(advanceToEpilogue(progress).reason, 'invalid-stage');
+    assert.equal(completeCampaignFinaleState(progress).reason, 'invalid-stage');
+
+    // 2. Reload / sanitize migration mid-finale preserves exact stage
+    const reloaded = sanitizeProgress(JSON.parse(JSON.stringify(progress)));
+    assert.equal(getNarrativeState(reloaded).finaleStage, 'K9_DEFEATED');
+    assert.equal(reloaded.campaignWins, 0);
+
+    // 3. Step through K9_DEFEATED -> FINAL_CONVERSATION -> CONFESS_OR_REMAIN_SILENT
+    const step1 = beginFinalConversation(reloaded);
+    assert.equal(step1.ok, true);
+    assert.equal(getNarrativeState(step1.progress).finaleStage, 'FINAL_CONVERSATION');
+
+    const step2 = advanceToConfessionChoice(step1.progress);
+    assert.equal(step2.ok, true);
+    assert.equal(getNarrativeState(step2.progress).finaleStage, 'CONFESS_OR_REMAIN_SILENT');
+
+    // 4. Zero-penalty confession choice
+    const scrapBefore = step2.progress.totalScrap;
+    const evacBefore = getNarrativeState(step2.progress).evacuationProgress;
+    const standingBefore = getFactionStanding(getNarrativeState(step2.progress).factionReputation.directorate);
+    const step3 = resolveConfessionChoice(step2.progress, true);
+    assert.equal(step3.ok, true);
+    assert.equal(getNarrativeState(step3.progress).finaleStage, 'OPEN_OR_SEAL');
+    assert.equal(step3.progress.totalScrap, scrapBefore);
+    assert.equal(getNarrativeState(step3.progress).evacuationProgress, evacBefore);
+    assert.equal(getFactionStanding(getNarrativeState(step3.progress).factionReputation.directorate), standingBefore);
+
+    // Also test all 4 endings + mutually exclusive world flags + 2x2 pump impact matrix
+    for (const confessed of [true, false]) {
+      for (const gate of ['open', 'seal'] as const) {
+        const afterConfess = resolveConfessionChoice(step2.progress, confessed);
+        const afterGate = resolveFinalGateChoice(afterConfess.progress, gate);
+        assert.equal(afterGate.ok, true);
+        const ns = getNarrativeState(afterGate.progress);
+        assert.equal(ns.finaleStage, 'ENDING_SCENE');
+        assert.equal(ns.worldFlags.includes('warden_opened'), gate === 'open');
+        assert.equal(ns.worldFlags.includes('line_sealed'), gate === 'seal');
+        assert.equal(getEndingKey(gate, confessed), `${gate}_${confessed ? 'confess' : 'silent'}`);
+        const intactImpact = computePumpImpactSummary(gate, 'intact');
+        const dismantledImpact = computePumpImpactSummary(gate, 'dismantled');
+        assert.notDeepEqual(intactImpact, dismantledImpact);
+      }
+    }
+
+    // 5. Complete finale: OPEN_OR_SEAL -> ENDING_SCENE -> EPILOGUE -> CAMPAIGN_COMPLETED
+    const step4 = resolveFinalGateChoice(step3.progress, 'seal');
+    assert.equal(step4.ok, true);
+    assert.equal(getNarrativeState(step4.progress).finaleStage, 'ENDING_SCENE');
+    assert.equal(getNarrativeState(step4.progress).worldFlags.includes('line_sealed'), true);
+
+    const step5 = advanceToEpilogue(step4.progress);
+    assert.equal(step5.ok, true);
+    assert.equal(getNarrativeState(step5.progress).finaleStage, 'EPILOGUE');
+
+    // Sync progress before completing sim finale
+    const step6 = completeCampaignFinaleState(step5.progress);
+    assert.equal(step6.ok, true);
+    progress = step6.progress;
+    assert.equal(getNarrativeState(progress).finaleStage, 'CAMPAIGN_COMPLETED');
+    assert.equal(getNarrativeState(progress).commonEpilogueSeen, true);
+
+    // Idempotent narrative close
+    assert.equal(completeCampaignFinaleState(progress).ok, false);
+
+    // Single campaignVictory emission at completion
+    assert.equal(sim.completeCampaignFinale(), true);
+    assert.equal(sim.completeCampaignFinale(), false, 'second completeCampaignFinale must be idempotent');
+    assert.equal(sim.phase, 'VICTORY');
+    assert.equal(
+      emitted.filter((e) => e.type === 'campaignVictory').length,
+      1,
+      'campaignVictory must be emitted exactly once',
+    );
+    assert.equal(progress.campaignWins, 1, 'campaignWins must be 1 after finale completion');
+
+    // 6. Endless K-9 defeat must NOT trigger campaign finale
+    const endlessSim = new FractureSimulation({
+      seed: 'ENDLESS-K9',
+      chassisId: 'interceptor',
+      weaponId: 'cannon',
+      expeditionMode: 'endless',
+    });
+    endlessSim.setPhase('PLAYING');
+    endlessSim.sector = 15;
+    let endlessProgress = sanitizeProgress({ ...DEFAULT_PROGRESS });
+    endlessSim.subscribe((payload) => {
+      endlessProgress = reduceProgressForEvent(endlessProgress, payload, {
+        score: endlessSim.score,
+        elapsedSec: endlessSim.elapsedSec,
+        wave: endlessSim.wave,
+        scrap: endlessSim.scrap,
+        chainDetonations: endlessSim.chainDetonations,
+        expeditionMode: endlessSim.expeditionMode,
+      });
+    });
+    endlessSim.spawnBoss();
+    assert.ok(endlessSim.boss && endlessSim.boss.kind === 'voltaic_guardian', 'Endless S15 boss must be K-9');
+    (endlessSim as unknown as { damageBoss: (dmg: number, x: number, y: number) => void }).damageBoss(
+      endlessSim.boss.hp + 1000,
+      endlessSim.boss.x,
+      endlessSim.boss.y,
+    );
+    assert.equal(endlessSim.campaignFinalePending, false, 'Endless K-9 defeat must NOT trigger campaign finale');
+    assert.equal(getNarrativeState(endlessProgress).finaleStage, 'CAMPAIGN_RUNNING');
+    assert.equal(endlessProgress.campaignWins, 0);
+  });
+
+  console.log('\nALL_FRACTURE_AUDIT_TESTS_PASSED (F-01..F-15 + AI-01..AI-05 + R-01..R-08 + DRIVE-01..DRIVE-11 + FUN-01..FUN-05 + META-01 + SYN-01 + WTH-01 + NARR-01 + ENV-01 + OPS-01 + CANON-01 + P0P1P2-01 + FR11-01 + FINALE-01)');
 }
 
 main().catch((err) => {
